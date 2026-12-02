@@ -434,7 +434,21 @@ export function UiEditor({ initialLayouts, sampleImage }: { initialLayouts: Scre
 
         {/* プロパティパネル */}
         <aside className="w-80 shrink-0 space-y-4 overflow-y-auto border-l border-black/10 bg-white p-4 text-sm dark:border-white/15 dark:bg-neutral-950">
-          {!selected ? (
+          {!selected && isCard ? (
+            <section className="space-y-3">
+              <h2 className="font-bold">{SCREENS[screen].name}</h2>
+              <p className="text-xs opacity-70">
+                カードの背景（アイコンやゲージの後ろの部分）の画像・色・枠線は、「カードの枠」の「見た目」で設定します。全種族のカードに共通です。
+              </p>
+              <button
+                onClick={() => setSelectedId(layout.elements.find((e) => e.props.widget === "card_frame")?.id ?? null)}
+                className="w-full rounded-md bg-emerald-600 px-3 py-2 font-semibold text-white"
+              >
+                カードの枠（背景）を編集する
+              </button>
+              <p className="text-xs opacity-60">中の部品は、キャンバスでクリックすると選べます。</p>
+            </section>
+          ) : !selected ? (
             <section className="space-y-3">
               <h2 className="font-bold">背景（{SCREENS[screen].name}）</h2>
               <Field label="背景色">
