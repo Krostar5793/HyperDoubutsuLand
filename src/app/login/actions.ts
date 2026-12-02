@@ -32,3 +32,14 @@ export async function signup(formData: FormData) {
   revalidatePath("/", "layout");
   redirect("/");
 }
+
+/** 登録せずにゲストとして遊ぶ（Supabase の匿名サインイン） */
+export async function guestLogin() {
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) {
+    redirect(`/login?error=${encodeURIComponent(`ゲストで始められませんでした: ${error.message}`)}`);
+  }
+  revalidatePath("/", "layout");
+  redirect("/");
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { LogoutButton } from "./LogoutButton";
 
 /** 画面上部のステータスバー（名前・所持金・ログアウト。管理者には UI エディタへのリンク） */
 export async function StatusBar() {
@@ -17,15 +18,20 @@ export async function StatusBar() {
         <span className="rounded-full bg-amber-100 px-4 py-1 font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">
           {(money?.amount ?? 0).toLocaleString()} P
         </span>
-        <span className="opacity-70">{profile?.display_name ?? user.email}</span>
-        {profile?.is_admin && (
+        <Link href="/account" className="opacity-70 hover:underline" title="アカウント">
+          {profile?.display_name ?? user.email}
+        </Link>
+        {user.is_anonymous && (
+          <Link href="/account" className="rounded-full bg-sky-100 px-3 py-1 text-sm font-semibold text-sky-900 dark:bg-sky-900/40 dark:text-sky-200">
+            ゲスト（登録してデータを残す）
+          </Link>
+        )}
+        {profile?.is_admin && !user.is_anonymous && (
           <Link href="/admin/ui" className="rounded-md border border-current px-3 py-1 text-sm">
             UIエディタ
           </Link>
         )}
-        <form action="/auth/signout" method="post">
-          <button className="text-sm underline opacity-70 hover:opacity-100">ログアウト</button>
-        </form>
+        <LogoutButton guest={!!user.is_anonymous} />
       </div>
     </div>
   );

@@ -16,6 +16,7 @@ export const WIDGETS = {
   item_list: "所持品",
   help: "ヘルプ",
   fusion_lab: "合成",
+  account: "アカウント",
   battle_enemies: "戦闘: 敵",
   battle_log: "戦闘: ログ",
   battle_allies: "戦闘: 味方",
@@ -49,6 +50,7 @@ export const SCREENS = {
   items: { name: "アイテム", path: "/items", kind: "page", widgets: ["status_bar", "item_list"] },
   fusion: { name: "合成", path: "/fusion", kind: "page", widgets: ["status_bar", "fusion_lab"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
+  account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
     name: "戦闘",
     path: null,

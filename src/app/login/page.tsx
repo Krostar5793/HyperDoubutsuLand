@@ -1,4 +1,4 @@
-import { login, signup } from "./actions";
+import { guestLogin, login, signup } from "./actions";
 
 export default async function LoginPage({
   searchParams,
@@ -48,6 +48,19 @@ export default async function LoginPage({
           >
             新規登録
           </button>
+        </div>
+
+        <div className="space-y-2 border-t border-black/10 pt-4 dark:border-white/15">
+          <button
+            formAction={guestLogin}
+            formNoValidate
+            className="w-full rounded-md bg-neutral-700 px-3 py-2 font-medium text-white hover:bg-neutral-800"
+          >
+            登録せずにゲストで遊ぶ
+          </button>
+          <p className="text-xs opacity-70">
+            ゲストのデータは、このブラウザにだけ保存されます。あとからメールアドレスを登録すると、そのまま引き継げます。
+          </p>
         </div>
       </form>
     </main>
