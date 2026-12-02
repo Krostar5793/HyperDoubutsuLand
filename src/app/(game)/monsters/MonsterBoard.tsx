@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { MonsterImage } from "@/components/MonsterImage";
+import { useCardLayouts } from "@/components/card/CardLayouts";
+import { MonsterCardView } from "@/components/card/MonsterCardView";
+import { cardSize } from "@/lib/ui/types";
 import { BATTLE_SLOTS, STANDBY_SLOTS } from "@/lib/game/party";
 import { moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
 
@@ -36,6 +38,15 @@ export function MonsterBoard({
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // カードのデザインは UI エディタの「カード: 編成・一覧のモンスター」
+  const { monster: cardLayout } = useCardLayouts();
+  const size = cardSize(cardLayout);
+  const card = (m: BoardMonster) => (
+    <MonsterCardView
+      layout={cardLayout}
+      data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
+    />
+  );
 
   const bySlot = new Map(monsters.filter((m) => m.slot !== null).map((m) => [m.slot!, m]));
   const box = monsters.filter((m) => m.slot === null && !m.inStorage);
@@ -104,7 +115,7 @@ export function MonsterBoard({
       ].map((group) => (
         <section key={group.title}>
           <h2 className="mb-2 font-bold">{group.title}</h2>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="flex flex-wrap gap-2">
             {group.slots.map((slot) => {
               const m = bySlot.get(slot);
               const isSelected = m && m.id === selected;
@@ -113,27 +124,19 @@ export function MonsterBoard({
                   key={slot}
                   disabled={pending}
                   onClick={() => onSlotClick(slot)}
-                  className={`flex min-h-20 items-center gap-2 rounded-xl border p-2 text-left ${
-                    isSelected
-                      ? "border-emerald-500 ring-2 ring-emerald-500"
-                      : selected
-                        ? "border-dashed border-emerald-500"
-                        : "border-black/10 dark:border-white/15"
+                  className={`block rounded-xl text-left ${
+                    isSelected ? "ring-2 ring-emerald-500" : selected ? "outline-2 outline-dashed outline-emerald-500" : ""
                   }`}
                 >
                   {m ? (
-                    <>
-                      <MonsterImage imagePath={m.imagePath} name={m.speciesName} size={44} />
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold">{m.name}</span>
-                        <span className="block text-xs opacity-70">
-                          Lv{m.level}
-                          {m.rank && ` / ${m.rank}`}
-                        </span>
-                      </span>
-                    </>
+                    card(m)
                   ) : (
-                    <span className="text-sm opacity-50">空き</span>
+                    <span
+                      className="flex items-center justify-center rounded-xl border border-dashed border-black/20 text-sm opacity-50 dark:border-white/20"
+                      style={size}
+                    >
+                      空き
+                    </span>
                   )}
                 </button>
               );
@@ -152,21 +155,15 @@ export function MonsterBoard({
         {box.length === 0 ? (
           <p className="text-sm opacity-60">控えにモンスターはいません</p>
         ) : (
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <ul className="flex flex-wrap gap-2">
             {box.map((m) => (
               <li key={m.id}>
                 <button
                   disabled={pending}
                   onClick={() => setSelected(selected === m.id ? null : m.id)}
-                  className={`flex w-full items-center gap-2 rounded-xl border p-2 text-left ${
-                    m.id === selected ? "border-emerald-500 ring-2 ring-emerald-500" : "border-black/10 dark:border-white/15"
-                  }`}
+                  className={`block rounded-xl text-left ${m.id === selected ? "ring-2 ring-emerald-500" : ""}`}
                 >
-                  <MonsterImage imagePath={m.imagePath} name={m.speciesName} size={40} />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold">{m.name}</span>
-                    <span className="block text-xs opacity-70">Lv{m.level}</span>
-                  </span>
+                  {card(m)}
                 </button>
               </li>
             ))}
@@ -178,20 +175,11 @@ export function MonsterBoard({
         <section>
           <h2 className="mb-1 font-bold">預り所 <span className="text-sm font-normal opacity-70">{storage.length} 体</span></h2>
           <p className="mb-2 text-xs opacity-70">控えに空きを作ると引き取れます。預り所のモンスターは編成できません。</p>
-          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <ul className="flex flex-wrap gap-3">
             {storage.map((m) => (
-              <li key={m.id} className="flex items-center gap-2 rounded-xl border border-black/10 p-2 dark:border-white/15">
-                <MonsterImage imagePath={m.imagePath} name={m.speciesName} size={40} />
-                <span className="min-w-0 flex-1">
-                  {embedded ? (
-                    <span className="block truncate font-semibold">{m.name}</span>
-                  ) : (
-                    <Link href={`/monsters/${m.id}`} className="block truncate font-semibold underline">
-                      {m.name}
-                    </Link>
-                  )}
-                  <span className="block text-xs opacity-70">Lv{m.level}</span>
-                </span>
+              <li key={m.id} className="flex flex-col gap-1">
+                {embedded ? card(m) : <Link href={`/monsters/${m.id}`}>{card(m)}</Link>}
+                <span className="flex gap-1">
                 {embedded && (
                   <button
                     disabled={pending}
@@ -208,6 +196,7 @@ export function MonsterBoard({
                 >
                   引き取る
                 </button>
+                </span>
               </li>
             ))}
           </ul>

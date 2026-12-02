@@ -4,6 +4,7 @@ import { activeTutorialExpedition } from "@/lib/game/tutorial";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadScreenLayout } from "@/lib/ui/load";
 import { mainWidgetOf, type ScreenKey } from "@/lib/ui/types";
+import { CardLayoutProvider } from "@/components/card/CardLayouts";
 import { ScreenRenderer, type WidgetMap } from "./ScreenRenderer";
 import { StatusBar } from "./StatusBar";
 
@@ -40,10 +41,18 @@ export async function GameScreen({ screen, main }: { screen: ScreenKey; main: Re
     if (active) redirect(`/explore/${active.id}`);
   }
 
-  const layout = await loadScreenLayout(supabase, screen);
+  const [layout, cardBattle, cardMonster] = await Promise.all([
+    loadScreenLayout(supabase, screen),
+    loadScreenLayout(supabase, "card_battle"),
+    loadScreenLayout(supabase, "card_monster"),
+  ]);
   const widgets: WidgetMap = {
     status_bar: <StatusBar />,
     [mainWidgetOf(screen)]: <div className="p-4">{main}</div>,
   };
-  return <ScreenRenderer layout={layout} widgets={widgets} />;
+  return (
+    <CardLayoutProvider value={{ battle: cardBattle, monster: cardMonster }}>
+      <ScreenRenderer layout={layout} widgets={widgets} />
+    </CardLayoutProvider>
+  );
 }

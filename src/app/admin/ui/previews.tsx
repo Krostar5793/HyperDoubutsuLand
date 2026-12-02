@@ -1,9 +1,10 @@
 "use client";
 
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
+import { CardPart, type CardData } from "@/components/card/MonsterCardView";
 import { GuideWindowBody } from "@/components/GuideModal";
 import type { Fighter } from "@/lib/game/battle";
-import { WIDGETS, type WidgetKind } from "@/lib/ui/types";
+import { WIDGETS, type UiElement, type WidgetKind } from "@/lib/ui/types";
 
 /** UI エディタで、表示領域の中に見本を表示する（見た目の確認用。操作はできない） */
 
@@ -43,7 +44,26 @@ const ALLIES = [
   fighter("a4", "ally", "ぷにスライム", 0, 90, { fainted: true }),
 ];
 
-export function WidgetPreview({ widget }: { widget: WidgetKind | undefined }) {
+/** カードのデザインの見本に使うモンスター（画像は、図鑑に画像のある種族があればそれを使う） */
+export const sampleCard = (imagePath: string | null): CardData => ({
+  name: "ひのこウサギ",
+  speciesName: "ひのこウサギ",
+  imagePath,
+  level: 12,
+  rank: "C",
+  hp: 96,
+  maxHp: 150,
+  mp: 28,
+  maxMp: 40,
+  showNumbers: true,
+  downs: { atk: 1, def: 0, int: 0, spd: 0 },
+});
+
+export function WidgetPreview({ element, sampleImage = null }: { element: UiElement; sampleImage?: string | null }) {
+  const widget: WidgetKind | undefined = element.props.widget;
+  if (widget?.startsWith("card_")) {
+    return widget === "card_frame" ? null : <CardPart element={element} data={sampleCard(sampleImage)} />;
+  }
   switch (widget) {
     case "battle_enemies":
       return <EnemyRow enemies={ENEMIES}>{(f) => <FighterCard key={f.key} f={f} />}</EnemyRow>;

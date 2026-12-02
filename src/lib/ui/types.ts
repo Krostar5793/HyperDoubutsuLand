@@ -22,6 +22,14 @@ export const WIDGETS = {
   battle_commands: "戦闘: コマンド",
   battle_result: "戦闘: 結果",
   guide_window: "ガイドのウィンドウ",
+  card_frame: "カードの枠（大きさ・見た目）",
+  card_icon: "アイコン（図鑑の画像）",
+  card_name: "名前",
+  card_level: "レベル",
+  card_rank: "ランク",
+  card_hp: "HP バー",
+  card_mp: "MP バー",
+  card_downs: "ステータスダウン",
 } as const;
 export type WidgetKind = keyof typeof WIDGETS;
 
@@ -29,6 +37,7 @@ export type WidgetKind = keyof typeof WIDGETS;
  * 編集できる画面
  *   page   : 通常の画面（ステータスバー・メニュー・中身の表示領域）
  *   overlay: ほかの画面に重ねて出す画面（戦闘・ガイドのウィンドウ）
+ *   card   : カードのデザイン（モンスターのカード）。「カードの枠」の大きさがカードの大きさになる
  *   widgets: その画面に置ける表示領域
  */
 export const SCREENS = {
@@ -47,9 +56,21 @@ export const SCREENS = {
     widgets: ["battle_enemies", "battle_log", "battle_allies", "battle_commands", "battle_result"],
   },
   guide_window: { name: "ガイドのウィンドウ", path: null, kind: "overlay", widgets: ["guide_window"] },
+  card_battle: {
+    name: "カード: 戦闘のモンスター",
+    path: null,
+    kind: "card",
+    widgets: ["card_frame", "card_icon", "card_name", "card_level", "card_rank", "card_hp", "card_mp", "card_downs"],
+  },
+  card_monster: {
+    name: "カード: 編成・一覧のモンスター",
+    path: null,
+    kind: "card",
+    widgets: ["card_frame", "card_icon", "card_name", "card_level", "card_rank"],
+  },
 } as const satisfies Record<
   string,
-  { name: string; path: string | null; kind: "page" | "overlay"; widgets: readonly WidgetKind[] }
+  { name: string; path: string | null; kind: "page" | "overlay" | "card"; widgets: readonly WidgetKind[] }
 >;
 export type ScreenKey = keyof typeof SCREENS;
 
@@ -132,9 +153,50 @@ const widget = (id: string, w: WidgetKind, x: number, y: number, width: number, 
 /** 戦闘の領域の初期の見た目（枠つきのパネル） */
 const PANEL: ElementProps = { borderRadius: 12, padding: 8 };
 
+/** カードの大きさ（「カードの枠」の幅・高さ。なければ初期値） */
+export function cardSize(layout: ScreenLayout): { width: number; height: number } {
+  const frame = layout.elements.find((e) => e.type === "widget" && e.props.widget === "card_frame");
+  return frame ? { width: frame.width, height: frame.height } : { width: 210, height: 100 };
+}
+
 /** 初期配置 */
 export function defaultLayout(key: ScreenKey): ScreenLayout {
   const base = { key, backgroundImagePath: null, isDefault: true };
+
+  if (key === "card_battle") {
+    return {
+      ...base,
+      backgroundColor: null,
+      elements: [
+        widget("frame", "card_frame", 0, 0, 210, 100, 0, {
+          backgroundColor: "rgba(255, 255, 255, 0.75)",
+          borderRadius: 8,
+          borderColor: "#d4d4d4",
+          borderWidth: 1,
+        }),
+        widget("icon", "card_icon", 6, 6, 40, 40, 1),
+        widget("name", "card_name", 52, 6, 112, 22, 1, { fontSize: 14, bold: true, align: "left" }),
+        widget("level", "card_level", 166, 6, 38, 22, 1, { fontSize: 12, align: "right" }),
+        widget("hp", "card_hp", 52, 32, 152, 14, 1, { fontSize: 11 }),
+        widget("mp", "card_mp", 52, 50, 152, 14, 1, { fontSize: 11 }),
+        widget("downs", "card_downs", 6, 72, 198, 20, 1, { fontSize: 11, color: "#dc2626", align: "left" }),
+      ],
+    };
+  }
+
+  if (key === "card_monster") {
+    return {
+      ...base,
+      backgroundColor: null,
+      elements: [
+        widget("frame", "card_frame", 0, 0, 232, 64, 0, { borderRadius: 12, borderColor: "#d4d4d4", borderWidth: 1 }),
+        widget("icon", "card_icon", 8, 8, 48, 48, 1),
+        widget("name", "card_name", 64, 8, 160, 24, 1, { fontSize: 16, bold: true, align: "left" }),
+        widget("level", "card_level", 64, 34, 56, 20, 1, { fontSize: 12, align: "left" }),
+        widget("rank", "card_rank", 120, 34, 100, 20, 1, { fontSize: 12, align: "left" }),
+      ],
+    };
+  }
 
   if (key === "battle") {
     return {

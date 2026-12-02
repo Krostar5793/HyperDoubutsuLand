@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { MonsterImage } from "@/components/MonsterImage";
+import { useCardLayouts } from "@/components/card/CardLayouts";
+import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { FUSION } from "@/lib/game/fusion";
 import type { FusionPreview } from "@/lib/game/fusion-server";
 import { STAT_LABELS } from "@/lib/game/names";
@@ -29,6 +30,7 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
   const [skills, setSkills] = useState<number[]>([]);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
+  const { monster: cardLayout } = useCardLayouts();
 
   const eligible = monsters.filter((m) => m.level >= FUSION.minParentLevel);
   const chosen = preview?.candidates.find((c) => c.speciesId === child) ?? null;
@@ -80,7 +82,7 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
         {eligible.length < 2 ? (
           <p className="text-sm opacity-70">Lv{FUSION.minParentLevel} 以上のモンスターが 2 体以上必要です。</p>
         ) : (
-          <ul className="grid max-h-[480px] grid-cols-2 gap-2 overflow-y-auto">
+          <ul className="flex max-h-[480px] flex-wrap gap-2 overflow-y-auto">
             {eligible.map((m) => {
               const on = parents.includes(m.id);
               return (
@@ -88,16 +90,15 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
                   <button
                     disabled={pending}
                     onClick={() => toggleParent(m.id)}
-                    className={`flex w-full items-center gap-2 rounded-xl border p-2 text-left ${
-                      on ? "border-emerald-500 ring-2 ring-emerald-500" : "border-black/10 dark:border-white/15"
-                    }`}
+                    className={`block rounded-xl text-left ${on ? "ring-2 ring-emerald-500" : ""}`}
+                    title={`${m.element ? `${m.element}属性` : "属性なし"} / ${m.place}`}
                   >
-                    <MonsterImage imagePath={m.imagePath} name={m.speciesName} size={40} />
-                    <span className="min-w-0">
-                      <span className="block truncate font-semibold">{m.name}</span>
-                      <span className="block text-xs opacity-70">
-                        Lv{m.level} / {m.rank ?? "-"} / {m.element ? `${m.element}属性` : "属性なし"} / {m.place}
-                      </span>
+                    <MonsterCardView
+                      layout={cardLayout}
+                      data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
+                    />
+                    <span className="block px-1 text-xs opacity-70">
+                      {m.element ? `${m.element}属性` : "属性なし"} / {m.place}
                     </span>
                   </button>
                 </li>

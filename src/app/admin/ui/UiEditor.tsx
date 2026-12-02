@@ -6,6 +6,7 @@ import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
 import { publicImageUrl } from "@/lib/game/storage";
 import { createClient } from "@/lib/supabase/client";
 import {
+  cardSize,
   defaultLayout,
   NAVIGATION_TARGETS,
   SCREENS,
@@ -18,6 +19,7 @@ import {
   type WidgetKind,
 } from "@/lib/ui/types";
 import { resetLayoutAction, saveLayoutAction } from "./actions";
+import { CardLayoutProvider } from "@/components/card/CardLayouts";
 import { WidgetPreview } from "./previews";
 
 const GRID = 8;
@@ -45,7 +47,7 @@ async function uploadImage(file: File): Promise<string> {
   return path;
 }
 
-export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] }) {
+export function UiEditor({ initialLayouts, sampleImage }: { initialLayouts: ScreenLayout[]; sampleImage: string | null }) {
   const [layouts, setLayouts] = useState<Record<string, ScreenLayout>>(() =>
     Object.fromEntries(initialLayouts.map((l) => [l.key, l])),
   );
@@ -61,12 +63,19 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
 
   const layout = layouts[screen];
   const selected = layout.elements.find((e) => e.id === selectedId) ?? null;
+  const isCard = SCREENS[screen].kind === "card";
+  const canvas = isCard ? cardSize(layout) : STAGE;
+  const [wrapWidth, setWrapWidth] = useState(800);
+  // カードは小さいので最大 3 倍まで拡大して表示する
+  useEffect(() => {
+    setScale(Math.min(wrapWidth / canvas.width, isCard ? 3 : Infinity));
+  }, [wrapWidth, canvas.width, isCard]);
 
   // キャンバスの幅に合わせて縮小率を決める
   useEffect(() => {
     const el = canvasWrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setScale(el.clientWidth / STAGE.width));
+    const ro = new ResizeObserver(() => setWrapWidth(el.clientWidth));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -107,6 +116,7 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
       const dx = (ev.clientX - d.startX) / scale;
       const dy = (ev.clientY - d.startY) / scale;
       if (d.mode === "move") {
+        if (d.orig.props.widget === "card_frame") return; // カードの枠は動かさない
         updateElement(d.id, { x: snap(d.orig.x + dx, snapOn), y: snap(d.orig.y + dy, snapOn) });
       } else {
         updateElement(d.id, {
@@ -202,7 +212,7 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
 
   const addElement = (type: UiElement["type"], widget?: WidgetKind) => {
     const maxZ = Math.max(0, ...layout.elements.map((e) => e.z_index));
-    const base = { id: newId(), x: 520, y: 300, z_index: maxZ + 1 };
+    const base = isCard ? { id: newId(), x: 8, y: 8, z_index: maxZ + 1 } : { id: newId(), x: 520, y: 300, z_index: maxZ + 1 };
     const el: UiElement =
       type === "text"
         ? { ...base, type, width: 320, height: 64, props: { text: "テキスト", fontSize: 28, align: "center" } }
@@ -225,7 +235,11 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
             }
           : type === "image"
             ? { ...base, type, width: 240, height: 240, props: { fit: "contain" } }
-            : { ...base, x: 212, y: 80, type, width: 800, height: 560, props: { widget } };
+            : isCard
+              ? widget === "card_frame"
+                ? { ...base, x: 0, y: 0, z_index: 0, type, width: 210, height: 100, props: { widget } }
+                : { ...base, x: 8, y: 8, type, width: widget === "card_icon" ? 40 : 96, height: widget === "card_icon" ? 40 : 18, props: { widget, fontSize: 12 } }
+              : { ...base, x: 212, y: 80, type, width: 800, height: 560, props: { widget } };
     update((l) => ({ ...l, elements: [...l.elements, el] }));
     setSelectedId(el.id);
   };
@@ -293,6 +307,9 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
           ← ゲームへ
         </Link>
         <h1 className="mr-4 font-bold">UIエディタ</h1>
+        <Link href="/admin/species" className="mr-2 text-sm underline">
+          図鑑の画像
+        </Link>
         <select
           value={screen}
           onChange={(e) => {
@@ -348,16 +365,17 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
       <div className="flex min-h-0 flex-1">
         {/* キャンバス */}
         <div className="min-w-0 flex-1 overflow-auto p-4">
+          <CardLayoutProvider value={{ battle: layouts.card_battle, monster: layouts.card_monster }}>
           <div ref={canvasWrap} className="w-full">
-            <div style={{ width: STAGE.width * scale, height: STAGE.height * scale }} className="shadow-lg">
+            <div style={{ width: canvas.width * scale, height: canvas.height * scale }} className="shadow-lg">
               <div
                 ref={stageRef}
                 onDragOver={(ev) => ev.preventDefault()}
                 onDrop={onDropFiles}
                 className="relative origin-top-left overflow-hidden bg-[var(--stage-bg)] text-[var(--stage-fg)]"
                 style={{
-                  width: STAGE.width,
-                  height: STAGE.height,
+                  width: canvas.width,
+                  height: canvas.height,
                   transform: `scale(${scale})`,
                   backgroundColor: layout.backgroundColor ?? undefined,
                   backgroundImage: bgUrl ? `url(${bgUrl})` : undefined,
@@ -378,8 +396,12 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
                     {e.type === "widget" ? (
                       // 表示領域: 見本の中身に「見た目」の設定をかけて表示する（操作はできない）
                       <div className="pointer-events-none relative h-full w-full overflow-hidden" style={boxStyle(e.props)}>
-                        <WidgetPreview widget={e.props.widget} />
-                        <span className="absolute top-0 left-0 rounded-br bg-sky-500/80 px-1.5 text-[11px] font-semibold text-white">
+                        <WidgetPreview element={e} sampleImage={sampleImage} />
+                        <span
+                          className="absolute top-0 left-0 rounded-br bg-sky-500/80 font-semibold whitespace-nowrap text-white opacity-80"
+                          // 拡大表示でもラベルが大きくなりすぎないように、表示倍率で割る
+                          style={{ fontSize: 11 / scale, padding: `0 ${4 / scale}px`, lineHeight: 1.4 }}
+                        >
                           {e.props.widget ? WIDGETS[e.props.widget] : "表示領域"}
                         </span>
                       </div>
@@ -398,6 +420,12 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
               </div>
             </div>
           </div>
+          </CardLayoutProvider>
+          {isCard && (
+            <p className="mt-2 text-xs opacity-70">
+              カードのデザインです。「カードの枠」の大きさがカードの大きさになります（枠は左上に固定）。中の部品は見本のモンスターで表示しています。
+            </p>
+          )}
           <p className="mt-2 text-xs opacity-60">
             要素をドラッグで移動、右下の四角でサイズ変更。矢印キーで 1px（Shift で 10px）移動、Delete で削除、Ctrl+D で複製。
             画像ファイルをキャンバスにドラッグ＆ドロップすると、その位置に置けます。

@@ -27,6 +27,7 @@ export function boxStyle(p: ElementProps): React.CSSProperties {
   if (p.backgroundColor) style.backgroundColor = p.backgroundColor;
   if (p.borderRadius) style.borderRadius = p.borderRadius;
   if (p.padding !== undefined && p.padding !== null) style.padding = p.padding;
+  if (p.bold) style.fontWeight = 700;
   if (p.borderWidth && p.borderColor) {
     style.border = `${p.borderWidth}px solid ${p.borderColor}`;
   }

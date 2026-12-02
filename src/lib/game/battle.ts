@@ -64,6 +64,8 @@ export type Fighter = {
   speciesId: number;
   /** 味方のみ: Player_Monsters.id */
   monsterId: string | null;
+  /** 図鑑の画像（カードのアイコン） */
+  imagePath?: string | null;
   level: number;
   rank: string | null;
   expMultiplier: number;
