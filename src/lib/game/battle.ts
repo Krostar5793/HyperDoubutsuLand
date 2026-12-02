@@ -23,8 +23,13 @@ export const BATTLE = {
   /** 1 段階で下がる割合（%） */
   downPercentPerStage: 20,
   maxDownStages: 4,
-  /** 経験値: 敵 1 体あたり baseExp × レベル × ランク係数 × 種族の倍率 */
-  baseExp: 10,
+  /**
+   * 経験値: 敵 1 体あたり baseExp × expGrowth^(Lv-1) × ランク係数 × 種族の倍率。
+   * 必要経験値（1 レベルごとに 1.1 倍）とほぼ同じ割合で増えるので、
+   * 近いレベルの敵と戦えば、Lv1 桁は 1〜2 回、Lv30 で 2〜3 回、Lv50 で 4 回前後でレベルが上がる
+   */
+  baseExp: 25,
+  expGrowth: 1.08,
   /** スタンバイ（場に出ていない生存者）が受け取る割合 */
   standbyExpRate: 0.5,
   fieldSize: 4,
@@ -459,15 +464,21 @@ function damage(s: BattleState, f: Fighter, amount: number, log: string[]) {
 
 // ---------------------------------------------------------------- 戦闘後
 
-/** 経験値の配分: 敵の合計を、場に残った味方で均等に分ける。スタンバイの生存者は半分 */
+/** 敵 1 体が落とす経験値 */
+export function enemyExp(e: Pick<Fighter, "level" | "rank" | "expMultiplier">, ranks: RankTable = DEFAULT_RANK_TABLE): number {
+  return BATTLE.baseExp * Math.pow(BATTLE.expGrowth, e.level - 1) * getRank(e.rank, ranks).exp_rate * e.expMultiplier;
+}
+
+/**
+ * 経験値の配分: 場に残った味方は、全員が敵の合計をそのまま受け取る（人数で割らない）。
+ * スタンバイの生存者は半分
+ */
 export function battleExp(s: BattleState, ranks: RankTable = DEFAULT_RANK_TABLE): { monster_id: string; amount: number }[] {
-  const total = s.fighters
-    .filter((f) => f.side === "enemy")
-    .reduce((sum, e) => sum + BATTLE.baseExp * e.level * getRank(e.rank, ranks).exp_rate * e.expMultiplier, 0);
+  const total = s.fighters.filter((f) => f.side === "enemy").reduce((sum, e) => sum + enemyExp(e, ranks), 0);
   const field = s.fighters.filter((f) => f.side === "ally" && f.onField && !f.fainted && f.monsterId);
   const reserves = s.fighters.filter((f) => f.side === "ally" && !f.onField && !f.fainted && f.monsterId);
   if (field.length === 0) return [];
-  const share = Math.floor(total / field.length);
+  const share = Math.floor(total);
   return [
     ...field.map((f) => ({ monster_id: f.monsterId!, amount: share })),
     ...reserves.map((f) => ({ monster_id: f.monsterId!, amount: Math.floor(share * BATTLE.standbyExpRate) })),

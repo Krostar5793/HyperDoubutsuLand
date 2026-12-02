@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { expToNext } from "./growth";
 import {
   battleExp,
+  enemyExp,
   createBattle,
   effectiveStat,
   partyState,
@@ -151,14 +153,21 @@ describe("runTurn", () => {
 });
 
 describe("battleExp / partyState", () => {
-  it("経験値: 10 × Lv × ランク係数 × 種族の倍率 を場の味方で等分、スタンバイは半分", () => {
-    const s = battle([ally(1), ally(2), ally(5)], [enemy(1, { level: 5, rank: "E", expMultiplier: 10 })]);
-    // 10 × 5 × 0.8 × 10 = 400 → 200 ずつ、スタンバイ 100
+  it("経験値: 25 × 1.08^(Lv-1) × ランク係数 × 種族の倍率。場の味方は全員が全額、スタンバイは半分", () => {
+    const s = battle([ally(1), ally(2), ally(5)], [enemy(1, { level: 1, rank: "E", expMultiplier: 10 }), enemy(2, { level: 2, rank: "E" })]);
+    // 25 × 0.8 × 10 = 200、25 × 1.08 × 0.8 = 21.6 → 合計 221
     expect(battleExp(s)).toEqual([
-      { monster_id: "m1", amount: 200 },
-      { monster_id: "m2", amount: 200 },
-      { monster_id: "m5", amount: 100 },
+      { monster_id: "m1", amount: 221 },
+      { monster_id: "m2", amount: 221 },
+      { monster_id: "m5", amount: 110 },
     ]);
+  });
+  it("近いレベルの敵 2 体なら、Lv1 桁は 1〜2 回、Lv30 で 3 回以内にレベルが上がる（C ランクの味方 / E ランクの敵）", () => {
+    for (const level of [1, 5, 9, 30]) {
+      const gain = 2 * enemyExp({ level, rank: "E", expMultiplier: 1 });
+      const battles = expToNext(level, "C") / gain;
+      expect(battles).toBeLessThanOrEqual(level < 10 ? 2 : 3);
+    }
   });
   it("HP・MP を持ち越す", () => {
     const s = battle([ally(1, { hp: 30, mp: 5 })], [enemy(1)]);
