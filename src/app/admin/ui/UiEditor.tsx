@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ElementBody } from "@/components/stage/ScreenRenderer";
+import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
 import { publicImageUrl } from "@/lib/game/storage";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -18,6 +18,7 @@ import {
   type WidgetKind,
 } from "@/lib/ui/types";
 import { resetLayoutAction, saveLayoutAction } from "./actions";
+import { WidgetPreview } from "./previews";
 
 const GRID = 8;
 const snap = (v: number, on: boolean) => (on ? Math.round(v / GRID) * GRID : Math.round(v));
@@ -143,11 +144,54 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
       } else if (ev.key === "Delete" || ev.key === "Backspace") {
         ev.preventDefault();
         removeElement(selected.id);
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d") {
+        ev.preventDefault();
+        duplicateElement(selected);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, updateElement, removeElement]);
+
+  /** 要素を複製する（表示領域は 1 つの画面に 1 つまでなので複製しない） */
+  function duplicateElement(e: UiElement) {
+    if (e.type === "widget") return;
+    const maxZ = Math.max(0, ...layout.elements.map((x) => x.z_index));
+    const copy: UiElement = { ...e, id: newId(), x: e.x + 16, y: e.y + 16, z_index: maxZ + 1, props: { ...e.props } };
+    update((l) => ({ ...l, elements: [...l.elements, copy] }));
+    setSelectedId(copy.id);
+  }
+
+  /** キャンバスに画像ファイルをドロップしたら、その位置に画像を置く */
+  const stageRef = useRef<HTMLDivElement>(null);
+  const onDropFiles = async (ev: React.DragEvent) => {
+    ev.preventDefault();
+    const files = [...ev.dataTransfer.files].filter((f) => f.type.startsWith("image/"));
+    if (!files.length || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const x = Math.round((ev.clientX - rect.left) / scale);
+    const y = Math.round((ev.clientY - rect.top) / scale);
+    await run(async () => {
+      for (const [i, file] of files.entries()) {
+        const path = await uploadImage(file);
+        const size = await imageSize(file);
+        const maxZ = Math.max(0, ...layout.elements.map((x) => x.z_index));
+        const el: UiElement = {
+          id: newId(),
+          type: "image",
+          x: snap(x - size.width / 2 + i * 16, snapOn),
+          y: snap(y - size.height / 2 + i * 16, snapOn),
+          width: size.width,
+          height: size.height,
+          z_index: maxZ + 1 + i,
+          props: { imagePath: path, fit: "contain" },
+        };
+        update((l) => ({ ...l, elements: [...l.elements, el] }));
+        setSelectedId(el.id);
+      }
+    }, "画像を置きました");
+  };
 
   const startDrag = (ev: React.PointerEvent, e: UiElement, mode: Drag["mode"]) => {
     ev.stopPropagation();
@@ -237,7 +281,7 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
   };
 
   const usedWidgets = new Set(layout.elements.filter((e) => e.type === "widget").map((e) => e.props.widget));
-  const availableWidgets = (["status_bar", SCREENS[screen].main] as WidgetKind[]).filter((w) => !usedWidgets.has(w));
+  const availableWidgets = (SCREENS[screen].widgets as readonly WidgetKind[]).filter((w) => !usedWidgets.has(w));
   const bgUrl = publicImageUrl(layout.backgroundImagePath);
   const sorted = [...layout.elements].sort((a, b) => a.z_index - b.z_index);
 
@@ -307,6 +351,9 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
           <div ref={canvasWrap} className="w-full">
             <div style={{ width: STAGE.width * scale, height: STAGE.height * scale }} className="shadow-lg">
               <div
+                ref={stageRef}
+                onDragOver={(ev) => ev.preventDefault()}
+                onDrop={onDropFiles}
                 className="relative origin-top-left overflow-hidden bg-[var(--stage-bg)] text-[var(--stage-fg)]"
                 style={{
                   width: STAGE.width,
@@ -329,8 +376,12 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
                     style={{ left: e.x, top: e.y, width: e.width, height: e.height, zIndex: e.z_index }}
                   >
                     {e.type === "widget" ? (
-                      <div className="flex h-full w-full items-center justify-center border-2 border-dashed border-sky-500/60 bg-sky-500/10 text-xl font-semibold text-sky-700 dark:text-sky-300">
-                        {e.props.widget ? WIDGETS[e.props.widget] : "表示領域"}
+                      // 表示領域: 見本の中身に「見た目」の設定をかけて表示する（操作はできない）
+                      <div className="pointer-events-none relative h-full w-full overflow-hidden" style={boxStyle(e.props)}>
+                        <WidgetPreview widget={e.props.widget} />
+                        <span className="absolute top-0 left-0 rounded-br bg-sky-500/80 px-1.5 text-[11px] font-semibold text-white">
+                          {e.props.widget ? WIDGETS[e.props.widget] : "表示領域"}
+                        </span>
                       </div>
                     ) : (
                       <ElementBody element={e} />
@@ -348,7 +399,8 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
             </div>
           </div>
           <p className="mt-2 text-xs opacity-60">
-            要素をドラッグで移動、右下の四角でサイズ変更。矢印キーで 1px（Shift で 10px）移動、Delete で削除。
+            要素をドラッグで移動、右下の四角でサイズ変更。矢印キーで 1px（Shift で 10px）移動、Delete で削除、Ctrl+D で複製。
+            画像ファイルをキャンバスにドラッグ＆ドロップすると、その位置に置けます。
           </p>
         </div>
 
@@ -378,9 +430,16 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
                   {selected.type === "image" && "画像"}
                   {selected.type === "widget" && `表示領域: ${selected.props.widget ? WIDGETS[selected.props.widget] : ""}`}
                 </h2>
-                <button onClick={() => removeElement(selected.id)} className="text-red-600 underline">
-                  削除
-                </button>
+                <span className="flex gap-3">
+                  {selected.type !== "widget" && (
+                    <button onClick={() => duplicateElement(selected)} className="underline">
+                      複製
+                    </button>
+                  )}
+                  <button onClick={() => removeElement(selected.id)} className="text-red-600 underline">
+                    削除
+                  </button>
+                </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -410,23 +469,6 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
                       onChange={(e) => updateProps(selected.id, { text: e.target.value })}
                       rows={2}
                       className="w-full rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20"
-                    />
-                  </Field>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="文字サイズ">
-                      <NumberInput value={selected.props.fontSize ?? 20} onChange={(v) => updateProps(selected.id, { fontSize: v })} />
-                    </Field>
-                    <Field label="角の丸み">
-                      <NumberInput value={selected.props.borderRadius ?? 0} onChange={(v) => updateProps(selected.id, { borderRadius: v })} />
-                    </Field>
-                  </div>
-                  <Field label="文字色">
-                    <ColorInput value={selected.props.color ?? null} onChange={(v) => updateProps(selected.id, { color: v ?? undefined })} />
-                  </Field>
-                  <Field label="背景色">
-                    <ColorInput
-                      value={selected.props.backgroundColor ?? null}
-                      onChange={(v) => updateProps(selected.id, { backgroundColor: v ?? undefined })}
                     />
                   </Field>
                   <div className="flex items-center gap-4">
@@ -493,13 +535,103 @@ export function UiEditor({ initialLayouts }: { initialLayouts: ScreenLayout[] })
 
               {selected.type === "widget" && (
                 <p className="text-xs opacity-70">
-                  この領域には、ゲームの画面の中身（一覧やボタンなど）が表示されます。位置と大きさを調整できます。中身が収まらないときはスクロールします。
+                  この領域には、ゲームの画面の中身（一覧やボタンなど）が表示されます。キャンバスの中身は見本です。中身が収まらないときはスクロールします。
                 </p>
+              )}
+
+              {selected.type !== "image" && (
+                <AppearanceFields
+                  props={selected.props}
+                  onChange={(patch) => updateProps(selected.id, patch)}
+                  onUpload={(f) => onUpload(f, (path) => updateProps(selected.id, { imagePath: path }))}
+                />
               )}
             </section>
           )}
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** 画像の大きさ（大きすぎるときは 400px に収める） */
+function imageSize(file: File): Promise<{ width: number; height: number }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(1, 400 / Math.max(img.width, img.height));
+      resolve({ width: Math.max(GRID, Math.round(img.width * ratio)), height: Math.max(GRID, Math.round(img.height * ratio)) });
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => resolve({ width: 240, height: 240 });
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/** テキスト・ボタン・表示領域に共通の「見た目」 */
+function AppearanceFields({
+  props: p,
+  onChange,
+  onUpload,
+}: {
+  props: ElementProps;
+  onChange: (patch: Partial<ElementProps>) => void;
+  onUpload: (file: File | undefined) => void;
+}) {
+  return (
+    <div className="space-y-3 border-t border-black/10 pt-3 dark:border-white/15">
+      <h3 className="font-bold">見た目</h3>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="文字サイズ">
+          <NumberInput value={p.fontSize ?? 0} onChange={(v) => onChange({ fontSize: v || undefined })} />
+        </Field>
+        <Field label="角の丸み">
+          <NumberInput value={p.borderRadius ?? 0} onChange={(v) => onChange({ borderRadius: v || undefined })} />
+        </Field>
+        <Field label="内側の余白">
+          <NumberInput value={p.padding ?? 0} onChange={(v) => onChange({ padding: v || undefined })} />
+        </Field>
+        <Field label="枠線の太さ">
+          <NumberInput value={p.borderWidth ?? 0} onChange={(v) => onChange({ borderWidth: v || undefined })} />
+        </Field>
+      </div>
+      <Field label="文字色">
+        <ColorInput value={p.color ?? null} onChange={(v) => onChange({ color: v ?? undefined })} />
+      </Field>
+      <Field label="背景色">
+        <ColorInput value={p.backgroundColor ?? null} onChange={(v) => onChange({ backgroundColor: v ?? undefined })} />
+      </Field>
+      <Field label="枠線の色">
+        <ColorInput value={p.borderColor ?? null} onChange={(v) => onChange({ borderColor: v ?? undefined })} />
+      </Field>
+      <Field label="背景画像（ウィンドウの枠など）">
+        <ImageInput path={p.imagePath ?? null} onUpload={onUpload} onClear={() => onChange({ imagePath: undefined })} />
+      </Field>
+      {p.imagePath && (
+        <>
+          <Field label="背景画像の表示">
+            <select
+              value={p.imageSlice ? "slice" : (p.fit ?? "cover")}
+              onChange={(e) =>
+                e.target.value === "slice"
+                  ? onChange({ imageSlice: p.imageSlice || 24 })
+                  : onChange({ imageSlice: undefined, fit: e.target.value as ElementProps["fit"] })
+              }
+              className="w-full rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20"
+            >
+              <option value="cover">枠を埋める（はみ出しは切り取り）</option>
+              <option value="contain">全体を収める</option>
+              <option value="fill">枠に合わせて伸ばす</option>
+              <option value="slice">9 分割（角を伸ばさない。ウィンドウ向け）</option>
+            </select>
+          </Field>
+          {!!p.imageSlice && (
+            <Field label="9 分割の角の大きさ（画像の px）">
+              <NumberInput value={p.imageSlice} onChange={(v) => onChange({ imageSlice: Math.max(1, v) })} />
+            </Field>
+          )}
+        </>
+      )}
     </div>
   );
 }

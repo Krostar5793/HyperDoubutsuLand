@@ -30,6 +30,8 @@ export function Stage({ children }: { children: React.ReactNode }) {
           style={{ width: STAGE.width, height: STAGE.height, transform: `scale(${scale})` }}
         >
           {children}
+          {/* 戦闘やガイドのウィンドウなど、画面全体に重ねる表示の置き場所（StageOverlay） */}
+          <div id="stage-overlay" className="pointer-events-none absolute inset-0 z-40" />
         </div>
       </div>
       {portraitTouch && (

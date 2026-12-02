@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { publicImageUrl } from "@/lib/game/storage";
-import type { ScreenLayout, UiElement, WidgetKind } from "@/lib/ui/types";
+import type { ElementProps, ScreenLayout, UiElement, WidgetKind } from "@/lib/ui/types";
 
 export type WidgetMap = Partial<Record<WidgetKind, React.ReactNode>>;
 
@@ -13,6 +13,41 @@ export function elementStyle(e: UiElement): React.CSSProperties {
     height: e.height,
     zIndex: e.z_index,
   };
+}
+
+/**
+ * 背景（色・画像・9 分割の画像）・文字・余白・枠線・角の丸みの見た目。
+ * text / button / widget で共通（ゲーム画面とエディタで同じものを使う）
+ */
+export function boxStyle(p: ElementProps): React.CSSProperties {
+  // 設定されていない項目は入れない（ほかの初期値を消さないように）
+  const style: React.CSSProperties = {};
+  if (p.color) style.color = p.color;
+  if (p.fontSize) style.fontSize = p.fontSize;
+  if (p.backgroundColor) style.backgroundColor = p.backgroundColor;
+  if (p.borderRadius) style.borderRadius = p.borderRadius;
+  if (p.padding !== undefined && p.padding !== null) style.padding = p.padding;
+  if (p.borderWidth && p.borderColor) {
+    style.border = `${p.borderWidth}px solid ${p.borderColor}`;
+  }
+  const url = publicImageUrl(p.imagePath ?? null);
+  if (url) {
+    if (p.imageSlice && p.imageSlice > 0) {
+      // 9 分割: 角は伸ばさず、辺と中央だけを伸ばす（ウィンドウの枠など）
+      style.borderStyle = "solid";
+      style.borderWidth = p.imageSlice;
+      style.borderColor = "transparent";
+      style.borderImageSource = `url(${url})`;
+      style.borderImageSlice = `${p.imageSlice} fill`;
+      style.borderImageRepeat = "stretch";
+    } else {
+      style.backgroundImage = `url(${url})`;
+      style.backgroundSize = p.fit === "fill" ? "100% 100%" : (p.fit ?? "cover");
+      style.backgroundPosition = "center";
+      style.backgroundRepeat = "no-repeat";
+    }
+  }
+  return style;
 }
 
 /** text / button / image の見た目（ゲーム画面とエディタで共通） */
@@ -31,17 +66,17 @@ export function ElementBody({ element }: { element: UiElement }) {
   if (element.type === "text" || element.type === "button") {
     return (
       <div
-        className="flex h-full w-full items-center overflow-hidden px-2"
+        className="flex h-full w-full items-center overflow-hidden"
         style={{
-          fontSize: p.fontSize ?? 20,
-          color: p.color,
-          backgroundColor: p.backgroundColor,
-          borderRadius: p.borderRadius,
+          paddingLeft: 8,
+          paddingRight: 8,
+          fontSize: 20,
+          ...boxStyle(p),
           fontWeight: p.bold ? 700 : 400,
           justifyContent: p.align === "left" ? "flex-start" : p.align === "right" ? "flex-end" : "center",
           textAlign: p.align ?? "center",
           whiteSpace: "pre-wrap",
-          lineHeight: 1.3,
+          lineHeight: 1.4,
         }}
       >
         {p.text}
@@ -70,7 +105,7 @@ export function ScreenRenderer({ layout, widgets }: { layout: ScreenLayout; widg
           const content = e.props.widget ? widgets[e.props.widget] : null;
           if (!content) return null;
           return (
-            <div key={e.id} style={style} className="overflow-auto">
+            <div key={e.id} style={{ ...style, ...boxStyle(e.props) }} className="overflow-auto">
               {content}
             </div>
           );

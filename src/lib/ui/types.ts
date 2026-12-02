@@ -16,21 +16,45 @@ export const WIDGETS = {
   item_list: "所持品",
   help: "ヘルプ",
   fusion_lab: "合成",
+  battle_enemies: "戦闘: 敵",
+  battle_log: "戦闘: ログ",
+  battle_allies: "戦闘: 味方",
+  battle_commands: "戦闘: コマンド",
+  battle_result: "戦闘: 結果",
+  guide_window: "ガイドのウィンドウ",
 } as const;
 export type WidgetKind = keyof typeof WIDGETS;
 
-/** 編集できる画面 */
+/**
+ * 編集できる画面
+ *   page   : 通常の画面（ステータスバー・メニュー・中身の表示領域）
+ *   overlay: ほかの画面に重ねて出す画面（戦闘・ガイドのウィンドウ）
+ *   widgets: その画面に置ける表示領域
+ */
 export const SCREENS = {
-  home: { name: "ホーム", path: "/", main: "home_menu" },
-  monsters: { name: "モンスター", path: "/monsters", main: "monster_board" },
-  monster_detail: { name: "モンスター詳細", path: null, main: "monster_detail" },
-  explore: { name: "探索（エリア選択）", path: "/explore", main: "area_list" },
-  explore_run: { name: "探索中", path: null, main: "expedition_runner" },
-  items: { name: "アイテム", path: "/items", main: "item_list" },
-  fusion: { name: "合成", path: "/fusion", main: "fusion_lab" },
-  help: { name: "ヘルプ", path: "/help", main: "help" },
-} as const satisfies Record<string, { name: string; path: string | null; main: WidgetKind }>;
+  home: { name: "ホーム", path: "/", kind: "page", widgets: ["status_bar", "home_menu"] },
+  monsters: { name: "モンスター", path: "/monsters", kind: "page", widgets: ["status_bar", "monster_board"] },
+  monster_detail: { name: "モンスター詳細", path: null, kind: "page", widgets: ["status_bar", "monster_detail"] },
+  explore: { name: "探索（エリア選択）", path: "/explore", kind: "page", widgets: ["status_bar", "area_list"] },
+  explore_run: { name: "探索中", path: null, kind: "page", widgets: ["status_bar", "expedition_runner"] },
+  items: { name: "アイテム", path: "/items", kind: "page", widgets: ["status_bar", "item_list"] },
+  fusion: { name: "合成", path: "/fusion", kind: "page", widgets: ["status_bar", "fusion_lab"] },
+  help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
+  battle: {
+    name: "戦闘",
+    path: null,
+    kind: "overlay",
+    widgets: ["battle_enemies", "battle_log", "battle_allies", "battle_commands", "battle_result"],
+  },
+  guide_window: { name: "ガイドのウィンドウ", path: null, kind: "overlay", widgets: ["guide_window"] },
+} as const satisfies Record<
+  string,
+  { name: string; path: string | null; kind: "page" | "overlay"; widgets: readonly WidgetKind[] }
+>;
 export type ScreenKey = keyof typeof SCREENS;
+
+/** 通常の画面の、中身を描く表示領域 */
+export const mainWidgetOf = (key: ScreenKey): WidgetKind => SCREENS[key].widgets[SCREENS[key].widgets.length - 1];
 
 /** ボタンを押したときの動作（今は画面移動のみ。ダイアログなどは今後追加） */
 export type ButtonAction = { type: "none" } | { type: "navigate"; to: string };
@@ -44,10 +68,20 @@ export type ElementProps = {
   borderRadius?: number;
   bold?: boolean;
   align?: "left" | "center" | "right";
-  /** image の画像（Images バケット内のパス） */
+  /** image の画像、または text / button / widget の背景画像（Images バケット内のパス） */
   imagePath?: string;
-  /** image の収め方 */
+  /** 画像の収め方 */
   fit?: "contain" | "cover" | "fill";
+  /**
+   * 背景画像を 9 分割で表示するときの、角の大きさ（px）。0 なら分割しない。
+   * ウィンドウの枠の画像を、角を伸ばさずに好きな大きさにできる
+   */
+  imageSlice?: number;
+  /** 内側の余白（px） */
+  padding?: number;
+  /** 枠線 */
+  borderColor?: string;
+  borderWidth?: number;
   /** button の動作 */
   action?: ButtonAction;
   /** widget の種類 */
@@ -84,32 +118,91 @@ const NAV: { label: string; to: string }[] = [
   { label: "ヘルプ", to: "/help" },
 ];
 
-/** 初期配置: 上にステータスバー、左にメニューボタン、右に画面の中身 */
+const widget = (id: string, w: WidgetKind, x: number, y: number, width: number, height: number, z = 1, props: ElementProps = {}): UiElement => ({
+  id,
+  type: "widget",
+  x,
+  y,
+  width,
+  height,
+  z_index: z,
+  props: { widget: w, ...props },
+});
+
+/** 戦闘の領域の初期の見た目（枠つきのパネル） */
+const PANEL: ElementProps = { borderRadius: 12, padding: 8 };
+
+/** 初期配置 */
 export function defaultLayout(key: ScreenKey): ScreenLayout {
-  const elements: UiElement[] = [
-    { id: "status", type: "widget", x: 0, y: 0, width: 1280, height: 64, z_index: 10, props: { widget: "status_bar" } },
-    ...NAV.map((n, i): UiElement => ({
-      id: `nav-${i}`,
-      type: "button",
-      x: 16,
-      y: 88 + i * 68,
-      width: 176,
-      height: 56,
-      z_index: 5,
-      props: {
-        text: n.label,
-        fontSize: 20,
-        bold: true,
-        color: "#ffffff",
-        backgroundColor: "#059669",
-        borderRadius: 12,
-        align: "center",
-        action: { type: "navigate", to: n.to },
-      },
-    })),
-    { id: "main", type: "widget", x: 212, y: 80, width: 1052, height: 624, z_index: 1, props: { widget: SCREENS[key].main } },
-  ];
-  return { key, backgroundColor: null, backgroundImagePath: null, elements, isDefault: true };
+  const base = { key, backgroundImagePath: null, isDefault: true };
+
+  if (key === "battle") {
+    return {
+      ...base,
+      backgroundColor: null,
+      elements: [
+        widget("enemies", "battle_enemies", 24, 24, 900, 150, 1, PANEL),
+        widget("log", "battle_log", 24, 190, 900, 330, 1, { ...PANEL, borderColor: "#d4d4d4", borderWidth: 1 }),
+        widget("allies", "battle_allies", 24, 536, 900, 160, 1, PANEL),
+        widget("commands", "battle_commands", 944, 24, 312, 672, 1, { ...PANEL, padding: 12, borderColor: "#d4d4d4", borderWidth: 1 }),
+        widget("result", "battle_result", 240, 250, 800, 220, 20, {
+          ...PANEL,
+          padding: 20,
+          backgroundColor: "#ffffff",
+          color: "#171717",
+          borderColor: "#059669",
+          borderWidth: 2,
+        }),
+      ],
+    };
+  }
+
+  if (key === "guide_window") {
+    return {
+      ...base,
+      // ウィンドウの後ろを暗くする色
+      backgroundColor: "rgba(0, 0, 0, 0.45)",
+      elements: [
+        widget("guide", "guide_window", 140, 430, 1000, 260, 1, {
+          backgroundColor: "#ffffff",
+          color: "#171717",
+          borderRadius: 16,
+          padding: 24,
+          fontSize: 22,
+          borderColor: "#059669",
+          borderWidth: 3,
+        }),
+      ],
+    };
+  }
+
+  return {
+    ...base,
+    backgroundColor: null,
+    elements: [
+      widget("status", "status_bar", 0, 0, 1280, 64, 10),
+      ...NAV.map((n, i): UiElement => ({
+        id: `nav-${i}`,
+        type: "button",
+        x: 16,
+        y: 88 + i * 68,
+        width: 176,
+        height: 56,
+        z_index: 5,
+        props: {
+          text: n.label,
+          fontSize: 20,
+          bold: true,
+          color: "#ffffff",
+          backgroundColor: "#059669",
+          borderRadius: 12,
+          align: "center",
+          action: { type: "navigate", to: n.to },
+        },
+      })),
+      widget("main", mainWidgetOf(key), 212, 80, 1052, 624, 1),
+    ],
+  };
 }
 
 /** 画面移動のボタンで選べる移動先 */

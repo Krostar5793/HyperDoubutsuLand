@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { BattleState } from "@/lib/game/battle";
 import type { StepEvent } from "@/lib/game/explore";
+import type { ScreenLayout } from "@/lib/ui/types";
 import { GuideModal, type Guide } from "@/components/GuideModal";
 import { StarterPicker, type StarterOption } from "@/components/StarterPicker";
 import { chooseStarterAction } from "../../welcome/actions";
@@ -64,6 +65,7 @@ function describe(e: LogEntry, names: Names): string {
 }
 
 export function ExpeditionRunner({
+  layouts,
   tutorial,
   expeditionId,
   areaName,
@@ -82,6 +84,8 @@ export function ExpeditionRunner({
   initialBattle: { id: string; state: BattleState } | null;
   battleItems: BattleItem[];
   names: Names;
+  /** UI エディタで設定した、戦闘とガイドのウィンドウの配置 */
+  layouts: { battle: ScreenLayout; guide: ScreenLayout };
   /** チュートリアル中なら、ガイドと最初のモンスターの候補 */
   tutorial: { guides: Record<string, Guide>; starterOptions: StarterOption[] } | null;
 }) {
@@ -186,7 +190,12 @@ export function ExpeditionRunner({
 
   const guide = guideQueue[0] ?? null;
   const guideModal = guide && (
-    <GuideModal guide={guide} onClose={() => setGuideQueue((q) => q.slice(1))} buttonLabel={guideQueue.length > 1 ? "次へ" : "閉じる"} />
+    <GuideModal
+      guide={guide}
+      layout={layouts.guide}
+      onClose={() => setGuideQueue((q) => q.slice(1))}
+      buttonLabel={guideQueue.length > 1 ? "次へ" : "閉じる"}
+    />
   );
 
   // チュートリアル: 初めての戦闘の前に、最初のモンスターを選ぶ
@@ -222,40 +231,44 @@ export function ExpeditionRunner({
   const progress = totalSquares > 0 ? Math.min(position / totalSquares, 1) : 1;
   const atBoss = position >= totalSquares;
 
-  // 戦闘中
+  // 戦闘中（画面全体に重ねて表示する）
   if (battle) {
-    return (
-      <div className="flex h-[590px] flex-col gap-2">
-        <div className="flex items-baseline justify-between">
-          <h1 className="text-xl font-bold">
-            {areaName} — {battle.state.boss ? "ボス戦" : "戦闘"}
-          </h1>
-        </div>
-        <div className="min-h-0 flex-1">
-          <BattleView battleId={battle.id} initial={battle.state} items={battleItems} onFinished={onBattleFinished} />
-        </div>
-        {guideModal}
-        {summary && (
-          <div className="rounded-lg bg-black/5 p-3 text-sm dark:bg-white/10">
-            <p className="font-bold">{summary.outcome === "won" ? "戦闘に勝利した！" : "パーティは全滅してしまった…"}</p>
-            {summary.exp.length > 0 && (
-              <p>
-                {summary.exp
-                  .map((e) => `${e.name} +${e.amount.toLocaleString()} EXP${e.levels ? `（Lv が ${e.levels} 上がった！）` : ""}`)
-                  .join("　")}
-              </p>
-            )}
-            {summary.recruited && (
-              <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-                {summary.recruited} が仲間になった！{summary.inStorage && "（控えがいっぱいなので預り所へ）"}
-              </p>
-            )}
-            <button onClick={closeBattle} className="mt-2 rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
-              {status === "exploring" ? "探索を続ける" : "結果を見る"}
-            </button>
-          </div>
+    const resultPanel = summary && (
+      <div className="flex h-full flex-col gap-2 text-sm">
+        <p className="text-lg font-bold">{summary.outcome === "won" ? "戦闘に勝利した！" : "パーティは全滅してしまった…"}</p>
+        {summary.exp.length > 0 && (
+          <p>
+            {summary.exp
+              .map((e) => `${e.name} +${e.amount.toLocaleString()} EXP${e.levels ? `（Lv が ${e.levels} 上がった！）` : ""}`)
+              .join("　")}
+          </p>
         )}
+        {summary.recruited && (
+          <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+            {summary.recruited} が仲間になった！{summary.inStorage && "（控えがいっぱいなので預り所へ）"}
+          </p>
+        )}
+        <div className="mt-auto">
+          <button onClick={closeBattle} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
+            {status === "exploring" ? "探索を続ける" : "結果を見る"}
+          </button>
+        </div>
       </div>
+    );
+    return (
+      <>
+        <p className="opacity-60">戦闘中…</p>
+        <BattleView
+          battleId={battle.id}
+          initial={battle.state}
+          items={battleItems}
+          layout={layouts.battle}
+          title={`${areaName} — ${battle.state.boss ? "ボス戦" : "戦闘"}`}
+          result={resultPanel}
+          onFinished={onBattleFinished}
+        />
+        {guideModal}
+      </>
     );
   }
 

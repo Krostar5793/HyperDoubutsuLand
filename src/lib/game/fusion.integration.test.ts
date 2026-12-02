@@ -21,7 +21,7 @@ run("合成（結合テスト）", () => {
     if (res.error) throw new Error(res.error.message);
     return res.data;
   };
-  const grant = async (species: number, level: number, extra: Record<string, unknown> = {}) => {
+  const grant = async (species: number, level: number, extra: Database["public"]["Tables"]["Player_Monsters"]["Update"] = {}) => {
     const id = ok(await db.rpc("grant_monster", { p_owner_id: userId, p_species_id: species, p_level: level, p_source: "test" }))![0].monster_id;
     if (Object.keys(extra).length) ok(await db.from("Player_Monsters").update(extra).eq("id", id));
     return id;
@@ -29,7 +29,9 @@ run("合成（結合テスト）", () => {
 
   beforeAll(async () => {
     db = createClient<Database>(url!, key!, { auth: { persistSession: false } });
-    userId = ok(await db.auth.admin.createUser({ email: `fusion-${Date.now()}@example.com`, password: "password123", email_confirm: true })).user!.id;
+    const created = await db.auth.admin.createUser({ email: `fusion-${Date.now()}@example.com`, password: "password123", email_confirm: true });
+    if (created.error) throw created.error;
+    userId = created.data.user.id;
     const el = ok(await db.from("Elements").insert({ name: `テスト属性${Date.now()}` }).select("id").single())!.id;
     const species = ok(
       await db
@@ -50,7 +52,7 @@ run("合成（結合テスト）", () => {
         { name: "合成大技", slot_cost: 4 },
       ]).select("id, name"),
     )!;
-    for (const s of skills) skill[s.name] = s.id;
+    for (const s of skills) skill[s.name ?? ""] = s.id;
     ok(await db.from("Species_Skills").insert([
       { species_id: sp["合成E1"], slot: 1, skill_id: skill["合成技A"] },
       { species_id: sp["合成E1"], slot: 2, skill_id: skill["合成大技"] },

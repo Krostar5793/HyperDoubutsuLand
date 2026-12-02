@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { activeTutorialExpedition } from "@/lib/game/tutorial";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadScreenLayout } from "@/lib/ui/load";
-import { SCREENS, type ScreenKey } from "@/lib/ui/types";
+import { mainWidgetOf, type ScreenKey } from "@/lib/ui/types";
 import { ScreenRenderer, type WidgetMap } from "./ScreenRenderer";
 import { StatusBar } from "./StatusBar";
 
@@ -43,7 +43,7 @@ export async function GameScreen({ screen, main }: { screen: ScreenKey; main: Re
   const layout = await loadScreenLayout(supabase, screen);
   const widgets: WidgetMap = {
     status_bar: <StatusBar />,
-    [SCREENS[screen].main]: <div className="p-4">{main}</div>,
+    [mainWidgetOf(screen)]: <div className="p-4">{main}</div>,
   };
   return <ScreenRenderer layout={layout} widgets={widgets} />;
 }

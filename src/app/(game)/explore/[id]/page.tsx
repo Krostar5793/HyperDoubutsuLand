@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import type { BattleState } from "@/lib/game/battle";
 import type { StepEvent } from "@/lib/game/explore";
 import { loadGuides, starterOptionsForView } from "@/lib/game/tutorial-data";
+import { loadScreenLayout } from "@/lib/ui/load";
 import { ExpeditionRunner } from "./ExpeditionRunner";
 
 async function ExpeditionPageContent({ params }: { params: Promise<{ id: string }> }) {
@@ -43,8 +44,14 @@ async function ExpeditionPageContent({ params }: { params: Promise<{ id: string 
     ? await Promise.all([loadGuides(supabase), starterOptionsForView(supabase)])
     : [{}, []];
 
+  const [battleLayout, guideLayout] = await Promise.all([
+    loadScreenLayout(supabase, "battle"),
+    loadScreenLayout(supabase, "guide_window"),
+  ]);
+
   return (
     <ExpeditionRunner
+      layouts={{ battle: battleLayout, guide: guideLayout }}
       tutorial={isTutorial ? { guides, starterOptions } : null}
       expeditionId={exp.id}
       areaName={exp.area.name}
