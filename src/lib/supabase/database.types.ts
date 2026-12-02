@@ -747,6 +747,9 @@ isOneToOne: false
 "consume_item":
 { Args: { "p_item_id": number,"p_owner_id": string,"p_quantity"?: number }; Returns: number
                            },
+"delete_area":
+{ Args: { "p_area_id": number }; Returns: undefined
+                           },
 "element_resistance":
 { Args: { "p_attack_element_id": number,"p_species_id": number }; Returns: string
                            },
@@ -786,6 +789,9 @@ isOneToOne: false
                            },
 "reset_ui_layout":
 { Args: { "p_screen_key": string }; Returns: undefined
+                           },
+"save_area":
+{ Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined

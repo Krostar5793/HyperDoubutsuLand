@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdminNav } from "@/components/admin/AdminNav";
 import { requireUser } from "@/lib/auth";
 import { SpeciesImages } from "./SpeciesImages";
 
@@ -22,10 +23,7 @@ export default async function SpeciesImagesPage() {
   return (
     <div className="min-h-screen bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
       <header className="flex items-center gap-4 border-b border-black/10 bg-white px-4 py-2 dark:border-white/15 dark:bg-neutral-950">
-        <Link href="/admin/ui" className="text-sm underline">
-          ← UIエディタ
-        </Link>
-        <h1 className="font-bold">図鑑の画像</h1>
+        <AdminNav current="species" />
         <p className="text-sm opacity-70">
           画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
           カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。

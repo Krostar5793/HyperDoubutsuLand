@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
 import { publicImageUrl } from "@/lib/game/storage";
@@ -19,6 +18,7 @@ import {
   type WidgetKind,
 } from "@/lib/ui/types";
 import { resetLayoutAction, saveLayoutAction } from "./actions";
+import { AdminNav } from "@/components/admin/AdminNav";
 import { CardLayoutProvider } from "@/components/card/CardLayouts";
 import { WidgetPreview } from "./previews";
 
@@ -303,13 +303,8 @@ export function UiEditor({ initialLayouts, sampleImage }: { initialLayouts: Scre
     <div className="flex h-screen flex-col bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
       {/* ツールバー */}
       <header className="flex flex-wrap items-center gap-2 border-b border-black/10 bg-white px-4 py-2 dark:border-white/15 dark:bg-neutral-950">
-        <Link href="/" className="mr-2 text-sm underline">
-          ← ゲームへ
-        </Link>
-        <h1 className="mr-4 font-bold">UIエディタ</h1>
-        <Link href="/admin/species" className="mr-2 text-sm underline">
-          図鑑の画像
-        </Link>
+        <AdminNav current="ui" />
+        <span className="mx-2 h-6 w-px bg-black/10 dark:bg-white/15" />
         <select
           value={screen}
           onChange={(e) => {
