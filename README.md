@@ -309,7 +309,7 @@ open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
 - 属性が親のどちらかと同じで、ランクが親の低い方とちょうど同じ図鑑のモンスターです。
   - 親に属性なしがいれば、属性なしのモンスターも候補になります。
   - `Monster_Species.fusion_selectable = false` の種族は、通常の合成では候補に出ません。
-- **ランクアップ**: 親が同じランクで、レベル合計が `Ranks.fusion_rankup_level_sum` 以上なら、1 つ上のランクも候補になります（同じランクも選べます）。初期値は E→D 50、D→C 60、C→B 70、B→A 80、A→S 90、S→SS 100 です。
+- **ランクアップ**: 親が同じランクで、レベル合計が `Ranks.fusion_rankup_level_sum` 以上なら、1 つ上のランクも候補になります（同じランクも選べます）。今の値は E→D 30、D→C 35、C→B 40、B→A 50、A→S 60、S→SS 70 です。
 - **特別な組み合わせ**: `Fusion_Recipes`（種族 A ＋ 種族 B → 子。親の順番は問わない）に登録すると、その子も候補になります。`fusion_selectable` が false の種族も生まれます。
 
 **特技**

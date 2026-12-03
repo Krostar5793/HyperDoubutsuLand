@@ -61,7 +61,7 @@ run("合成（結合テスト）", () => {
     ok(await db.from("Fusion_Recipes").insert({ parent_a_species_id: sp["合成E2"], parent_b_species_id: sp["合成E1"], child_species_id: sp["合成ひみつ"] }));
   });
 
-  it("候補: 同ランク・合計 Lv50 以上でランクアップ、特別な組み合わせも出る。Lv10 未満は合成できない", async () => {
+  it("候補: 同ランク・合計 Lv がランクの基準以上でランクアップ、特別な組み合わせも出る。Lv10 未満は合成できない", async () => {
     const a = await grant(sp["合成E1"], 25);
     const b = await grant(sp["合成E2"], 25);
     const low = await grant(sp["合成E2"], 9);
