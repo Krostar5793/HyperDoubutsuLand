@@ -1,27 +1,12 @@
 {
-  // Cloudflare Workers の設定（OpenNext で Next.js を動かす）
+  // Cloudflare Workers の設定。静的なファイル（out/）を配るだけで、プログラムは動かさない
+  // （静的ファイルの配信は無料プランでも回数・CPU 時間の制限にかからない）
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hyper-doubutsu-land",
-  "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-01",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
-    "directory": ".open-next/assets",
-    "binding": "ASSETS"
-  },
-  "services": [
-    {
-      "binding": "WORKER_SELF_REFERENCE",
-      "service": "hyper-doubutsu-land"
-    }
-  ],
-  // 実行時の変数（公開してよい値だけ。ダッシュボードで足した変数は、ここにないと次のデプロイで消える）
-  // SUPABASE_SERVICE_ROLE_KEY はここに書かず、ダッシュボードの Secret（または wrangler secret put）で設定する
-  "vars": {
-    "NEXT_PUBLIC_SUPABASE_URL": "https://mcadfsoxpgotcrgsevfe.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_ZmAMBdLQ7xS1EkbDWD0ZXg_ZD9ioq7n"
-  },
-  "observability": {
-    "enabled": true
+    "directory": "./out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
   }
 }

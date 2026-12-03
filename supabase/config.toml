@@ -427,3 +427,10 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
+
+# ゲームの処理（探索・戦闘・合成など）を行う Edge Function。
+# 中身は src/edge/ にあり、npm run edge:build で index.js にまとめる。
+# 本人確認は関数の中で行う（ゲストを含むログイン中のユーザーのトークンを確認する）ので、ここでは JWT の確認を切る
+[functions.game]
+verify_jwt = false
+entrypoint = "./functions/game/index.js"

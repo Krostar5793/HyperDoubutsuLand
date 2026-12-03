@@ -1,7 +1,5 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/admin";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 
 export type StatusEffectPayload = {
@@ -27,8 +25,7 @@ export async function saveStatusEffectAction(
   effect: StatusEffectPayload,
   resistances: StatusResistancePayload[],
 ): Promise<{ error?: string; id?: number }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  const supabase = createClient();
   if (!effect.name.trim()) return { error: "名前を入れてください" };
 
   const { data, error } = await supabase.rpc("save_status_effect", {
@@ -37,16 +34,15 @@ export async function saveStatusEffectAction(
     p_resistances: resistances as unknown as Json,
   });
   if (error) return { error: message(error) };
-  revalidatePath("/admin", "layout");
+  notifyChanged();
   return { id: data };
 }
 
 /** 状態異常を削除する */
 export async function deleteStatusEffectAction(id: number): Promise<{ error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが削除できます" };
+  const supabase = createClient();
   const { error } = await supabase.rpc("delete_status_effect", { p_id: id });
   if (error) return { error: message(error) };
-  revalidatePath("/admin", "layout");
+  notifyChanged();
   return {};
 }

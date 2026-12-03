@@ -1,7 +1,5 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/admin";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 
 export type SkillPayload = {
@@ -26,8 +24,7 @@ export async function saveSkillAction(
   skill: SkillPayload,
   effects: SkillEffectPayload[],
 ): Promise<{ error?: string; id?: number }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  const supabase = createClient();
   if (!skill.name.trim()) return { error: "名前を入れてください" };
 
   const { data, error } = await supabase.rpc("save_skill", {
@@ -36,26 +33,24 @@ export async function saveSkillAction(
     p_effects: effects as unknown as Json,
   });
   if (error) return { error: error.message };
-  revalidatePath("/admin", "layout");
+  notifyChanged();
   return { id: data };
 }
 
 /** 特技を削除する */
 export async function deleteSkillAction(id: number): Promise<{ error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが削除できます" };
+  const supabase = createClient();
   const { error } = await supabase.rpc("delete_skill", { p_skill_id: id });
   if (error) return { error: error.message };
-  revalidatePath("/admin", "layout");
+  notifyChanged();
   return {};
 }
 
 /** 図鑑の初期の特技を、並び順どおりに保存する */
 export async function saveSpeciesSkillsAction(speciesId: number, skillIds: number[]): Promise<{ error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  const supabase = createClient();
   const { error } = await supabase.rpc("save_species_skills", { p_species_id: speciesId, p_skill_ids: skillIds });
   if (error) return { error: error.message };
-  revalidatePath("/admin", "layout");
+  notifyChanged();
   return {};
 }

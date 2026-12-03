@@ -6,7 +6,7 @@ import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { cardSize } from "@/lib/ui/types";
 import { BATTLE_SLOTS, STANDBY_SLOTS } from "@/lib/game/party";
-import { moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
+import { monsterPath, moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
 
 export type BoardMonster = {
   id: string;
@@ -98,7 +98,7 @@ export function MonsterBoard({
               リリース
             </button>
           ) : (
-            <Link href={`/monsters/${selectedMonster.id}`} className="rounded bg-white/20 px-2 py-1">
+            <Link href={monsterPath(selectedMonster.id)} className="rounded bg-white/20 px-2 py-1">
               詳細
             </Link>
           )}
@@ -178,7 +178,7 @@ export function MonsterBoard({
           <ul className="flex flex-wrap gap-3">
             {storage.map((m) => (
               <li key={m.id} className="flex flex-col gap-1">
-                {embedded ? card(m) : <Link href={`/monsters/${m.id}`}>{card(m)}</Link>}
+                {embedded ? card(m) : <Link href={monsterPath(m.id)}>{card(m)}</Link>}
                 <span className="flex gap-1">
                 {embedded && (
                   <button

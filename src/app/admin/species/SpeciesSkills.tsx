@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { saveSpeciesSkillsAction } from "../skills/actions";
 
@@ -23,7 +22,6 @@ export function SpeciesSkills({
   skills: SkillOption[];
   onClose: () => void;
 }) {
-  const router = useRouter();
   const [ids, setIds] = useState<number[]>(initial);
   const [adding, setAdding] = useState<number | "">("");
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +45,6 @@ export function SpeciesSkills({
     startTransition(async () => {
       const res = await saveSpeciesSkillsAction(speciesId, ids);
       if (res.error) return setError(res.error);
-      router.refresh();
       onClose();
     });
   };

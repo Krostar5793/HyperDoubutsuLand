@@ -1,0 +1,56 @@
+import type { TurnResult } from "@/lib/game/battle-server";
+import type { AdvanceResult } from "@/lib/game/expedition";
+import type { FusionPreview } from "@/lib/game/fusion-server";
+import type { GameAction, GameActions } from "@/edge/handlers";
+import { createClient } from "@/lib/supabase/client";
+
+/**
+ * ゲームの処理（探索・戦闘・合成など）を、Supabase の Edge Function「game」に頼む。
+ * 中身は src/edge/handlers.ts。
+ */
+
+type Results = {
+  start_expedition: { expeditionId: string; resumed: boolean };
+  advance: AdvanceResult;
+  retreat: Record<string, never>;
+  battle_turn: TurnResult;
+  flee: TurnResult;
+  fusion_preview: FusionPreview;
+  fusion_perform: { monsterId: string; inStorage: boolean };
+  tutorial_start: { expeditionId: string | null };
+  tutorial_skip: Record<string, never>;
+  choose_starter: { monsterId: string | undefined };
+  dev_grant_monster: Record<string, never>;
+  dev_grant_perica: Record<string, never>;
+  dev_grant_items: Record<string, never>;
+};
+
+/** 失敗したら例外を投げる */
+export async function callGame<A extends GameAction>(action: A, args: GameActions[A]): Promise<Results[A]> {
+  const { data, error } = await createClient().functions.invoke("game", { body: { action, args } });
+  if (error) {
+    // 401 などのときは、本文の { error } を読む
+    let message = error.message;
+    try {
+      const body = await (error as { context?: Response }).context?.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // 本文が読めなければ、そのままのメッセージ
+    }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data?.result as Results[A];
+}
+
+/** 失敗しても例外を投げず、{ error } で返す（画面のボタンから呼ぶとき用） */
+export async function tryGame<A extends GameAction>(
+  action: A,
+  args: GameActions[A],
+): Promise<{ result?: Results[A]; error?: string }> {
+  try {
+    return { result: await callGame(action, args) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}

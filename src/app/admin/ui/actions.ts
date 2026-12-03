@@ -1,7 +1,6 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
+import { clearLayoutCache } from "@/lib/ui/load";
 import { SCREENS, type ScreenKey, type ScreenLayout } from "@/lib/ui/types";
 
 function assertScreen(key: string): asserts key is ScreenKey {
@@ -10,7 +9,7 @@ function assertScreen(key: string): asserts key is ScreenKey {
 
 export async function saveLayoutAction(layout: ScreenLayout): Promise<{ error?: string }> {
   assertScreen(layout.key);
-  const { supabase } = await requireUser();
+  const supabase = createClient();
   const { error } = await supabase.rpc("save_ui_layout", {
     p_screen_key: layout.key,
     p_background_color: layout.backgroundColor as string,
@@ -25,14 +24,18 @@ export async function saveLayoutAction(layout: ScreenLayout): Promise<{ error?: 
       props: e.props,
     })),
   });
-  revalidatePath("/", "layout");
-  return error ? { error: error.message } : {};
+  if (error) return { error: error.message };
+  clearLayoutCache();
+  notifyChanged();
+  return {};
 }
 
 export async function resetLayoutAction(key: string): Promise<{ error?: string }> {
   assertScreen(key);
-  const { supabase } = await requireUser();
+  const supabase = createClient();
   const { error } = await supabase.rpc("reset_ui_layout", { p_screen_key: key });
-  revalidatePath("/", "layout");
-  return error ? { error: error.message } : {};
+  if (error) return { error: error.message };
+  clearLayoutCache();
+  notifyChanged();
+  return {};
 }

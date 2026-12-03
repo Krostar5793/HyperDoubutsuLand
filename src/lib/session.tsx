@@ -1,0 +1,129 @@
+"use client";
+
+import type { User } from "@supabase/supabase-js";
+import { useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+
+/**
+ * ブラウザでのログイン状態と、データの読み直し。
+ * サーバーを使わない（静的配信）ので、ログインの確認・データの読み込みはすべてブラウザで行う。
+ * データの保護は、これまでどおり DB 側（RLS・DB 関数・Edge Function）で行っている。
+ */
+
+type Supabase = ReturnType<typeof createClient>;
+type Session = {
+  supabase: Supabase;
+  user: User;
+  /** データを変えたときに増える番号。useLoad はこれが変わると読み直す */
+  version: number;
+  /** ユーザー情報（ゲストかどうか・メールアドレスなど）を読み直す */
+  reloadUser: () => Promise<void>;
+};
+
+const Ctx = createContext<Session | null>(null);
+
+// どこからでも「データが変わった」と知らせるための仕組み（Server Action の revalidatePath の代わり）
+const listeners = new Set<() => void>();
+export function notifyChanged() {
+  for (const l of listeners) l();
+}
+
+/** ログインしていなければログイン画面へ送る。ログイン済みなら中身を表示する */
+export function AuthGate({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const [supabase] = useState(createClient);
+  const [user, setUser] = useState<User | null>(null);
+  const [version, setVersion] = useState(0);
+
+  const reloadUser = useCallback(async () => {
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) {
+      router.replace("/login");
+      return;
+    }
+    setUser(data.user);
+  }, [supabase, router]);
+
+  useEffect(() => {
+    reloadUser();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") router.replace("/login");
+    });
+    const bump = () => setVersion((v) => v + 1);
+    listeners.add(bump);
+    return () => {
+      data.subscription.unsubscribe();
+      listeners.delete(bump);
+    };
+  }, [supabase, router, reloadUser]);
+
+  if (!user) return <Loading />;
+  return <Ctx.Provider value={{ supabase, user, version, reloadUser }}>{children}</Ctx.Provider>;
+}
+
+export function useSession(): Session {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("useSession は AuthGate の中で使ってください");
+  return s;
+}
+
+/**
+ * データを読み込む。deps か、notifyChanged() で読み直す。
+ *   const { data, error } = useLoad(async (supabase, user) => ..., [id]);
+ */
+export function useLoad<T>(
+  loader: (supabase: Supabase, user: User) => Promise<T>,
+  deps: unknown[] = [],
+): { data: T | undefined; error: string | null; reload: () => void } {
+  const { supabase, user, version } = useSession();
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    loader(supabase, user)
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [supabase, user, version, tick, ...deps]);
+
+  return { data, error, reload: () => setTick((t) => t + 1) };
+}
+
+export function Loading({ text = "読み込み中…" }: { text?: string }) {
+  return <p className="p-4 text-sm opacity-60">{text}</p>;
+}
+
+export function LoadError({ error }: { error: string }) {
+  return <p className="m-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>;
+}
+
+/** useLoad の結果を表示する（読み込み中・エラーのときは代わりの表示） */
+export function Loaded<T>({
+  state,
+  children,
+}: {
+  state: { data: T | undefined; error: string | null };
+  children: (data: T) => React.ReactNode;
+}) {
+  if (state.error) return <LoadError error={state.error} />;
+  if (state.data === undefined) return <Loading />;
+  return <>{children(state.data)}</>;
+}
+
+/** ログイン中のユーザー ID（session のキャッシュから読むので速い） */
+export async function currentUserId(): Promise<string> {
+  const { data } = await createClient().auth.getSession();
+  const id = data.session?.user.id;
+  if (!id) throw new Error("ログインしてください");
+  return id;
+}

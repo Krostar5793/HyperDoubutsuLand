@@ -1,4 +1,3 @@
-import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { defaultLayout, SCREENS, type ElementProps, type ScreenKey, type ScreenLayout, type UiElement } from "./types";
@@ -37,4 +36,22 @@ export async function loadScreenLayout(
 export async function loadAllLayouts(supabase: SupabaseClient<Database>) {
   const keys = Object.keys(SCREENS) as ScreenKey[];
   return Promise.all(keys.map((k) => loadScreenLayout(supabase, k)));
+}
+
+// 画面の配置はめったに変わらないので、ページを移動するたびに読み直さないよう覚えておく
+// （UI エディタで保存したら clearLayoutCache で消す。ブラウザを再読み込みしても消える）
+const cache = new Map<ScreenKey, Promise<ScreenLayout>>();
+
+export function loadScreenLayoutCached(supabase: SupabaseClient<Database>, key: ScreenKey): Promise<ScreenLayout> {
+  let p = cache.get(key);
+  if (!p) {
+    p = loadScreenLayout(supabase, key);
+    p.catch(() => cache.delete(key));
+    cache.set(key, p);
+  }
+  return p;
+}
+
+export function clearLayoutCache() {
+  cache.clear();
 }

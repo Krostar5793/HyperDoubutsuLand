@@ -1,7 +1,5 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/admin";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 
 export type ItemEffectType = "none" | "recruit_boost" | "box_expand";
@@ -29,8 +27,7 @@ export async function saveItemAction(
   item: ItemPayload,
   fusionRanks: FusionRankPayload[],
 ): Promise<{ error?: string; id?: number }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  const supabase = createClient();
   if (!item.name.trim()) return { error: "名前を入れてください" };
   if (item.image_path !== null && !item.image_path.startsWith("items/")) return { error: "画像のパスが不正です" };
 
@@ -40,16 +37,15 @@ export async function saveItemAction(
     p_fusion_ranks: fusionRanks as unknown as Json,
   });
   if (error) return { error: message(error) };
-  revalidatePath("/", "layout");
+  notifyChanged();
   return { id: data };
 }
 
 /** アイテムを削除する */
 export async function deleteItemAction(id: number): Promise<{ error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが削除できます" };
+  const supabase = createClient();
   const { error } = await supabase.rpc("delete_item", { p_id: id });
   if (error) return { error: message(error) };
-  revalidatePath("/", "layout");
+  notifyChanged();
   return {};
 }

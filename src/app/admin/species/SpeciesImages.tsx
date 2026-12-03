@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
@@ -30,7 +29,6 @@ async function uploadMonsterImage(speciesId: number, file: File): Promise<string
 }
 
 export function SpeciesImages({ species, skills }: { species: Species[]; skills: SkillOption[] }) {
-  const router = useRouter();
   const [busy, setBusy] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -50,7 +48,6 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
       const res = await setSpeciesImageAction(s.id, path);
       if (res.error) throw new Error(res.error);
       setMessage({ text: `${s.name} の画像を設定しました` });
-      router.refresh();
     } catch (e) {
       setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
     } finally {
@@ -64,7 +61,6 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
     const res = await setSpeciesImageAction(s.id, null);
     setBusy(null);
     setMessage(res.error ? { text: res.error, error: true } : { text: `${s.name} の画像を外しました` });
-    router.refresh();
   };
 
   return (

@@ -787,6 +787,11 @@ isOneToOne: false
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"item_holder_stats":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "holders": number,"item_id": number,"total": number
+            }[]
+                           },
 "move_monster":
 { Args: { "p_monster_id": string,"p_target_slot": number }; Returns: undefined
                            },
@@ -816,6 +821,9 @@ isOneToOne: false
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined
+                           },
+"set_species_image":
+{ Args: { "p_path": string,"p_species_id": number }; Returns: undefined
                            },
 "skill_slots_for_species":
 { Args: { "p_species_id": number }; Returns: number

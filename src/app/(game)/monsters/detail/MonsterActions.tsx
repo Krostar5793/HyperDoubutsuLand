@@ -1,8 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Stat } from "@/lib/game/growth";
-import { allocateLimitPointAction, releaseAction } from "../actions";
+import { allocateLimitPointAction, releaseMonsterAction } from "../actions";
 
 type Allocation = { stat: Stat; label: string; value: number; times: number; cost: number; gain: number };
 
@@ -15,6 +16,7 @@ export function MonsterActions({
   limitPoints: number;
   allocations: Allocation[];
 }) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -66,7 +68,11 @@ export function MonsterActions({
           disabled={pending}
           onClick={() => {
             if (confirm("このモンスターをリリースします。元に戻せません。よろしいですか？")) {
-              run(() => releaseAction(monsterId));
+              run(async () => {
+                const res = await releaseMonsterAction(monsterId);
+                if (!res.error) router.replace("/monsters");
+                return res;
+              });
             }
           }}
           className="rounded-md border border-red-600 px-3 py-2 text-sm text-red-700 dark:text-red-400"

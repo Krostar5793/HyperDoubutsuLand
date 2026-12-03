@@ -1,8 +1,8 @@
-"use server";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
 
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { requireAdmin } from "@/lib/admin";
+/** エリアエディタの画面の URL */
+export const areaEditPath = (id: number) => `/admin/areas/edit?id=${id}`;
 
 export type AreaPayload = {
   area: {
@@ -29,11 +29,9 @@ export type AreaPayload = {
   bosses: { species_id: number; level: number }[];
 };
 
-/** エリアをまとめて保存する。id が null なら新しく作る */
+/** エリアをまとめて保存する（DB 関数が管理者かどうかを確認する）。id が null なら新しく作る */
 export async function saveAreaAction(id: number | null, payload: AreaPayload): Promise<{ id?: number; error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが編集できます" };
-  const { data, error } = await supabase.rpc("save_area", {
+  const { data, error } = await createClient().rpc("save_area", {
     p_area_id: id as number,
     p_area: payload.area as never,
     p_squares: payload.squares as never,
@@ -41,15 +39,14 @@ export async function saveAreaAction(id: number | null, payload: AreaPayload): P
     p_loot: payload.loot as never,
     p_bosses: payload.bosses as never,
   });
-  revalidatePath("/", "layout");
   if (error) return { error: error.message };
+  notifyChanged();
   return { id: data as number };
 }
 
-export async function createAreaAction() {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) throw new Error("管理者だけが作成できます");
-  const { data, error } = await supabase.rpc("save_area", {
+/** 新しいエリアを作る。作ったエリアの id を返す */
+export async function createAreaAction(): Promise<{ id?: number; error?: string }> {
+  const { data, error } = await createClient().rpc("save_area", {
     p_area_id: null as unknown as number,
     p_area: { name: "新しいエリア", is_active: false } as never,
     p_squares: [{ monster_rate: 50, item_rate: 20, chest_rate: 10, choice_rate: 0 }] as never,
@@ -57,15 +54,14 @@ export async function createAreaAction() {
     p_loot: [] as never,
     p_bosses: [] as never,
   });
-  if (error) throw new Error(error.message);
-  redirect(`/admin/areas/${data}`);
+  if (error) return { error: error.message };
+  return { id: data as number };
 }
 
+/** エリアを削除する（画面の移動は呼び出し側で） */
 export async function deleteAreaAction(id: number): Promise<{ error?: string }> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return { error: "管理者だけが削除できます" };
-  const { error } = await supabase.rpc("delete_area", { p_area_id: id });
+  const { error } = await createClient().rpc("delete_area", { p_area_id: id });
   if (error) return { error: error.message };
-  revalidatePath("/", "layout");
-  redirect("/admin/areas");
+  notifyChanged();
+  return {};
 }

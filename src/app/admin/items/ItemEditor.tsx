@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { publicImageUrl } from "@/lib/game/storage";
 import { createClient } from "@/lib/supabase/client";
@@ -87,7 +86,6 @@ function ItemIcon({ path, name, size }: { path: string | null; name: string; siz
 }
 
 export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { code: string; itemId: number | null }[] }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<EditorItem | null>(items[0] ?? null);
   const [filter, setFilter] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -152,7 +150,6 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
-      router.refresh();
     });
   };
 
@@ -169,7 +166,6 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
       if (res.error) return setMessage({ text: res.error, error: true });
       setMessage({ text: `「${draft.name}」を削除しました` });
       setDraft(null);
-      router.refresh();
     });
   };
 

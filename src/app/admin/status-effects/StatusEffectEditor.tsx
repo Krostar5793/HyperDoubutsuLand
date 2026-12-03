@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import { deleteStatusEffectAction, saveStatusEffectAction, type StatusEffectPayload } from "./actions";
@@ -51,7 +50,6 @@ export function StatusEffectEditor({
   species: Species[];
   levels: Level[];
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<EditorStatusEffect | null>(effects[0] ?? null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -82,7 +80,6 @@ export function StatusEffectEditor({
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? draft.id });
       setMessage({ text: `「${draft.name}」を保存しました` });
-      router.refresh();
     });
   };
 
@@ -95,7 +92,6 @@ export function StatusEffectEditor({
       if (res.error) return setMessage({ text: res.error, error: true });
       setMessage({ text: `「${draft.name}」を削除しました` });
       setDraft(null);
-      router.refresh();
     });
   };
 

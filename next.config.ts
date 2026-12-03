@@ -1,21 +1,12 @@
 import type { NextConfig } from "next";
 
-const supabaseUrl = new URL(
-  process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321",
-);
-
+/**
+ * 静的なファイル（HTML・JS・画像）だけを書き出す（`npm run build` → out/）。
+ * サーバーでは何も動かさず、データの読み書きは Supabase（DB 関数・Edge Function）で行う。
+ */
 const nextConfig: NextConfig = {
-  images: {
-    // Supabase Storage の公開画像を <Image> で表示できるようにする
-    remotePatterns: [
-      {
-        protocol: supabaseUrl.protocol.replace(":", "") as "http" | "https",
-        hostname: supabaseUrl.hostname,
-        port: supabaseUrl.port,
-        pathname: "/storage/v1/object/public/**",
-      },
-    ],
-  },
+  output: "export",
+  images: { unoptimized: true },
 };
 
 export default nextConfig;

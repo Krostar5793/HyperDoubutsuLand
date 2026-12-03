@@ -53,31 +53,6 @@ export async function skipTutorial(supabase: Admin, userId: string) {
   await setState(supabase, userId, "skipped");
 }
 
-/** チュートリアル中の探索の ID（なければ null） */
-export async function activeTutorialExpedition(supabase: Admin, userId: string) {
-  const area = await findTutorialArea(supabase);
-  if (!area) return null;
-  const exp = check(
-    await supabase
-      .from("Expeditions")
-      .select("id")
-      .eq("owner_id", userId)
-      .eq("area_id", area.id)
-      .eq("status", "exploring")
-      .maybeSingle(),
-  );
-  return exp?.id ?? null;
-}
-
-export async function loadStarterOptions(supabase: SupabaseClient<Database>) {
-  return rows(
-    await supabase
-      .from("Starter_Options")
-      .select("species_id, level, message, sort_order, species:Monster_Species(id, name, rank, description, image_path, element:Elements!Monster_Species_element_id_fkey(name))")
-      .order("sort_order"),
-  );
-}
-
 /** 最初のモンスターを受け取る（1 回だけ）。バトルメンバーの 1 番目に入れる */
 export async function chooseStarter(supabase: Admin, userId: string, speciesId: number) {
   const status = await getTutorialStatus(supabase, userId);

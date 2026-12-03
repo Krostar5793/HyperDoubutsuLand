@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
@@ -46,7 +45,6 @@ export function SkillEditor({
   elements: Named[];
   statusEffects: StatusEffect[];
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<EditorSkill | null>(skills[0] ?? null);
   const [filter, setFilter] = useState("");
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -83,7 +81,6 @@ export function SkillEditor({
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
-      router.refresh();
     });
   };
 
@@ -96,7 +93,6 @@ export function SkillEditor({
       if (res.error) return setMessage({ text: res.error, error: true });
       setMessage({ text: `「${draft.name}」を削除しました` });
       setDraft(null);
-      router.refresh();
     });
   };
 

@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { startExpeditionAction } from "./actions";
+import { expeditionPath, startExpeditionAction } from "./actions";
 
 export function StartButton({ areaId }: { areaId: number }) {
+  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   return (
@@ -13,7 +15,8 @@ export function StartButton({ areaId }: { areaId: number }) {
         onClick={() =>
           startTransition(async () => {
             const res = await startExpeditionAction(areaId);
-            if (res?.error) setError(res.error);
+            if (res.error) setError(res.error);
+            else router.push(expeditionPath(res.expeditionId!));
           })
         }
         className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"

@@ -1,20 +1,19 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
+/** アカウントの操作（ブラウザから Supabase Auth と DB を直接使う） */
+import { currentUserId, notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
 
 export type AccountResult = { ok?: string; error?: string };
 
 export async function updateDisplayNameAction(_: AccountResult, formData: FormData): Promise<AccountResult> {
-  const { supabase, user } = await requireUser();
   const name = String(formData.get("display_name") ?? "").trim();
   if (!name || name.length > 20) return { error: "表示名は 1〜20 文字で入れてください" };
-  const { error } = await supabase
+  const { error } = await createClient()
     .from("profiles")
     .update({ display_name: name, updated_at: new Date().toISOString() })
-    .eq("id", user.id);
-  revalidatePath("/", "layout");
-  return error ? { error: error.message } : { ok: "表示名を変えました" };
+    .eq("id", await currentUserId());
+  if (error) return { error: error.message };
+  notifyChanged();
+  return { ok: "表示名を変えました" };
 }
 
 /**
@@ -22,8 +21,9 @@ export async function updateDisplayNameAction(_: AccountResult, formData: FormDa
  * メールアドレスの確認が必要な設定のときは、確認メールのリンクを開くと登録が終わる
  */
 export async function upgradeGuestAction(_: AccountResult, formData: FormData): Promise<AccountResult> {
-  const { supabase, user } = await requireUser();
-  if (!user.is_anonymous) return { error: "すでに登録済みのアカウントです" };
+  const supabase = createClient();
+  const { data: me } = await supabase.auth.getUser();
+  if (!me.user?.is_anonymous) return { error: "すでに登録済みのアカウントです" };
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   if (!email) return { error: "メールアドレスを入れてください" };
@@ -32,7 +32,7 @@ export async function upgradeGuestAction(_: AccountResult, formData: FormData): 
   // まずメールアドレスとパスワードをまとめて設定する
   const both = await supabase.auth.updateUser({ email, password });
   if (!both.error) {
-    revalidatePath("/", "layout");
+    notifyChanged();
     return both.data.user && !both.data.user.is_anonymous
       ? { ok: "登録しました。これからはこのメールアドレスとパスワードでログインできます" }
       : { ok: "確認メールを送りました。メールのリンクを開くと登録が終わります" };
@@ -46,8 +46,9 @@ export async function upgradeGuestAction(_: AccountResult, formData: FormData): 
 
 /** パスワードを設定・変更する（登録済みのアカウント） */
 export async function updatePasswordAction(_: AccountResult, formData: FormData): Promise<AccountResult> {
-  const { supabase, user } = await requireUser();
-  if (user.is_anonymous) return { error: "先にメールアドレスを登録してください" };
+  const supabase = createClient();
+  const { data: me } = await supabase.auth.getUser();
+  if (me.user?.is_anonymous) return { error: "先にメールアドレスを登録してください" };
   const password = String(formData.get("password") ?? "");
   if (password.length < 6) return { error: "パスワードは 6 文字以上にしてください" };
   const { error } = await supabase.auth.updateUser({ password });

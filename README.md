@@ -6,22 +6,36 @@
 
 - [Next.js](https://nextjs.org/) 15（App Router）+ TypeScript
 - [Tailwind CSS](https://tailwindcss.com/) 4
-- [Supabase](https://supabase.com/)（PostgreSQL / 認証）
+- [Supabase](https://supabase.com/)（PostgreSQL / 認証 / Storage / Edge Functions）
+- Cloudflare Workers（静的なファイルの配信だけ）
+
+### 全体の仕組み（サーバーなし）
+- 画面は `npm run build` で**静的なファイル**（`out/`）に書き出し、Cloudflare で配るだけです。Cloudflare ではプログラムを動かしません。
+- ログインの確認・データの読み込みは、すべて**ブラウザ**で行います（Supabase に直接つなぐ）。
+- データの保護は **Supabase 側**で行います。
+  - 読み込み: RLS（自分のデータしか読めない）
+  - 編成・LP・アイテム使用・管理画面の保存: DB 関数（本人か・管理者かを関数の中で確認）
+  - 探索・戦闘・逃げる・合成・チュートリアル: **Edge Function `game`**（`src/edge/`。抽選や戦闘の計算をサーバー側で行うので、ブラウザでずるはできない）
+- secret key（service role）は Supabase の中（Edge Function）だけで使い、Cloudflare にもブラウザにも渡しません。
 
 ## ディレクトリ構成
 
 ```
 src/
-  app/                 画面（App Router）
-    login/             ログイン・新規登録
-    auth/signout/      ログアウト
-  lib/supabase/        Supabase クライアント（ブラウザ用 / サーバー用 / middleware 用）
-  middleware.ts        セッション更新と未ログイン時のリダイレクト
+  app/                 画面（App Router。すべてブラウザで組み立てる）
+    login/             ログイン・新規登録・ゲスト
+  edge/                Edge Function「game」の中身（探索・戦闘・合成など）
+  lib/session.tsx      ログインの確認（AuthGate）とデータの読み込み（useLoad）
+  lib/game/            ゲームのルール（戦闘・成長・探索・合成など）
+  lib/game/api.ts      ブラウザから Edge Function「game」を呼ぶ
+  lib/supabase/        Supabase クライアント（ブラウザ用）
 supabase/
   config.toml          ローカル Supabase の設定
   migrations/          DB スキーマ（SQL マイグレーション）
-wrangler.jsonc         Cloudflare Workers の設定
-open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
+  functions/game/      Edge Function（npm run edge:build で src/edge/ から作る）
+scripts/build-edge.mjs Edge Function を 1 つのファイルにまとめる
+wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの配信だけ）
+.env.production        本番ビルドに埋め込む Supabase の URL と publishable key（公開してよい値）
 ```
 
 ## 画面
@@ -29,9 +43,9 @@ open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
 | --- | --- |
 | `/` | ホーム（メニュー、探索の再開、開発用ツール） |
 | `/monsters` | 編成（バトル・スタンバイ・控え・預り所）。モンスターを選んで移動先を押すと移動・入れ替え |
-| `/monsters/[id]` | モンスターの詳細（ステータス、LP の振り分け、リリース） |
+| `/monsters/detail?id=…` | モンスターの詳細（ステータス、LP の振り分け、リリース） |
 | `/explore` | エリア選択（バトルメンバーが 1 体以上いれば出発できる） |
-| `/explore/[id]` | 探索中（自動で進む。ポーズ中は引き返せる） |
+| `/explore/run?id=…` | 探索中（自動で進む。ポーズ中は引き返せる） |
 | `/items` | 所持品・所持金（フィールドで使えるアイテムを使う） |
 | `/fusion` | 合成（親 2 体 → 子の候補・ボーナス・引き継ぐ特技を選ぶ） |
 | `/help` | ヘルプ（ガイドの文章をいつでも読める） |
@@ -45,7 +59,7 @@ open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
 | `/admin/items` | アイテムエディタ（管理者のみ） |
 | `/admin/areas` | エリアエディタ（管理者のみ） |
 
-- **開発用ツール**: ホーム画面の下にあり、開発環境（`npm run dev`）でだけ表示されます。モンスター・ペリーカ・アイテムをもらえるので、テストプレイに使ってください。`SUPABASE_SERVICE_ROLE_KEY` が必要です。
+- **開発用ツール**: ホーム画面の下にあり、開発環境（`npm run dev`）でだけ表示されます。モンスター・ペリーカ・アイテムをもらえるので、テストプレイに使ってください。Edge Function を `ALLOW_DEV_ACTIONS=true` で動かしているときだけ使えます（ローカルの `npm run functions:serve` は `supabase/functions/.env` で設定。本番では設定しない）。
 - **ローカルのサンプルデータ**: `supabase/seed.sql` は `npm run db:reset` のときに自動で入ります。クラウドには入りません。中身はモンスター 5 種・特技 8 種・ステータスダウン 4 種・アイテム 3 種・エリア「はじまりの草原」です。
 - **DB の型定義**: テーブルを変えたら `npm run db:types` で `src/lib/supabase/database.types.ts` を作り直してください。
 
@@ -360,14 +374,13 @@ open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
 4. 戦闘から逃げると、探索をあきらめます（`Expeditions.status = abandoned`、`Battles.status = fled`）。全滅と同じく拾ったものは消え、仲間になったモンスターは残ります。
 
 **仕組み**
-- 抽選はすべてサーバーで行い、1 マスごとに `Expeditions`（進行状況と記録）へ保存します。
+- 抽選はすべて Edge Function `game` で行い、1 マスごとに `Expeditions`（進行状況と記録）へ保存します。
 - 同じマスを二重に処理しようとすると拒否されます。
 - 1 人が同時に進められる探索は 1 つだけです。
-- サーバーの処理には `.env.local` の `SUPABASE_SERVICE_ROLE_KEY` が必要です（Supabase の Project Settings > API Keys の secret key）。
 - **戦闘**: モンスターのマスとボスで始まります（下の「戦闘」を参照）。探索中、HP・MP は戦闘をまたいで持ち越し、探索が終わると全回復します。
 - **まだの部分**: 選択イベントは内容が決まるまで「何も起きない」扱いです。
 - **結合テスト**: ローカルの Supabase を起動して、次のように実行します。
-  `TEST_SUPABASE_URL=http://127.0.0.1:54321 TEST_SUPABASE_SERVICE_ROLE_KEY=<ローカルの service_role key> npx vitest run expedition.integration`
+  `TEST_SUPABASE_URL=http://127.0.0.1:54321 TEST_SUPABASE_SERVICE_ROLE_KEY=<ローカルの service_role key> npx vitest run integration`
 
 ## 開発の始め方（クラウドの Supabase を使う）
 
@@ -393,7 +406,6 @@ cp .env.example .env.local
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | プロジェクト URL。`https://<project-ref>.supabase.co` の形で、**末尾に `/rest/v1` などを付けない**（付けると「Invalid path specified in request URL」で失敗します） |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings > API Keys の **Publishable key**（`sb_publishable_...`）または旧形式の **anon key** |
-| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings > API Keys の **Secret key**（`sb_secret_...`）。サーバー専用 |
 
 > `secret` / `service_role` キーは絶対に入れないでください（ブラウザに公開されます）。
 
@@ -406,6 +418,20 @@ npm run dev
 
 http://localhost:3000 を開き、「新規登録」でアカウントを作成します。
 `.env.local` を書き換えたら `npm run dev` を再起動してください。
+探索・戦闘・合成は、クラウドの Supabase にデプロイ済みの Edge Function `game` を使います。
+
+### Edge Function（ゲームの処理）を変えたとき
+
+`src/edge/` や `src/lib/game/` のサーバー側の処理（`*-server.ts`・`expedition.ts`・`tutorial.ts` など）を変えたら、Edge Function をデプロイし直します。
+
+```bash
+npx supabase login
+npx supabase link --project-ref <project-ref>
+npm run edge:deploy
+```
+
+- `npm run edge:build` で `src/edge/game.ts` から `supabase/functions/game/index.js` を作り、`supabase functions deploy game` で反映します。
+- 本人確認は関数の中で行うので、JWT の確認は切ってあります（`supabase/config.toml` の `[functions.game] verify_jwt = false`）。
 
 ### DB スキーマを変更するとき
 
@@ -422,36 +448,36 @@ npx supabase gen types typescript --linked > src/lib/supabase/database.types.ts 
 
 ## Cloudflare で公開する
 
-Cloudflare Workers に、公式のアダプター **OpenNext**（`@opennextjs/cloudflare`）で載せます。設定は `wrangler.jsonc` と `open-next.config.ts` にあります。無料プランで動きます（アップロードは gzip で約 1.5 MB。無料プランの上限は 3 MB）。
+`npm run build` で書き出した静的なファイル（`out/`）を、Cloudflare Workers の静的配信で配ります。プログラムは動かさないので、無料プランの CPU 時間の制限（1 リクエスト 10 ミリ秒）にかかりません。設定は `wrangler.jsonc` にあります。
 
-### おすすめ: GitHub と連携して自動で公開する（Workers Builds）
-1. Cloudflare のダッシュボードで **Workers & Pages → 作成 → リポジトリをインポート** を選び、GitHub のこのリポジトリを選ぶ
-2. 設定
-   - プロジェクト名: `hyper-doubutsu-land`（`wrangler.jsonc` の `name` と同じにする）
-   - ブランチ: 公開したいブランチ
-   - ビルドコマンド: `npx opennextjs-cloudflare build`
-   - デプロイコマンド: `npx opennextjs-cloudflare deploy`
-   - **ビルド変数**（ビルドのときに画面のコードへ埋め込まれる）: `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`
-3. 作成後、Worker の **設定 → 変数とシークレット** に追加する
-   - `SUPABASE_SERVICE_ROLE_KEY`: 種類は **シークレット**（Supabase の secret key。絶対に「テキスト」で入れない）
-   - `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`: `wrangler.jsonc` の `vars` に書いてあるので不要（別の Supabase を使うときは `vars` を書き換える）
-4. もう一度デプロイ（ダッシュボードから再試行するか、ブランチにプッシュ）すると、`https://hyper-doubutsu-land.<アカウント名>.workers.dev` で開けます。以降はプッシュするたびに自動で公開されます。
+### GitHub と連携して自動で公開する（Workers Builds）
+Worker の **Settings → Build** で次のようにします。
+- ビルドコマンド: `npm run build`
+- デプロイコマンド: `npx wrangler deploy`
+- ビルド変数は不要です（Supabase の URL と publishable key は `.env.production` に書いてあります。別の Supabase を使うときは書き換える）。
+- **Settings → Variables and Secrets** の変数・シークレットも不要です（`SUPABASE_SERVICE_ROLE_KEY` は Cloudflare には置かない）。
+
+以降はプッシュするたびに自動で公開されます。
 
 ### 自分の PC から公開する
 ```bash
 npx wrangler login
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # 聞かれたら secret key を貼る（初回だけ）
-npm run cf:deploy
+npm run deploy
 ```
-- ビルドには `.env.local` の `NEXT_PUBLIC_*` が使われます。**クラウドの Supabase の値**になっていることを確認してください。
+- `.env.local` があると、そちらの値が優先されます。クラウドの Supabase の値になっていることを確認してください。
 
 ### 公開の前に確認すること
+- Edge Function `game` がクラウドの Supabase にデプロイされている（上の「Edge Function を変えたとき」）
 - Supabase の **Authentication → URL Configuration** の Site URL を、公開した URL（`https://...workers.dev` や独自ドメイン）にする
 - Supabase の **Authentication → Sign In / Providers** で「Allow anonymous sign-ins」がオンになっている（ゲストプレイ用）
 - 公開前のセキュリティ強化（CAPTCHA、メール確認、漏えいパスワードの検知、管理者の MFA など）は保留中の項目です
 
 ### 公開前にローカルで試す
-`.dev.vars.example` を `.dev.vars` にコピーして値を入れ、`npm run cf:preview` を実行すると、Cloudflare と同じ実行環境で http://localhost:8787 が開きます。
+```bash
+npm run build
+npx wrangler dev
+```
+http://localhost:8787 で、Cloudflare と同じ配り方で開けます。
 
 ## （任意）ローカルの Supabase を使う
 
@@ -459,6 +485,7 @@ Docker Desktop を起動した状態で:
 
 ```bash
 npm run db:start   # ローカル Supabase を起動。表示される API URL と anon key を .env.local に設定
+npm run functions:serve   # Edge Function「game」をローカルで動かす（別のターミナルで）
 npm run db:reset   # マイグレーションを適用し直す（データは消えます）
 npm run db:types   # 型定義を生成
 npm run db:stop    # 停止

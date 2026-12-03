@@ -132,14 +132,14 @@ export function AreaEditor({
     else {
       setDirty(false);
       setMessage({ text: "保存しました" });
-      router.refresh();
     }
   };
 
   const remove = async () => {
     if (!confirm(`「${data.area.name}」を削除します。元に戻せません。よろしいですか？`)) return;
     const res = await deleteAreaAction(areaId);
-    if (res?.error) setMessage({ text: res.error, error: true });
+    if (res.error) setMessage({ text: res.error, error: true });
+    else router.replace("/admin/areas");
   };
 
   const input = "rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20";

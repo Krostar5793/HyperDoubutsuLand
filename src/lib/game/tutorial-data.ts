@@ -3,7 +3,6 @@ import type { Guide } from "@/components/GuideModal";
 import type { StarterOption } from "@/components/StarterPicker";
 import type { Database } from "@/lib/supabase/database.types";
 import { rows } from "./db";
-import { loadStarterOptions } from "./tutorial";
 
 /** 画面に渡す形の「最初のモンスターの候補」 */
 export async function starterOptionsForView(supabase: SupabaseClient<Database>): Promise<StarterOption[]> {
@@ -23,4 +22,14 @@ export async function starterOptionsForView(supabase: SupabaseClient<Database>):
 export async function loadGuides(supabase: SupabaseClient<Database>): Promise<Record<string, Guide>> {
   const list = rows(await supabase.from("Guide_Pages").select("key, title, body").order("sort_order"));
   return Object.fromEntries(list.map((g) => [g.key, g]));
+}
+
+/** 最初のモンスターの候補（DB の行のまま） */
+export async function loadStarterOptions(supabase: SupabaseClient<Database>) {
+  return rows(
+    await supabase
+      .from("Starter_Options")
+      .select("species_id, level, message, sort_order, species:Monster_Species(id, name, rank, description, image_path, element:Elements!Monster_Species_element_id_fkey(name))")
+      .order("sort_order"),
+  );
 }

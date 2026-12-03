@@ -1,17 +1,11 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
-import { performFusion, previewFusion, type FusionPreview } from "@/lib/game/fusion-server";
-import { createAdminClient } from "@/lib/supabase/admin";
+/** 合成の操作（ブラウザから Edge Function「game」を呼ぶ） */
+import type { FusionPreview } from "@/lib/game/fusion-server";
+import { tryGame } from "@/lib/game/api";
+import { notifyChanged } from "@/lib/session";
 
 export async function previewFusionAction(a: string, b: string): Promise<{ preview?: FusionPreview; error?: string }> {
-  const { user } = await requireUser();
-  try {
-    return { preview: await previewFusion(createAdminClient(), user.id, a, b) };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
+  const res = await tryGame("fusion_preview", { a, b });
+  return res.error ? { error: res.error } : { preview: res.result };
 }
 
 export async function fuseAction(
@@ -20,12 +14,8 @@ export async function fuseAction(
   childSpeciesId: number,
   skillIds: number[],
 ): Promise<{ monsterId?: string; inStorage?: boolean; error?: string }> {
-  const { user } = await requireUser();
-  try {
-    const r = await performFusion(createAdminClient(), user.id, a, b, childSpeciesId, skillIds);
-    revalidatePath("/", "layout");
-    return r;
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
+  const res = await tryGame("fusion_perform", { a, b, childSpeciesId, skillIds });
+  if (res.error) return { error: res.error };
+  notifyChanged();
+  return res.result!;
 }

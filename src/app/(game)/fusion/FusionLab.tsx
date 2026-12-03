@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
@@ -23,7 +22,6 @@ export type LabMonster = {
 const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別な組み合わせ" } as const;
 
 export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; elementNames: Record<string, string> }) {
-  const router = useRouter();
   const [parents, setParents] = useState<string[]>([]);
   const [preview, setPreview] = useState<FusionPreview | null>(null);
   const [child, setChild] = useState<number | null>(null);
@@ -70,7 +68,6 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
       setPreview(null);
       setChild(null);
       setSkills([]);
-      router.refresh();
     });
   };
 

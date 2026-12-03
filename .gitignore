@@ -33,6 +33,7 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 !.env.example
+!.env.production
 
 # vercel
 .vercel
@@ -41,8 +42,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Cloudflare（OpenNext / wrangler）
-.open-next
+# Cloudflare（wrangler）
 .wrangler
-.dev.vars*
-!.dev.vars.example

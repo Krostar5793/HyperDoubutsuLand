@@ -1,0 +1,152 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import type { Command } from "@/lib/game/battle";
+import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
+import { advanceExpedition, retreatExpedition, startExpedition } from "@/lib/game/expedition";
+import { performFusion, previewFusion } from "@/lib/game/fusion-server";
+import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
+import { check, one, rows } from "@/lib/game/db";
+
+/**
+ * Edge Function「game」の中身。ブラウザから { action, args } を受け取り、ゲームの処理を行う。
+ *   admin : 管理者クライアント（service role。RLS を通らない）
+ *   userId: 認証済みのユーザー ID（呼び出し元で JWT を確認してから渡す）
+ * 戻り値はそのまま JSON でブラウザに返す。失敗したら例外を投げる（呼び出し元で { error } にする）
+ */
+
+type Admin = SupabaseClient<Database>;
+
+export type GameActions = {
+  start_expedition: { areaId: number };
+  advance: { expeditionId: string };
+  retreat: { expeditionId: string };
+  battle_turn: { battleId: string; commands: Command[] };
+  flee: { battleId: string };
+  fusion_preview: { a: string; b: string };
+  fusion_perform: { a: string; b: string; childSpeciesId: number; skillIds: number[] };
+  tutorial_start: Record<string, never>;
+  tutorial_skip: Record<string, never>;
+  choose_starter: { speciesId: number };
+  dev_grant_monster: Record<string, never>;
+  dev_grant_perica: Record<string, never>;
+  dev_grant_items: Record<string, never>;
+};
+export type GameAction = keyof GameActions;
+
+export type HandlerOptions = {
+  /** 開発用の操作（モンスター・お金・アイテムを受け取る）を許すか */
+  allowDev?: boolean;
+};
+
+const str = (v: unknown, name: string) => {
+  if (typeof v !== "string" || !v) throw new Error(`${name} が不正です`);
+  return v;
+};
+const int = (v: unknown, name: string) => {
+  if (typeof v !== "number" || !Number.isInteger(v)) throw new Error(`${name} が不正です`);
+  return v;
+};
+
+export async function handleGameAction(
+  admin: Admin,
+  userId: string,
+  action: string,
+  args: Record<string, unknown>,
+  options: HandlerOptions = {},
+): Promise<unknown> {
+  switch (action as GameAction) {
+    case "start_expedition": {
+      // バトルメンバー（枠 1〜4）が 1 体もいなければ出発できない
+      const { count, error } = await admin
+        .from("Player_Monsters")
+        .select("id", { count: "exact", head: true })
+        .eq("owner_id", userId)
+        .gte("party_slot", 1)
+        .lte("party_slot", 4);
+      if (error) throw new Error(error.message);
+      if (!count) throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
+      return startExpedition(admin, userId, int(args.areaId, "areaId"));
+    }
+    case "advance": {
+      const expeditionId = str(args.expeditionId, "expeditionId");
+      const result = await advanceExpedition(admin, userId, expeditionId);
+      if (result.finish) await completeTutorialIfEnded(admin, userId, expeditionId);
+      return result;
+    }
+    case "retreat": {
+      const expeditionId = str(args.expeditionId, "expeditionId");
+      await retreatExpedition(admin, userId, expeditionId);
+      await completeTutorialIfEnded(admin, userId, expeditionId);
+      return {};
+    }
+    case "battle_turn": {
+      const battleId = str(args.battleId, "battleId");
+      if (!Array.isArray(args.commands)) throw new Error("commands が不正です");
+      const result = await submitBattleTurn(admin, userId, battleId, args.commands as Command[]);
+      if (result.finished) {
+        const b = one(await admin.from("Battles").select("expedition_id").eq("id", battleId).single());
+        await completeTutorialIfEnded(admin, userId, b.expedition_id);
+      }
+      return result;
+    }
+    case "flee":
+      return fleeFromBattle(admin, userId, str(args.battleId, "battleId"));
+    case "fusion_preview":
+      return previewFusion(admin, userId, str(args.a, "a"), str(args.b, "b"));
+    case "fusion_perform": {
+      if (!Array.isArray(args.skillIds) || !args.skillIds.every((x) => Number.isInteger(x))) throw new Error("skillIds が不正です");
+      return performFusion(
+        admin,
+        userId,
+        str(args.a, "a"),
+        str(args.b, "b"),
+        int(args.childSpeciesId, "childSpeciesId"),
+        args.skillIds as number[],
+      );
+    }
+    case "tutorial_start":
+      return { expeditionId: await startTutorial(admin, userId) };
+    case "tutorial_skip":
+      await skipTutorial(admin, userId);
+      return {};
+    case "choose_starter":
+      return { monsterId: await chooseStarter(admin, userId, int(args.speciesId, "speciesId")) };
+    case "dev_grant_monster":
+    case "dev_grant_perica":
+    case "dev_grant_items":
+      if (!options.allowDev) throw new Error("開発用の機能は使えません");
+      return devAction(admin, userId, action as "dev_grant_monster" | "dev_grant_perica" | "dev_grant_items");
+    default:
+      throw new Error(`不明な操作です: ${action}`);
+  }
+}
+
+/** 開発用（テストプレイ用）の操作 */
+async function devAction(admin: Admin, userId: string, action: "dev_grant_monster" | "dev_grant_perica" | "dev_grant_items") {
+  if (action === "dev_grant_perica") {
+    check(await admin.rpc("grant_currency", { p_owner_id: userId, p_currency_code: "perica", p_amount: 1000 }));
+    return {};
+  }
+  if (action === "dev_grant_items") {
+    for (const item of rows(await admin.from("Items").select("id"))) {
+      check(await admin.rpc("grant_item", { p_owner_id: userId, p_item_id: item.id, p_quantity: 5 }));
+    }
+    return {};
+  }
+  // 図鑑からランダムに 1 体。バトルメンバーに空きがあればそこへ入れる
+  const species = rows(await admin.from("Monster_Species").select("id"));
+  if (!species.length) throw new Error("図鑑（Monster_Species）にモンスターがいません");
+  const pick = species[Math.floor(Math.random() * species.length)];
+  const granted = check(
+    await admin.rpc("grant_monster", { p_owner_id: userId, p_species_id: pick.id, p_level: 1, p_source: "dev" }),
+  )?.[0];
+  if (granted && !granted.in_storage) {
+    const party = rows(
+      await admin.from("Player_Monsters").select("party_slot").eq("owner_id", userId).not("party_slot", "is", null),
+    );
+    const used = new Set(party.map((m) => m.party_slot));
+    const free = [1, 2, 3, 4].find((s) => !used.has(s));
+    if (free) check(await admin.from("Player_Monsters").update({ party_slot: free }).eq("id", granted.monster_id));
+  }
+  return {};
+}

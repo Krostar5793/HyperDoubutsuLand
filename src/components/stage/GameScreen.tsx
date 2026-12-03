@@ -1,58 +1,71 @@
-import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
-import { activeTutorialExpedition } from "@/lib/game/tutorial";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { loadScreenLayout } from "@/lib/ui/load";
-import { mainWidgetOf, type ScreenKey } from "@/lib/ui/types";
-import { CardLayoutProvider } from "@/components/card/CardLayouts";
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { CardLayoutProvider, type CardLayouts } from "@/components/card/CardLayouts";
+import { LoadError, Loading, useSession } from "@/lib/session";
+import { loadScreenLayoutCached } from "@/lib/ui/load";
+import { mainWidgetOf, type ScreenKey, type ScreenLayout } from "@/lib/ui/types";
 import { ScreenRenderer, type WidgetMap } from "./ScreenRenderer";
 import { StatusBar } from "./StatusBar";
 
+const runPath = (id: string) => `/explore/run?id=${encodeURIComponent(id)}`;
+
 /**
- * UI エディタで設定した配置で画面を描く。
- * main には、その画面の中身（モンスター一覧など）を渡す。
+ * UI エディタで設定した配置で画面を描く。children には、その画面の中身（モンスター一覧など）を渡す。
+ * チュートリアルが終わっていない・探索中のときは、そちらの画面へ案内する。
  */
-export async function GameScreen({ screen, main }: { screen: ScreenKey; main: React.ReactNode }) {
-  const { supabase, user } = await requireUser();
+export function GameScreen({ screen, children }: { screen: ScreenKey; children: React.ReactNode }) {
+  const { supabase, user } = useSession();
+  const router = useRouter();
+  const [ready, setReady] = useState<{ layout: ScreenLayout; cards: CardLayouts } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  // チュートリアルが終わっていなければ、そちらへ案内する
-  const { data: p, error } = await supabase
-    .from("profiles")
-    .select("tutorial_state, starter_chosen")
-    .eq("id", user.id)
-    .maybeSingle();
-  // 読み込めないときに黙って先へ進まないよう、原因を表示する
-  if (error) throw new Error(`プロフィールを読み込めませんでした: ${error.message}`);
-  if (!p) throw new Error("プロフィールが見つかりません。ログインし直してください");
-  if (p.tutorial_state === "pending") redirect("/welcome");
-  if (screen !== "explore_run") {
-    if (p.tutorial_state === "in_progress") {
-      const exp = await activeTutorialExpedition(createAdminClient(), user.id);
-      if (exp) redirect(`/explore/${exp}`);
-    }
-    if (!p.starter_chosen) redirect("/welcome/starter");
-    // 探索中は、探索の画面（編成の入れ替え・リリースもそこでできる）から離れられない
-    const { data: active } = await supabase
-      .from("Expeditions")
-      .select("id")
-      .eq("owner_id", user.id)
-      .eq("status", "exploring")
-      .maybeSingle();
-    if (active) redirect(`/explore/${active.id}`);
-  }
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data: p, error } = await supabase
+        .from("profiles")
+        .select("tutorial_state, starter_chosen")
+        .eq("id", user.id)
+        .maybeSingle();
+      // 読み込めないときに黙って先へ進まないよう、原因を表示する
+      if (error) throw new Error(`プロフィールを読み込めませんでした: ${error.message}`);
+      if (!p) throw new Error("プロフィールが見つかりません。ログインし直してください");
+      if (p.tutorial_state === "pending") return router.replace("/welcome");
+      if (screen !== "explore_run") {
+        // 探索中（チュートリアルを含む）は、探索の画面から離れられない
+        const { data: active } = await supabase
+          .from("Expeditions")
+          .select("id")
+          .eq("owner_id", user.id)
+          .eq("status", "exploring")
+          .maybeSingle();
+        if (active) return router.replace(runPath(active.id));
+        if (!p.starter_chosen) return router.replace("/welcome/starter");
+      }
+      const [layout, battle, monster] = await Promise.all([
+        loadScreenLayoutCached(supabase, screen),
+        loadScreenLayoutCached(supabase, "card_battle"),
+        loadScreenLayoutCached(supabase, "card_monster"),
+      ]);
+      if (alive) setReady({ layout, cards: { battle, monster } });
+    })().catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [supabase, user.id, screen, router]);
 
-  const [layout, cardBattle, cardMonster] = await Promise.all([
-    loadScreenLayout(supabase, screen),
-    loadScreenLayout(supabase, "card_battle"),
-    loadScreenLayout(supabase, "card_monster"),
-  ]);
+  if (error) return <LoadError error={error} />;
+  if (!ready) return <Loading />;
+
   const widgets: WidgetMap = {
     status_bar: <StatusBar />,
-    [mainWidgetOf(screen)]: <div className="p-4">{main}</div>,
+    [mainWidgetOf(screen)]: <div className="p-4">{children}</div>,
   };
   return (
-    <CardLayoutProvider value={{ battle: cardBattle, monster: cardMonster }}>
-      <ScreenRenderer layout={layout} widgets={widgets} />
+    <CardLayoutProvider value={ready.cards}>
+      <ScreenRenderer layout={ready.layout} widgets={widgets} />
     </CardLayoutProvider>
   );
 }

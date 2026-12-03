@@ -1,32 +1,23 @@
-"use server";
+/** チュートリアル・最初のモンスターの操作（ブラウザから Edge Function「game」を呼ぶ） */
+import { tryGame } from "@/lib/game/api";
+import { notifyChanged } from "@/lib/session";
 
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
-import { chooseStarter, skipTutorial, startTutorial } from "@/lib/game/tutorial";
-import { createAdminClient } from "@/lib/supabase/admin";
-
-export async function startTutorialAction() {
-  const { user } = await requireUser();
-  const expeditionId = await startTutorial(createAdminClient(), user.id);
-  redirect(expeditionId ? `/explore/${expeditionId}` : "/welcome/starter");
+/** チュートリアルを始める。戻り値の行き先へ移動する（チュートリアルのエリアがなければモンスター選びへ） */
+export async function startTutorialAction(): Promise<{ to?: string; error?: string }> {
+  const res = await tryGame("tutorial_start", {});
+  if (res.error) return { error: res.error };
+  const id = res.result!.expeditionId;
+  return { to: id ? `/explore/run?id=${encodeURIComponent(id)}` : "/welcome/starter" };
 }
 
-export async function skipTutorialAction() {
-  const { user } = await requireUser();
-  await skipTutorial(createAdminClient(), user.id);
-  redirect("/welcome/starter");
+export async function skipTutorialAction(): Promise<{ error?: string }> {
+  const res = await tryGame("tutorial_skip", {});
+  return { error: res.error };
 }
 
-/** 最初のモンスターを選ぶ。redirectTo を指定しなければ、画面は移動しない（チュートリアル中） */
-export async function chooseStarterAction(speciesId: number, redirectTo?: string): Promise<{ error?: string }> {
-  const { user } = await requireUser();
-  try {
-    await chooseStarter(createAdminClient(), user.id, speciesId);
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
-  revalidatePath("/", "layout");
-  if (redirectTo) redirect(redirectTo);
-  return {};
+/** 最初のモンスターを選ぶ */
+export async function chooseStarterAction(speciesId: number): Promise<{ error?: string }> {
+  const res = await tryGame("choose_starter", { speciesId });
+  if (!res.error) notifyChanged();
+  return { error: res.error };
 }
