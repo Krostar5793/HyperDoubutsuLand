@@ -20,6 +20,8 @@ src/
 supabase/
   config.toml          ローカル Supabase の設定
   migrations/          DB スキーマ（SQL マイグレーション）
+wrangler.jsonc         Cloudflare Workers の設定
+open-next.config.ts    Cloudflare 向けビルド（OpenNext）の設定
 ```
 
 ## 画面
@@ -417,6 +419,39 @@ npx supabase link --project-ref <project-ref>   # project-ref はダッシュボ
 npx supabase db push                            # 未反映のマイグレーションを適用
 npx supabase gen types typescript --linked > src/lib/supabase/database.types.ts   # 型定義を生成
 ```
+
+## Cloudflare で公開する
+
+Cloudflare Workers に、公式のアダプター **OpenNext**（`@opennextjs/cloudflare`）で載せます。設定は `wrangler.jsonc` と `open-next.config.ts` にあります。無料プランで動きます（アップロードは gzip で約 1.5 MB。無料プランの上限は 3 MB）。
+
+### おすすめ: GitHub と連携して自動で公開する（Workers Builds）
+1. Cloudflare のダッシュボードで **Workers & Pages → 作成 → リポジトリをインポート** を選び、GitHub のこのリポジトリを選ぶ
+2. 設定
+   - プロジェクト名: `hyper-doubutsu-land`（`wrangler.jsonc` の `name` と同じにする）
+   - ブランチ: 公開したいブランチ
+   - ビルドコマンド: `npx opennextjs-cloudflare build`
+   - デプロイコマンド: `npx opennextjs-cloudflare deploy`
+   - **ビルド変数**（ビルドのときに画面のコードへ埋め込まれる）: `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. 作成後、Worker の **設定 → 変数とシークレット** に追加する
+   - `SUPABASE_SERVICE_ROLE_KEY`: 種類は **シークレット**（Supabase の secret key。絶対に「テキスト」で入れない）
+   - `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`: テキストでよい
+4. もう一度デプロイ（ダッシュボードから再試行するか、ブランチにプッシュ）すると、`https://hyper-doubutsu-land.<アカウント名>.workers.dev` で開けます。以降はプッシュするたびに自動で公開されます。
+
+### 自分の PC から公開する
+```bash
+npx wrangler login
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # 聞かれたら secret key を貼る（初回だけ）
+npm run cf:deploy
+```
+- ビルドには `.env.local` の `NEXT_PUBLIC_*` が使われます。**クラウドの Supabase の値**になっていることを確認してください。
+
+### 公開の前に確認すること
+- Supabase の **Authentication → URL Configuration** の Site URL を、公開した URL（`https://...workers.dev` や独自ドメイン）にする
+- Supabase の **Authentication → Sign In / Providers** で「Allow anonymous sign-ins」がオンになっている（ゲストプレイ用）
+- 公開前のセキュリティ強化（CAPTCHA、メール確認、漏えいパスワードの検知、管理者の MFA など）は保留中の項目です
+
+### 公開前にローカルで試す
+`.dev.vars.example` を `.dev.vars` にコピーして値を入れ、`npm run cf:preview` を実行すると、Cloudflare と同じ実行環境で http://localhost:8787 が開きます。
 
 ## （任意）ローカルの Supabase を使う
 
