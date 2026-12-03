@@ -1,14 +1,69 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, FIGHT, reservesOf, type BattleState, type Command } from "@/lib/game/battle";
+import { fieldOf, FIGHT, reservesOf, type BattleEffect, type BattleState, type Command } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction } from "../actions";
 
 export type BattleItem = { id: number; name: string; quantity: number };
+
+/** 演出の速さ（ミリ秒）。off は演出なし */
+const SPEEDS = {
+  normal: { banner: 650, effect: 520, popup: 1100, label: "ふつう" },
+  fast: { banner: 300, effect: 260, popup: 650, label: "はやい" },
+  off: { banner: 0, effect: 0, popup: 0, label: "なし" },
+} as const;
+type Speed = keyof typeof SPEEDS;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let fxSeq = 1;
+
+/** 演出のために、効果を表示用の状態に当てはめる */
+function applyEffect(view: BattleState, e: BattleEffect) {
+  const get = (k: string) => view.fighters.find((f) => f.key === k);
+  switch (e.kind) {
+    case "damage":
+    case "heal": {
+      const f = get(e.target);
+      if (f) f.hp = e.hp;
+      break;
+    }
+    case "mp": {
+      const f = get(e.target);
+      if (f) f.mp = e.mp;
+      break;
+    }
+    case "down": {
+      const f = get(e.target);
+      if (f) f.downs = { ...f.downs, [e.stat]: e.stages };
+      break;
+    }
+    case "faint": {
+      const f = get(e.target);
+      if (f) {
+        f.fainted = true;
+        f.hp = 0;
+      }
+      break;
+    }
+    case "enter": {
+      const f = get(e.target);
+      if (f) f.onField = true;
+      break;
+    }
+    case "switch": {
+      const out = get(e.out);
+      const inn = get(e.in);
+      if (out) out.onField = false;
+      if (inn) inn.onField = true;
+      break;
+    }
+  }
+}
 
 type Step =
   | { kind: "menu" }
@@ -41,6 +96,29 @@ export function BattleView({
   onFinished: (details: Record<string, unknown>, state: BattleState) => void;
 }) {
   const [state, setState] = useState(initial);
+  // 画面に表示する状態（演出中は、ターンの途中の状態）
+  const [view, setView] = useState(initial);
+  const [fx, setFx] = useState<Record<string, CardFx>>({});
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeedState] = useState<Speed>(() => {
+    try {
+      const v = localStorage.getItem("battleSpeed");
+      return v === "fast" || v === "off" ? v : "normal";
+    } catch {
+      return "normal";
+    }
+  });
+  const setSpeed = (v: Speed) => {
+    setSpeedState(v);
+    try {
+      localStorage.setItem("battleSpeed", v);
+    } catch {
+      // 保存できなくても続ける
+    }
+  };
+  const skipRef = useRef(false);
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
   const [commands, setCommands] = useState<Command[]>([]);
   const [step, setStep] = useState<Step>({ kind: "menu" });
   const [busy, setBusy] = useState(false);
@@ -51,11 +129,55 @@ export function BattleView({
 
   const allies = state.fighters.filter((f) => f.side === "ally");
   const field = fieldOf(state, "ally").sort((a, b) => a.slot - b.slot);
-  const enemies = state.fighters.filter((f) => f.side === "enemy");
   const current = field[commands.length] ?? null;
   const itemChosen = commands.some((c) => c.type === "item");
   const switching = new Set(commands.flatMap((c) => (c.type === "switch" ? [c.with] : [])));
   const reserves = reservesOf(state).filter((r) => !switching.has(r.key));
+
+  /** カードの演出を 1 つ足す（ポップアップは時間がたつと消える） */
+  const addFx = (key: string, patch: (c: CardFx) => CardFx) =>
+    setFx((all) => ({ ...all, [key]: patch(all[key] ?? { popups: [] }) }));
+  const popup = (key: string, text: string, tone: Popup["tone"]) => {
+    const id = fxSeq++;
+    addFx(key, (c) => ({ ...c, popups: [...c.popups, { id, text, tone }] }));
+    setTimeout(() => addFx(key, (c) => ({ ...c, popups: c.popups.filter((p) => p.id !== id) })), SPEEDS[speedRef.current].popup + 200);
+  };
+
+  /** ターンの結果を、行動ごと・効果ごとに順番に見せる */
+  const play = async (prev: BattleState, next: BattleState) => {
+    const groups = next.events?.[next.events.length - 1] ?? [];
+    if (speedRef.current === "off" || groups.length === 0) return;
+    setPlaying(true);
+    skipRef.current = false;
+    const work: BattleState = structuredClone(prev);
+    for (const g of groups) {
+      if (skipRef.current) break;
+      const t = SPEEDS[speedRef.current];
+      if (g.actor) {
+        const actor = g.actor;
+        addFx(actor, (c) => ({ ...c, acting: true, banner: g.label ? { id: fxSeq++, text: g.label } : c.banner }));
+        await sleep(t.banner);
+      }
+      for (const e of g.effects) {
+        if (skipRef.current) break;
+        applyEffect(work, e);
+        setView({ ...work, fighters: work.fighters.map((f) => ({ ...f })) });
+        const v = effectVisual(e);
+        for (const [key, text, tone] of v.popups) popup(key, text, tone);
+        if (v.shake) addFx(v.shake, (c) => ({ ...c, shakeId: fxSeq++ }));
+        if (v.flash) {
+          const [key, tone] = v.flash;
+          addFx(key, (c) => ({ ...c, flash: { id: fxSeq++, tone } }));
+        }
+        if (e.kind !== "mp") await sleep(SPEEDS[speedRef.current].effect);
+      }
+      if (g.actor) {
+        const actor = g.actor;
+        addFx(actor, (c) => ({ ...c, acting: false }));
+      }
+    }
+    setPlaying(false);
+  };
 
   const send = async (cmds: Command[]) => {
     setBusy(true);
@@ -73,10 +195,13 @@ export function BattleView({
     if (used && used.type === "item") {
       setItemStock((s) => s.map((i) => (i.id === used.itemId ? { ...i, quantity: i.quantity - 1 } : i)).filter((i) => i.quantity > 0));
     }
-    setState(res.result.state);
+    const next = res.result.state;
+    await play(state, next);
+    setState(next);
+    setView(next);
     if (res.result.finished) {
       setAuto(false);
-      onFinished(res.result.details, res.result.state);
+      onFinished(res.result.details, next);
     }
   };
 
@@ -89,11 +214,11 @@ export function BattleView({
 
   // オート: 全員「戦う」（狙いはランダム）
   useEffect(() => {
-    if (!auto || busy || state.result || error) return;
+    if (!auto || busy || playing || state.result || error) return;
     const t = setTimeout(() => send(field.map((f) => ({ actor: f.key, type: "fight" as const }))), 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, busy, state, error]);
+  }, [auto, busy, playing, state, error]);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -106,12 +231,20 @@ export function BattleView({
 
   const targetStep = step.kind === "target" ? step : null;
 
+  const viewEnemies = view.fighters.filter((f) => f.side === "enemy");
+  const viewField = fieldOf(view, "ally").sort((a, b) => a.slot - b.slot);
+  // 演出中に倒れた味方も、倒れたことが分かるように少しの間は表示しておく
+  const viewAllies = playing
+    ? view.fighters.filter((f) => f.side === "ally" && (f.onField || (f.fainted && fx[f.key]))).sort((a, b) => a.slot - b.slot)
+    : viewField;
+
   const enemiesPanel = (
-    <EnemyRow enemies={enemies}>
+    <EnemyRow enemies={viewEnemies}>
       {(e) => (
         <FighterCard
           key={e.key}
           f={e}
+          fx={fx[e.key]}
           selectable={targetStep?.side === "enemy" && !e.fainted}
           onClick={() => targetStep && choose(targetStep.make(e.key))}
         />
@@ -120,12 +253,13 @@ export function BattleView({
   );
 
   const alliesPanel = (
-    <AllyRow allies={field}>
+    <AllyRow allies={viewAllies}>
       {(a) => (
         <FighterCard
           key={a.key}
           f={a}
-          active={a.key === current?.key && !state.result}
+          fx={fx[a.key]}
+          active={!playing && a.key === current?.key && !state.result}
           selectable={targetStep?.side === "ally"}
           onClick={() => targetStep && choose(targetStep.make(a.key))}
         />
@@ -137,7 +271,14 @@ export function BattleView({
     <div className="flex h-full min-h-0 flex-col gap-2">
       <p className="text-sm font-semibold opacity-70">{title}</p>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
-      {state.result ? (
+      {playing ? (
+        <div className="space-y-2">
+          <p className="font-bold">行動中…</p>
+          <button onClick={() => (skipRef.current = true)} className="rounded-md border border-black/20 px-3 py-1 text-sm dark:border-white/20">
+            演出をとばす
+          </button>
+        </div>
+      ) : state.result ? (
         <p className="font-bold">{state.result === "won" ? "勝利！" : "全滅…"}</p>
       ) : busy ? (
         <p className="opacity-70">行動中…</p>
@@ -236,6 +377,16 @@ export function BattleView({
       ) : null}
 
       <div className="mt-auto space-y-2 border-t border-black/10 pt-2 dark:border-white/15">
+        <label className="flex items-center gap-2 text-sm">
+          演出
+          <select value={speed} onChange={(e) => setSpeed(e.target.value as Speed)} className="rounded border border-black/20 bg-transparent px-1 py-0.5 dark:border-white/20">
+            {(Object.keys(SPEEDS) as Speed[]).map((k) => (
+              <option key={k} value={k}>
+                {SPEEDS[k].label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} disabled={!!state.result} />
           オート（全員「{FIGHT.name}」）

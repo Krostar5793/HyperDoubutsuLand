@@ -104,7 +104,58 @@ export type BattleState = {
   result: null | "won" | "lost";
   /** ターンごとのメッセージ */
   log: string[][];
+  /** ターンごとの演出用の記録（誰が何をして、誰にどうなったか）。画面の演出で使う */
+  events?: ActionGroup[][];
 };
+
+/** 演出用: 1 つの効果（ダメージ・回復など）。hp / mp は効果のあとの値 */
+export type BattleEffect =
+  | {
+      kind: "damage";
+      target: string;
+      amount: number;
+      hp: number;
+      crit?: boolean;
+      /** 属性の耐性（weak なら弱点など） */
+      level?: ResistanceLevelCode;
+      /** reflected: 跳ね返されたもの / tobacchiri: とばっちり */
+      via?: "reflected" | "tobacchiri";
+    }
+  | { kind: "heal"; target: string; amount: number; hp: number; absorb?: boolean }
+  | { kind: "miss"; target: string }
+  | { kind: "down"; target: string; stat: DownStat; stages: number; changed: boolean }
+  | { kind: "resist"; target: string }
+  | { kind: "faint"; target: string }
+  | { kind: "enter"; target: string }
+  | { kind: "switch"; out: string; in: string }
+  | { kind: "defend"; target: string }
+  | { kind: "item"; target: string }
+  | { kind: "nomp"; target: string }
+  | { kind: "mp"; target: string; mp: number }
+  | { kind: "reflect"; target: string }
+  | { kind: "tobacchiri"; target: string }
+  | { kind: "dissipated"; target: string };
+
+/** 演出用: 1 体の 1 回の行動（行動したモンスター・技の名前・起きたこと） */
+export type ActionGroup = { actor: string | null; label: string | null; effects: BattleEffect[] };
+
+/**
+ * 1 ターンの記録係。log.push(文) でメッセージを、log.fx(効果) で演出用の記録を残す
+ */
+class Recorder {
+  lines: string[] = [];
+  groups: ActionGroup[] = [];
+  push(...messages: string[]) {
+    return this.lines.push(...messages);
+  }
+  begin(actor: string | null, label: string | null) {
+    this.groups.push({ actor, label, effects: [] });
+  }
+  fx(effect: BattleEffect) {
+    if (this.groups.length === 0) this.begin(null, null);
+    this.groups[this.groups.length - 1].effects.push(effect);
+  }
+}
 
 export type Command =
   | { actor: string; type: "fight"; target?: string }
@@ -165,13 +216,14 @@ export function createBattle(input: {
     itemBoosts: {},
     result: null,
     log: [],
+    events: [],
   };
   for (const f of state.fighters) {
     f.onField = !f.fainted && (f.side === "enemy" || f.slot <= BATTLE.fieldSize);
   }
   // 最初から倒れているバトルメンバーの代わりにスタンバイを出す
   const fallen = state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize && f.fainted).length;
-  for (let i = 0; i < fallen; i++) bringReserve(state, []);
+  for (let i = 0; i < fallen; i++) bringReserve(state, new Recorder());
   state.result = judge(state);
   return state;
 }
@@ -206,11 +258,12 @@ function judge(s: BattleState): BattleState["result"] {
 }
 
 /** スタンバイを 1 体、場に出す */
-function bringReserve(s: BattleState, log: string[]) {
+function bringReserve(s: BattleState, log: Recorder) {
   const next = reservesOf(s)[0];
   if (!next) return;
   next.onField = true;
   log.push(`${next.name} が戦いに加わった！`);
+  log.fx({ kind: "enter", target: next.key });
 }
 
 // ---------------------------------------------------------------- 敵の行動
@@ -268,7 +321,7 @@ export function runTurn(
 ): BattleState {
   if (prev.result) throw new Error("この戦闘は終わっています");
   const s: BattleState = structuredClone(prev);
-  const log: string[] = [];
+  const log = new Recorder();
   const commands = [...normalizeCommands(s, playerCommands), ...enemyCommands(s, random)];
 
   const speedRoll = new Map(
@@ -287,7 +340,8 @@ export function runTurn(
   for (const f of s.fighters) f.defending = false;
   if (s.result === "won") log.push("戦闘に勝利した！");
   if (s.result === "lost") log.push("パーティは全滅してしまった…");
-  s.log.push(log);
+  s.log.push(log.lines);
+  (s.events ??= []).push(log.groups);
   s.turn += 1;
   return s;
 }
@@ -312,39 +366,48 @@ function pickTargets(s: BattleState, actor: Fighter, target: SkillTarget, chosen
   }
 }
 
-function act(s: BattleState, actor: Fighter, c: Command, log: string[], random: () => number) {
+function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: () => number) {
   switch (c.type) {
     case "defend":
       actor.defending = true;
+      log.begin(actor.key, "防御");
       log.push(`${actor.name} は身を守っている。`);
+      log.fx({ kind: "defend", target: actor.key });
       return;
     case "switch": {
       const w = get(s, c.with);
       if (!w || w.fainted || w.onField) return;
       actor.onField = false;
       w.onField = true;
+      log.begin(actor.key, "交代");
       log.push(`${actor.name} と ${w.name} が入れ替わった。`);
+      log.fx({ kind: "switch", out: actor.key, in: w.key });
       return;
     }
     case "item": {
       const t = get(s, c.target);
+      log.begin(actor.key, c.itemName);
       if (!t || t.fainted) {
         log.push(`${actor.name} は ${c.itemName} を使おうとしたが、相手がいなかった。`);
         return;
       }
       (s.itemBoosts[t.key] ??= []).push(c.multiplier);
       log.push(`${actor.name} は ${c.itemName} を使った！ ${t.name} が仲間になりやすくなった。`);
+      log.fx({ kind: "item", target: t.key });
       return;
     }
     case "fight":
     case "skill": {
       const skill = c.type === "fight" ? FIGHT : skillOf(s, c.skillId);
       if (!skill) return;
+      log.begin(actor.key, skill.id === 0 ? "攻撃" : skill.name);
       if (skill.mp_cost > actor.mp) {
         log.push(`${actor.name} は ${skill.name} を使おうとしたが、MP が足りない！`);
+        log.fx({ kind: "nomp", target: actor.key });
         return;
       }
       actor.mp -= skill.mp_cost;
+      if (skill.mp_cost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         if (t.fainted) continue;
@@ -354,9 +417,10 @@ function act(s: BattleState, actor: Fighter, c: Command, log: string[], random: 
   }
 }
 
-function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: string[], random: () => number) {
+function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
   if (random() * 100 >= skill.accuracy) {
     log.push(`${target.name} には当たらなかった。`);
+    log.fx({ kind: "miss", target: target.key });
     return;
   }
 
@@ -368,6 +432,7 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
     log.push(`${target.name} の HP が ${healed} 回復した。`);
+    log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
 
   if (skill.category === "attack") {
@@ -384,13 +449,14 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
 
     const el = skill.element_id === null ? null : String(skill.element_id);
     const level = (f: Fighter): ResistanceLevelCode => (el === null ? "normal" : (f.elementResist[el] ?? "normal"));
-    applyHit(s, actor, target, "damage", base, level, log, random, (f, r) => {
+    applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
         f.hp += healed;
         log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
+        log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
       } else {
-        damage(s, f, r.amount, log);
+        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via });
       }
     });
   }
@@ -403,10 +469,12 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     applyHit(s, actor, target, "status", eff.chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
+        log.fx({ kind: "resist", target: f.key });
         return;
       }
       const before = f.downs[def.stat];
       f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + def.stages);
+      log.fx({ kind: "down", target: f.key, stat: def.stat, stages: f.downs[def.stat], changed: f.downs[def.stat] !== before });
       log.push(
         f.downs[def.stat] === before
           ? `${f.name} の ${def.name} はこれ以上効かない。`
@@ -424,9 +492,13 @@ function applyHit(
   kind: "damage" | "status",
   baseAmount: number,
   levelOf: (f: Fighter) => ResistanceLevelCode,
-  log: string[],
+  log: Recorder,
   random: () => number,
-  apply: (f: Fighter, r: { type: "hit" | "absorb"; amount: number }) => void,
+  apply: (
+    f: Fighter,
+    r: { type: "hit" | "absorb"; amount: number },
+    info: { level: ResistanceLevelCode; via?: "reflected" | "tobacchiri" },
+  ) => void,
 ) {
   const toCombatant = (f: Fighter): Combatant => ({ id: f.key, level: levelOf(f) });
   const result = resolveHit({
@@ -440,24 +512,43 @@ function applyHit(
   });
   for (const step of result.steps.slice(1)) {
     const f = get(s, step.monsterId)!;
-    if (step.stage === "reflected") log.push(`${target.name} は跳ね返した！`);
-    if (step.stage === "tobacchiri") log.push(`${actor.name} も跳ね返した！ とばっちりが ${f.name} に！`);
+    if (step.stage === "reflected") {
+      log.push(`${target.name} は跳ね返した！`);
+      log.fx({ kind: "reflect", target: target.key });
+    }
+    if (step.stage === "tobacchiri") {
+      log.push(`${actor.name} も跳ね返した！ とばっちりが ${f.name} に！`);
+      log.fx({ kind: "tobacchiri", target: f.key });
+    }
   }
   const o = result.outcome;
   if (o.type === "dissipated") {
     log.push("跳ね返された効果は霧散した。");
+    log.fx({ kind: "dissipated", target: actor.key });
     return;
   }
-  apply(get(s, o.monsterId)!, { type: o.type, amount: o.amount });
+  const last = result.steps[result.steps.length - 1];
+  apply(get(s, o.monsterId)!, { type: o.type, amount: o.amount }, {
+    level: last.level,
+    via: last.stage === "direct" ? undefined : last.stage,
+  });
 }
 
-function damage(s: BattleState, f: Fighter, amount: number, log: string[]) {
+function damage(
+  s: BattleState,
+  f: Fighter,
+  amount: number,
+  log: Recorder,
+  extra: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri" } = {},
+) {
   f.hp = Math.max(0, f.hp - amount);
   log.push(`${f.name} に ${amount} のダメージ！`);
+  log.fx({ kind: "damage", target: f.key, amount, hp: f.hp, ...extra });
   if (f.hp === 0) {
     f.fainted = true;
     f.onField = false;
     log.push(`${f.name} は倒れた！`);
+    log.fx({ kind: "faint", target: f.key });
     if (f.side === "ally") bringReserve(s, log);
   }
 }

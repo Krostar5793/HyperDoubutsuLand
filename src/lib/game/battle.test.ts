@@ -174,3 +174,29 @@ describe("battleExp / partyState", () => {
     expect(partyState(s)).toEqual({ m1: { hp: 30, mp: 5 } });
   });
 });
+
+describe("演出用の記録（events）", () => {
+  it("行動ごとに、行動したモンスター・技の名前・ダメージと残り HP を記録する", () => {
+    const s = runTurn(battle([ally(1, { skillIds: [1] })], [enemy(1, { elementResist: { "1": "weak" } })]), [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
+    const groups = s.events![0];
+    const mine = groups.find((g) => g.actor === "a1")!;
+    expect(mine.label).toBe("ひのこ");
+    expect(mine.effects).toContainEqual({ kind: "mp", target: "a1", mp: 40 });
+    expect(mine.effects).toContainEqual(expect.objectContaining({ kind: "damage", target: "e1", amount: 60, hp: 40, level: "weak" }));
+  });
+  it("反射されたダメージは via: reflected、倒れたら faint、スタンバイが入ったら enter", () => {
+    const strong = ally(1, { skillIds: [1], hp: 1 });
+    const s = runTurn(battle([strong, ally(5)], [enemy(1, { elementResist: { "1": "reflect" } })]), [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
+    const effects = s.events![0].flatMap((g) => g.effects);
+    expect(effects).toContainEqual({ kind: "reflect", target: "e1" });
+    expect(effects).toContainEqual(expect.objectContaining({ kind: "damage", target: "a1", via: "reflected", hp: 0 }));
+    expect(effects).toContainEqual({ kind: "faint", target: "a1" });
+    expect(effects).toContainEqual({ kind: "enter", target: "a5" });
+  });
+  it("ステータスダウン・防御も記録する", () => {
+    const s = runTurn(battle([ally(1, { skillIds: [2] }), ally(2)], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }, { actor: "a2", type: "defend" }], mid);
+    const effects = s.events![0].flatMap((g) => g.effects);
+    expect(effects).toContainEqual({ kind: "down", target: "e1", stat: "atk", stages: 1, changed: true });
+    expect(effects).toContainEqual({ kind: "defend", target: "a2" });
+  });
+});

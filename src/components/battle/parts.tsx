@@ -3,48 +3,71 @@
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import type { Fighter } from "@/lib/game/battle";
+import { FLASH_CLASS, POPUP_CLASS, type CardFx } from "./fx";
 
 /** 戦闘画面の部品（ゲーム画面と UI エディタのプレビューで共通） */
 
-/** 戦闘のモンスターのカード（デザインは UI エディタの「カード: 戦闘のモンスター」） */
+/** 戦闘のモンスターのカード（デザインは UI エディタの「カード: 戦闘のモンスター」）。fx で演出を重ねる */
 export function FighterCard({
   f,
   active,
   onClick,
   selectable,
+  fx,
 }: {
   f: Fighter;
   active?: boolean;
   onClick?: () => void;
   selectable?: boolean;
+  fx?: CardFx;
 }) {
   const { battle } = useCardLayouts();
   return (
-    <button
-      type="button"
-      disabled={!selectable}
-      onClick={onClick}
-      className={`block rounded-lg text-left ${f.fainted ? "opacity-40" : ""} ${
-        active ? "ring-2 ring-emerald-500" : selectable ? "ring-2 ring-sky-500 hover:brightness-95" : ""
-      }`}
-    >
-      <MonsterCardView
-        layout={battle}
-        data={{
-          name: f.name,
-          speciesName: f.name.replace(/^野生の/, ""),
-          imagePath: f.imagePath ?? null,
-          level: f.level,
-          rank: f.rank,
-          hp: f.hp,
-          maxHp: f.stats.hp,
-          mp: f.mp,
-          maxMp: f.stats.mp,
-          showNumbers: f.side === "ally",
-          downs: f.downs,
-        }}
-      />
-    </button>
+    <div className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
+      <div key={fx?.shakeId ?? 0} className={fx?.shakeId ? "fx-shake" : ""}>
+        <button
+          type="button"
+          disabled={!selectable}
+          onClick={onClick}
+          className={`relative block rounded-lg text-left transition-opacity duration-500 ${f.fainted ? "opacity-40 grayscale" : ""} ${
+            active ? "ring-2 ring-emerald-500" : selectable ? "ring-2 ring-sky-500 hover:brightness-95" : ""
+          }`}
+        >
+          <MonsterCardView
+            layout={battle}
+            data={{
+              name: f.name,
+              speciesName: f.name.replace(/^野生の/, ""),
+              imagePath: f.imagePath ?? null,
+              level: f.level,
+              rank: f.rank,
+              hp: f.hp,
+              maxHp: f.stats.hp,
+              mp: f.mp,
+              maxMp: f.stats.mp,
+              showNumbers: f.side === "ally",
+              downs: f.downs,
+            }}
+          />
+          {fx?.flash && (
+            <span key={fx.flash.id} className={`fx-flash pointer-events-none absolute inset-0 rounded-lg ${FLASH_CLASS[fx.flash.tone]}`} />
+          )}
+        </button>
+      </div>
+      {fx?.banner && (
+        <span
+          key={fx.banner.id}
+          className="fx-banner rounded-full bg-neutral-900/85 px-3 py-1 text-sm font-bold text-white shadow-lg"
+        >
+          {fx.banner.text}
+        </span>
+      )}
+      {fx?.popups.map((p, i) => (
+        <span key={p.id} className={`fx-pop ${POPUP_CLASS[p.tone]}`} style={{ top: `calc(30% + ${i * 4}px)` }}>
+          {p.text}
+        </span>
+      ))}
+    </div>
   );
 }
 

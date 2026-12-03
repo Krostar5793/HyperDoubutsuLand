@@ -36,3 +36,63 @@ body {
     --stage-fg: #ededed;
   }
 }
+
+/* ---------------------------------------------------------------- 戦闘の演出 */
+/* 行動中のモンスター: 少し大きくして光らせる */
+.fx-act {
+  transform: scale(1.04);
+  filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.9));
+  transition: transform 0.15s ease-out, filter 0.15s ease-out;
+  z-index: 5;
+}
+/* 攻撃を受けたモンスター: 揺れる */
+@keyframes fx-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+.fx-shake { animation: fx-shake 0.35s ease-in-out; }
+/* カードの上に一瞬色を重ねる（ダメージは赤、回復は緑など） */
+@keyframes fx-flash {
+  from { opacity: 0.6; }
+  to { opacity: 0; }
+}
+.fx-flash { animation: fx-flash 0.5s ease-out forwards; }
+/* 数値のポップアップ: ふわっと出て上へ消える */
+@keyframes fx-pop {
+  0% { transform: translate(-50%, 0) scale(0.6); opacity: 0; }
+  15% { transform: translate(-50%, -8px) scale(1.2); opacity: 1; }
+  30% { transform: translate(-50%, -12px) scale(1); }
+  75% { opacity: 1; }
+  100% { transform: translate(-50%, -46px) scale(1); opacity: 0; }
+}
+.fx-pop {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  pointer-events: none;
+  white-space: nowrap;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 2px 4px rgba(0, 0, 0, 0.35);
+  animation: fx-pop var(--fx-pop-duration, 1.1s) ease-out forwards;
+  z-index: 10;
+}
+/* 技の名前: カードの上部にふきだしで出す */
+@keyframes fx-banner {
+  0% { transform: translate(-50%, 4px) scale(0.85); opacity: 0; }
+  20% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+  85% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.fx-banner {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: fx-banner var(--fx-banner-duration, 1s) ease-out forwards;
+  z-index: 11;
+}
