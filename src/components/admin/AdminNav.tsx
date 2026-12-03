@@ -1,13 +1,14 @@
 import Link from "next/link";
 
 /** 管理者用の画面のメニュー */
-export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" }) {
+export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" | "items" }) {
   const items = [
     { key: "ui", href: "/admin/ui", label: "UIエディタ" },
     { key: "areas", href: "/admin/areas", label: "エリア" },
     { key: "species", href: "/admin/species", label: "図鑑" },
     { key: "skills", href: "/admin/skills", label: "特技" },
     { key: "status", href: "/admin/status-effects", label: "状態異常" },
+    { key: "items", href: "/admin/items", label: "アイテム" },
   ] as const;
   return (
     <nav className="flex shrink-0 items-center gap-3 whitespace-nowrap text-sm">

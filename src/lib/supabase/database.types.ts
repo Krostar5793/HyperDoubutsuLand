@@ -750,6 +750,9 @@ isOneToOne: false
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
+"delete_item":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
 "delete_skill":
 { Args: { "p_skill_id": number }; Returns: undefined
                            },
@@ -798,6 +801,9 @@ isOneToOne: false
                            },
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
+                           },
+"save_item":
+{ Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
                            },
 "save_skill":
 { Args: { "p_effects": Json,"p_skill": Json,"p_skill_id": number }; Returns: number

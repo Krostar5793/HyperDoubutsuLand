@@ -1,5 +1,6 @@
 import { GameScreen } from "@/components/stage/GameScreen";
 import { requireUser } from "@/lib/auth";
+import { publicImageUrl } from "@/lib/game/storage";
 import { UseItemButton } from "./UseItemButton";
 
 async function ItemsPageContent() {
@@ -7,7 +8,7 @@ async function ItemsPageContent() {
   const [{ data: owned }, { data: money }] = await Promise.all([
     supabase
       .from("Player_Items")
-      .select("quantity, item:Items(id, name, description, usable_in_field, usable_in_battle)")
+      .select("quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle)")
       .eq("owner_id", user.id)
       .gt("quantity", 0)
       .order("item_id"),
@@ -39,6 +40,10 @@ async function ItemsPageContent() {
             {owned.map((o) =>
               o.item ? (
                 <li key={o.item.id} className="flex items-center gap-3 p-3">
+                  {o.item.image_path && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={publicImageUrl(o.item.image_path)!} alt="" className="h-10 w-10 shrink-0 rounded object-contain" />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold">
                       {o.item.name} <span className="font-normal opacity-70">×{o.quantity}</span>
