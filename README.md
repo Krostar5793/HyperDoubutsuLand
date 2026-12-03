@@ -434,7 +434,7 @@ Cloudflare Workers に、公式のアダプター **OpenNext**（`@opennextjs/cl
    - **ビルド変数**（ビルドのときに画面のコードへ埋め込まれる）: `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`
 3. 作成後、Worker の **設定 → 変数とシークレット** に追加する
    - `SUPABASE_SERVICE_ROLE_KEY`: 種類は **シークレット**（Supabase の secret key。絶対に「テキスト」で入れない）
-   - `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`: テキストでよい
+   - `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`: `wrangler.jsonc` の `vars` に書いてあるので不要（別の Supabase を使うときは `vars` を書き換える）
 4. もう一度デプロイ（ダッシュボードから再試行するか、ブランチにプッシュ）すると、`https://hyper-doubutsu-land.<アカウント名>.workers.dev` で開けます。以降はプッシュするたびに自動で公開されます。
 
 ### 自分の PC から公開する

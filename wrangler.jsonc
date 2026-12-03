@@ -15,6 +15,12 @@
       "service": "hyper-doubutsu-land"
     }
   ],
+  // 実行時の変数（公開してよい値だけ。ダッシュボードで足した変数は、ここにないと次のデプロイで消える）
+  // SUPABASE_SERVICE_ROLE_KEY はここに書かず、ダッシュボードの Secret（または wrangler secret put）で設定する
+  "vars": {
+    "NEXT_PUBLIC_SUPABASE_URL": "https://mcadfsoxpgotcrgsevfe.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_ZmAMBdLQ7xS1EkbDWD0ZXg_ZD9ioq7n"
+  },
   "observability": {
     "enabled": true
   }
