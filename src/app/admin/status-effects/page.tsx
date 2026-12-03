@@ -1,0 +1,51 @@
+import { AdminNav } from "@/components/admin/AdminNav";
+import { AdminOnly } from "@/components/admin/AdminOnly";
+import { requireAdmin } from "@/lib/admin";
+import { StatusEffectEditor, type EditorStatusEffect } from "./StatusEffectEditor";
+
+/** 状態異常エディタ（管理者のみ）: 状態異常の作成・編集・削除と、種族ごとの耐性 */
+export default async function StatusEffectsPage() {
+  const { supabase, isAdmin } = await requireAdmin();
+  if (!isAdmin) return <AdminOnly />;
+
+  const [{ data: effects }, { data: resistances }, { data: species }, { data: levels }, { data: skillEffects }] =
+    await Promise.all([
+      supabase.from("Status_Effects").select("*").order("id"),
+      supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level"),
+      supabase.from("Monster_Species").select("id, name, rank").order("id"),
+      supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
+      supabase.from("Skill_Effects").select("status_effect_id, chance, Skills(name)"),
+    ]);
+
+  const list: EditorStatusEffect[] = (effects ?? []).map((e) => ({
+    id: e.id,
+    name: e.name,
+    description: e.description ?? "",
+    effect_type: "stat_down",
+    stat: (e.stat ?? "atk") as EditorStatusEffect["stat"],
+    stages: e.stages,
+    resistances: Object.fromEntries(
+      (resistances ?? []).filter((r) => r.status_effect_id === e.id).map((r) => [r.species_id, r.level]),
+    ),
+    usedBy: (skillEffects ?? [])
+      .filter((x) => x.status_effect_id === e.id)
+      .map((x) => `${x.Skills?.name ?? "?"}（${Number(x.chance)}%）`),
+  }));
+
+  return (
+    <div className="min-h-screen bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
+      <header className="flex items-center gap-4 border-b border-black/10 bg-white px-4 py-2 dark:border-white/15 dark:bg-neutral-950">
+        <AdminNav current="status" />
+        <p className="text-sm opacity-70">
+          状態異常の中身と、モンスターごとの耐性を編集します。どの特技で付くかは「特技」の追加効果で設定します。
+        </p>
+      </header>
+      <StatusEffectEditor
+        effects={list}
+        species={species ?? []}
+        // 状態異常への耐性に「吸収」は使えない
+        levels={(levels ?? []).filter((l) => l.code !== "absorb")}
+      />
+    </div>
+  );
+}

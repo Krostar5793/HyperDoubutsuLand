@@ -753,6 +753,9 @@ isOneToOne: false
 "delete_skill":
 { Args: { "p_skill_id": number }; Returns: undefined
                            },
+"delete_status_effect":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
 "element_resistance":
 { Args: { "p_attack_element_id": number,"p_species_id": number }; Returns: string
                            },
@@ -801,6 +804,9 @@ isOneToOne: false
                            },
 "save_species_skills":
 { Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined
+                           },
+"save_status_effect":
+{ Args: { "p_effect": Json,"p_id": number,"p_resistances": Json }; Returns: number
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined
