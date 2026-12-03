@@ -5,8 +5,16 @@ import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
 import { setSpeciesImageAction } from "./actions";
+import { SpeciesSkills, type SkillOption } from "./SpeciesSkills";
 
-type Species = { id: number; name: string; rank: string | null; image_path: string | null };
+type Species = {
+  id: number;
+  name: string;
+  rank: string | null;
+  image_path: string | null;
+  skillSlots: number;
+  skillIds: number[];
+};
 
 /** 画像を Images バケットの monsters/ フォルダにアップロードして、パスを返す */
 async function uploadMonsterImage(speciesId: number, file: File): Promise<string> {
@@ -21,11 +29,13 @@ async function uploadMonsterImage(speciesId: number, file: File): Promise<string
   return path;
 }
 
-export function SpeciesImages({ species }: { species: Species[] }) {
+export function SpeciesImages({ species, skills }: { species: Species[]; skills: SkillOption[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [over, setOver] = useState<number | null>(null);
+  const [editing, setEditing] = useState<Species | null>(null);
+  const skillName = new Map(skills.map((k) => [k.id, k.name]));
 
   const apply = async (s: Species, file: File | undefined | null) => {
     if (!file) return;
@@ -106,9 +116,32 @@ export function SpeciesImages({ species }: { species: Species[] }) {
                 画像を外す
               </button>
             )}
+            <div className="w-full border-t border-black/10 pt-2 text-xs dark:border-white/10">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="font-semibold">初期の特技</span>
+                <button
+                  onClick={() => setEditing(s)}
+                  className="rounded border border-emerald-600 px-2 py-0.5 text-emerald-700 dark:text-emerald-400"
+                >
+                  特技
+                </button>
+              </div>
+              <p className="opacity-70">{s.skillIds.length ? s.skillIds.map((id) => skillName.get(id) ?? `#${id}`).join("・") : "なし"}</p>
+            </div>
           </li>
         ))}
       </ul>
+      {editing && (
+        <SpeciesSkills
+          key={editing.id}
+          speciesId={editing.id}
+          speciesName={editing.name}
+          slots={editing.skillSlots}
+          initial={editing.skillIds}
+          skills={skills}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

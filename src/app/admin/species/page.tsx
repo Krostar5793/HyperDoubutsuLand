@@ -3,12 +3,24 @@ import { AdminOnly } from "@/components/admin/AdminOnly";
 import { requireAdmin } from "@/lib/admin";
 import { SpeciesImages } from "./SpeciesImages";
 
-/** 図鑑の画像（管理者のみ）: 種族ごとに画像をアップロードすると image_path に入る */
+/** 図鑑（管理者のみ）: 種族ごとの画像と、初期の特技 */
 export default async function SpeciesImagesPage() {
   const { supabase, isAdmin } = await requireAdmin();
   if (!isAdmin) return <AdminOnly />;
 
-  const { data: species } = await supabase.from("Monster_Species").select("id, name, rank, image_path").order("id");
+  const [{ data: species }, { data: skills }, { data: speciesSkills }, { data: sizeRules }] = await Promise.all([
+    supabase.from("Monster_Species").select("id, name, rank, image_path, size").order("id"),
+    supabase.from("Skills").select("id, name, slot_cost, mp_cost").order("id"),
+    supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
+    supabase.from("Size_Rules").select("size, skill_slots"),
+  ]);
+  const slotsBySize = new Map((sizeRules ?? []).map((r) => [r.size, r.skill_slots]));
+  const list = (species ?? []).map((s) => ({
+    ...s,
+    // 枠の数はサイズの決まり（Size_Rules）から。決まりがなければ 5（DB の skill_slots_for_species と同じ）
+    skillSlots: (s.size !== null && slotsBySize.get(s.size)) || 5,
+    skillIds: (speciesSkills ?? []).filter((x) => x.species_id === s.id).map((x) => x.skill_id),
+  }));
 
   return (
     <div className="min-h-screen bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
@@ -16,10 +28,10 @@ export default async function SpeciesImagesPage() {
         <AdminNav current="species" />
         <p className="text-sm opacity-70">
           画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
-          カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。
+          カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。「特技」ボタンで最初から覚えている特技を編集できます。
         </p>
       </header>
-      <SpeciesImages species={species ?? []} />
+      <SpeciesImages species={list} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />
     </div>
   );
 }

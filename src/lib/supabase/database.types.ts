@@ -750,6 +750,9 @@ isOneToOne: false
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
+"delete_skill":
+{ Args: { "p_skill_id": number }; Returns: undefined
+                           },
 "element_resistance":
 { Args: { "p_attack_element_id": number,"p_species_id": number }; Returns: string
                            },
@@ -792,6 +795,12 @@ isOneToOne: false
                            },
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
+                           },
+"save_skill":
+{ Args: { "p_effects": Json,"p_skill": Json,"p_skill_id": number }; Returns: number
+                           },
+"save_species_skills":
+{ Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined

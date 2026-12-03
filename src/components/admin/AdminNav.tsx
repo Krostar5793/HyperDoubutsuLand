@@ -1,14 +1,15 @@
 import Link from "next/link";
 
 /** 管理者用の画面のメニュー */
-export function AdminNav({ current }: { current: "ui" | "species" | "areas" }) {
+export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" }) {
   const items = [
     { key: "ui", href: "/admin/ui", label: "UIエディタ" },
     { key: "areas", href: "/admin/areas", label: "エリア" },
-    { key: "species", href: "/admin/species", label: "図鑑の画像" },
+    { key: "species", href: "/admin/species", label: "図鑑" },
+    { key: "skills", href: "/admin/skills", label: "特技" },
   ] as const;
   return (
-    <nav className="flex items-center gap-3 text-sm">
+    <nav className="flex shrink-0 items-center gap-3 whitespace-nowrap text-sm">
       <Link href="/" className="underline">
         ← ゲームへ
       </Link>

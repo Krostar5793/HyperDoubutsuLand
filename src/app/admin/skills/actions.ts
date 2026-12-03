@@ -1,0 +1,61 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/admin";
+import type { Json } from "@/lib/supabase/database.types";
+
+export type SkillPayload = {
+  name: string;
+  description: string;
+  category: "attack" | "heal" | "support";
+  attack_stat: string;
+  defense_stat: string;
+  power: number;
+  mp_cost: number;
+  target: "enemy" | "all_enemies" | "ally" | "all_allies" | "self";
+  accuracy: number;
+  element_id: number | null;
+  slot_cost: number;
+};
+
+export type SkillEffectPayload = { status_effect_id: number; chance: number };
+
+/** 特技を保存する（id が null なら新しく作る）。戻り値の id で編集画面を開き直す */
+export async function saveSkillAction(
+  id: number | null,
+  skill: SkillPayload,
+  effects: SkillEffectPayload[],
+): Promise<{ error?: string; id?: number }> {
+  const { supabase, isAdmin } = await requireAdmin();
+  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  if (!skill.name.trim()) return { error: "名前を入れてください" };
+
+  const { data, error } = await supabase.rpc("save_skill", {
+    p_skill_id: id as number,
+    p_skill: skill as unknown as Json,
+    p_effects: effects as unknown as Json,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/admin", "layout");
+  return { id: data };
+}
+
+/** 特技を削除する */
+export async function deleteSkillAction(id: number): Promise<{ error?: string }> {
+  const { supabase, isAdmin } = await requireAdmin();
+  if (!isAdmin) return { error: "管理者だけが削除できます" };
+  const { error } = await supabase.rpc("delete_skill", { p_skill_id: id });
+  if (error) return { error: error.message };
+  revalidatePath("/admin", "layout");
+  return {};
+}
+
+/** 図鑑の初期の特技を、並び順どおりに保存する */
+export async function saveSpeciesSkillsAction(speciesId: number, skillIds: number[]): Promise<{ error?: string }> {
+  const { supabase, isAdmin } = await requireAdmin();
+  if (!isAdmin) return { error: "管理者だけが編集できます" };
+  const { error } = await supabase.rpc("save_species_skills", { p_species_id: speciesId, p_skill_ids: skillIds });
+  if (error) return { error: error.message };
+  revalidatePath("/admin", "layout");
+  return {};
+}

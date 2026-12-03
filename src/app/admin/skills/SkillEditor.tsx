@@ -1,0 +1,301 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { STAT_LABELS } from "@/lib/game/names";
+import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
+import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
+
+export type EditorSkill = SkillPayload & { id: number | null; effects: SkillEffectPayload[]; usedBy: string[] };
+
+type Named = { id: number; name: string };
+type StatusEffect = Named & { stat: string | null; stages: number };
+
+const NEW_SKILL: EditorSkill = {
+  id: null,
+  name: "",
+  description: "",
+  category: "attack",
+  attack_stat: "atk",
+  defense_stat: "def",
+  power: 100,
+  mp_cost: 0,
+  target: "enemy",
+  accuracy: 100,
+  element_id: null,
+  slot_cost: 1,
+  effects: [],
+  usedBy: [],
+};
+
+const CATEGORY_COLORS: Record<SkillPayload["category"], string> = {
+  attack: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
+  heal: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  support: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
+};
+
+const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
+const input = `w-full ${box}`;
+
+export function SkillEditor({
+  skills,
+  elements,
+  statusEffects,
+}: {
+  skills: EditorSkill[];
+  elements: Named[];
+  statusEffects: StatusEffect[];
+}) {
+  const router = useRouter();
+  const [draft, setDraft] = useState<EditorSkill | null>(skills[0] ?? null);
+  const [filter, setFilter] = useState("");
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const elementName = (id: number | null) => elements.find((e) => e.id === id)?.name ?? "無属性";
+  const set = <K extends keyof EditorSkill>(key: K, value: EditorSkill[K]) =>
+    setDraft((d) => (d ? { ...d, [key]: value } : d));
+  const num = (v: string, fallback = 0) => (v === "" || Number.isNaN(Number(v)) ? fallback : Number(v));
+
+  const open = (s: EditorSkill) => {
+    setDraft(s);
+    setMessage(null);
+  };
+
+  const save = () => {
+    if (!draft) return;
+    const { id, effects, ...rest } = draft;
+    const payload: SkillPayload = {
+      name: rest.name,
+      description: rest.description,
+      category: rest.category,
+      attack_stat: rest.attack_stat,
+      defense_stat: rest.defense_stat,
+      power: rest.power,
+      mp_cost: rest.mp_cost,
+      target: rest.target,
+      accuracy: rest.accuracy,
+      element_id: rest.element_id,
+      slot_cost: rest.slot_cost,
+    };
+    startTransition(async () => {
+      const res = await saveSkillAction(id, payload, effects);
+      if (res.error) return setMessage({ text: res.error, error: true });
+      setDraft({ ...draft, id: res.id ?? id });
+      setMessage({ text: `「${draft.name}」を保存しました` });
+      router.refresh();
+    });
+  };
+
+  const remove = () => {
+    if (!draft?.id) return;
+    const used = draft.usedBy.length ? `\n${draft.usedBy.join("・")} の初期の特技からも外れます。` : "";
+    if (!confirm(`「${draft.name}」を削除します。覚えているモンスターからも消えます。${used}\nよろしいですか？`)) return;
+    startTransition(async () => {
+      const res = await deleteSkillAction(draft.id!);
+      if (res.error) return setMessage({ text: res.error, error: true });
+      setMessage({ text: `「${draft.name}」を削除しました` });
+      setDraft(null);
+      router.refresh();
+    });
+  };
+
+  const shown = skills.filter((s) => !filter || s.name.includes(filter));
+  const isAttack = draft?.category === "attack";
+
+  return (
+    <div className="flex gap-4 p-4">
+      {/* 一覧 */}
+      <aside className="w-72 shrink-0 space-y-2">
+        <button
+          onClick={() => open({ ...NEW_SKILL })}
+          className="w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          ＋ 新しい特技
+        </button>
+        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="名前でしぼりこむ" className={input} />
+        <ul className="space-y-1">
+          {shown.map((s) => (
+            <li key={s.id}>
+              <button
+                onClick={() => open(s)}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
+                  draft?.id === s.id ? "bg-emerald-600 text-white" : "bg-white hover:bg-black/5 dark:bg-neutral-950 dark:hover:bg-white/10"
+                }`}
+              >
+                <span className={`rounded px-1.5 text-xs ${CATEGORY_COLORS[s.category]}`}>{SKILL_CATEGORY_LABELS[s.category]}</span>
+                <span className="flex-1 truncate font-semibold">{s.name}</span>
+                <span className="text-xs opacity-70">MP{s.mp_cost}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      {/* 編集 */}
+      <main className="flex-1">
+        {message && (
+          <p
+            className={`mb-3 rounded-lg p-3 text-sm ${
+              message.error ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+            }`}
+          >
+            {message.text}
+          </p>
+        )}
+        {!draft ? (
+          <p className="text-sm opacity-70">左の一覧から特技を選ぶか、「新しい特技」を押してください。</p>
+        ) : (
+          <div className="max-w-3xl space-y-4 rounded-xl bg-white p-4 dark:bg-neutral-950">
+            <h2 className="text-lg font-bold">{draft.id ? `特技 #${draft.id}` : "新しい特技"}</h2>
+
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <label className="col-span-2 space-y-1">
+                <span className="font-semibold">名前</span>
+                <input value={draft.name} onChange={(e) => set("name", e.target.value)} className={input} />
+              </label>
+              <label className="col-span-2 space-y-1">
+                <span className="font-semibold">説明</span>
+                <textarea value={draft.description} onChange={(e) => set("description", e.target.value)} rows={2} className={input} />
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">種類</span>
+                <select value={draft.category} onChange={(e) => set("category", e.target.value as SkillPayload["category"])} className={input}>
+                  {Object.entries(SKILL_CATEGORY_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">対象</span>
+                <select value={draft.target} onChange={(e) => set("target", e.target.value as SkillPayload["target"])} className={input}>
+                  {Object.entries(SKILL_TARGET_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">{draft.category === "heal" ? "回復量の元にするステータス" : "使う側のステータス"}</span>
+                <select value={draft.attack_stat} onChange={(e) => set("attack_stat", e.target.value)} className={input}>
+                  {Object.entries(STAT_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label className={`space-y-1 ${isAttack ? "" : "opacity-40"}`}>
+                <span className="font-semibold">受ける側のステータス（攻撃のみ）</span>
+                <select value={draft.defense_stat} onChange={(e) => set("defense_stat", e.target.value)} className={input} disabled={!isAttack}>
+                  {Object.entries(STAT_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="font-semibold">威力（100 = 通常攻撃と同じ）</span>
+                <input type="number" min={0} value={draft.power} onChange={(e) => set("power", num(e.target.value))} className={input} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">命中率（%）</span>
+                <input type="number" min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">消費MP</span>
+                <input type="number" min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">使用枠（覚えるのに使う特技の枠の数）</span>
+                <input type="number" min={1} value={draft.slot_cost} onChange={(e) => set("slot_cost", Math.max(1, num(e.target.value, 1)))} className={input} />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">属性</span>
+                <select
+                  value={draft.element_id ?? ""}
+                  onChange={(e) => set("element_id", e.target.value === "" ? null : Number(e.target.value))}
+                  className={input}
+                >
+                  <option value="">無属性</option>
+                  {elements.map((e) => (
+                    <option key={e.id} value={e.id}>{e.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {/* 追加効果 */}
+            <section className="space-y-2 text-sm">
+              <h3 className="font-semibold">追加効果（当たったとき、確率で状態異常にする）</h3>
+              {draft.effects.length === 0 && <p className="text-xs opacity-60">なし</p>}
+              {draft.effects.map((ef, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <select
+                    value={ef.status_effect_id}
+                    onChange={(e) =>
+                      set("effects", draft.effects.map((x, j) => (j === i ? { ...x, status_effect_id: Number(e.target.value) } : x)))
+                    }
+                    className={`${box} min-w-0 flex-1`}
+                  >
+                    {statusEffects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.stat ? `（${STAT_LABELS[s.stat as keyof typeof STAT_LABELS] ?? s.stat} ${s.stages}段階ダウン）` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={ef.chance}
+                    onChange={(e) => set("effects", draft.effects.map((x, j) => (j === i ? { ...x, chance: num(e.target.value) } : x)))}
+                    className={`${box} w-20 shrink-0`}
+                  />
+                  <span>%</span>
+                  <button onClick={() => set("effects", draft.effects.filter((_, j) => j !== i))} className="shrink-0 text-xs text-red-600 underline">
+                    外す
+                  </button>
+                </div>
+              ))}
+              {statusEffects.length > 0 ? (
+                <button
+                  onClick={() => set("effects", [...draft.effects, { status_effect_id: statusEffects[0].id, chance: 100 }])}
+                  className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
+                >
+                  ＋ 追加効果
+                </button>
+              ) : (
+                <p className="text-xs opacity-60">状態異常（Status_Effects）がまだありません。</p>
+              )}
+            </section>
+
+            {draft.id && (
+              <p className="text-xs opacity-70">
+                最初から覚えているモンスター: {draft.usedBy.length ? draft.usedBy.join("・") : "なし"}
+              </p>
+            )}
+
+            <div className="flex items-center gap-2 border-t border-black/10 pt-3 dark:border-white/10">
+              <button
+                onClick={save}
+                disabled={pending}
+                className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {pending ? "保存中…" : "保存"}
+              </button>
+              <span className="text-xs opacity-60">
+                {elementName(draft.element_id)} / {SKILL_TARGET_LABELS[draft.target]} / 威力 {draft.power}
+              </span>
+              {draft.id && (
+                <button onClick={remove} disabled={pending} className="ml-auto rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
+                  削除
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
