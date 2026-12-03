@@ -120,9 +120,10 @@ var BATTLE = {
   defendMultiplier: 0.5,
   /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
-  /** 1 段階で下がる割合（%） */
+  /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
   downPercentPerStage: 20,
   maxDownStages: 4,
+  maxUpStages: 4,
   /**
    * 経験値: 敵 1 体あたり baseExp × expGrowth^(Lv-1) × ランク係数 × 種族の倍率。
    * 必要経験値（1 レベルごとに 1.1 倍）とほぼ同じ割合で増えるので、
@@ -135,6 +136,10 @@ var BATTLE = {
   fieldSize: 4
 };
 var DOWN_STATS = ["atk", "def", "int", "spd"];
+function itemTargetSide(e) {
+  if (e.kind === "recruit_boost") return "enemy";
+  return e.target === "all" ? "none" : "ally";
+}
 var Recorder = class {
   constructor() {
     this.lines = [];
@@ -204,8 +209,10 @@ var get = (s, key) => s.fighters.find((f) => f.key === key);
 function effectiveStat(f, stat) {
   if (stat === "hp") return f.hp;
   if (stat === "mp") return f.mp;
-  const down = DOWN_STATS.includes(stat) ? f.downs[stat] : 0;
-  const percent = Math.max(0, 100 - BATTLE.downPercentPerStage * down);
+  const isDownStat = DOWN_STATS.includes(stat);
+  const down = isDownStat ? f.downs[stat] : 0;
+  const up = isDownStat ? f.ups?.[stat]?.stages ?? 0 : 0;
+  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down));
   return Math.floor(f.stats[stat] * percent / 100);
 }
 function skillOf(s, id) {
@@ -245,8 +252,12 @@ function normalizeCommands(s, commands) {
       if (!sk || !ally.skillIds.includes(c.skillId)) throw new Error("その特技は使えません");
     } else if (c.type === "item") {
       if (itemUsed) throw new Error("アイテムは 1 ターンに 1 回までです");
-      const target = get(s, c.target);
-      if (!target || target.side !== "enemy" || target.fainted) throw new Error("アイテムの対象が不正です");
+      if (!c.effect) throw new Error("アイテムの効果がわかりません");
+      const side = itemTargetSide(c.effect);
+      if (side !== "none") {
+        const target = c.target ? get(s, c.target) : void 0;
+        if (!target || target.side !== side || target.fainted || !target.onField) throw new Error("アイテムの対象が不正です");
+      }
       itemUsed = true;
     } else if (c.type === "switch") {
       const w = get(s, c.with);
@@ -277,12 +288,71 @@ function runTurn(prev, playerCommands, random = Math.random) {
     s.result = judge(s);
   }
   for (const f of s.fighters) f.defending = false;
+  if (!s.result) countDownUps(s, log);
   if (s.result === "won") log.push("戦闘に勝利した！");
   if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
   return s;
+}
+function countDownUps(s, log) {
+  let begun = false;
+  for (const f of s.fighters) {
+    if (!f.ups) continue;
+    for (const stat of DOWN_STATS) {
+      const up = f.ups[stat];
+      if (!up) continue;
+      up.turns -= 1;
+      if (up.turns > 0) continue;
+      delete f.ups[stat];
+      if (f.fainted) continue;
+      if (!begun) {
+        log.begin(null, null);
+        begun = true;
+      }
+      log.push(`${f.name} の${STAT_NAMES[stat]}アップが切れた。`);
+      log.fx({ kind: "upend", target: f.key, stat });
+    }
+  }
+}
+var STAT_NAMES = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
+function applyItemTo(f, e, log) {
+  switch (e.kind) {
+    case "heal_hp": {
+      const amount = e.mode === "percent" ? Math.floor(f.stats.hp * e.amount / 100) : e.amount;
+      const healed = Math.max(0, Math.min(amount, f.stats.hp - f.hp));
+      f.hp += healed;
+      log.push(`${f.name} の HP が ${healed} 回復した。`);
+      log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp });
+      return;
+    }
+    case "heal_mp": {
+      const amount = e.mode === "percent" ? Math.floor(f.stats.mp * e.amount / 100) : e.amount;
+      const gained = Math.max(0, Math.min(amount, f.stats.mp - f.mp));
+      f.mp += gained;
+      log.push(`${f.name} の MP が ${gained} 回復した。`);
+      log.fx({ kind: "mp", target: f.key, mp: f.mp, gain: gained });
+      return;
+    }
+    case "stat_up": {
+      const ups = f.ups ??= {};
+      const cur = ups[e.stat];
+      const stages = Math.min(BATTLE.maxUpStages, (cur?.stages ?? 0) + e.stages);
+      const turns = Math.max(cur?.turns ?? 0, e.turns);
+      ups[e.stat] = { stages, turns };
+      log.push(`${f.name} の${STAT_NAMES[e.stat]}が上がった！（${stages} 段階・あと ${turns} ターン）`);
+      log.fx({ kind: "up", target: f.key, stat: e.stat, stages, turns });
+      return;
+    }
+    case "cure": {
+      const had = DOWN_STATS.some((k) => f.downs[k] > 0);
+      f.downs = noDowns();
+      log.push(had ? `${f.name} のステータスダウンが治った！` : `${f.name} には治すものがなかった。`);
+      log.fx({ kind: "cure", target: f.key });
+      return;
+    }
+  }
 }
 function fleeBattle(state) {
   if (state.result) throw new Error("この戦闘はすでに終わっています");
@@ -330,15 +400,26 @@ function act(s, actor, c, log, random) {
       return;
     }
     case "item": {
-      const t = get(s, c.target);
-      log.begin(actor.key, c.itemName);
-      if (!t || t.fainted) {
-        log.push(`${actor.name} は ${c.itemName} を使おうとしたが、相手がいなかった。`);
+      const e = c.effect;
+      const name = c.itemName ?? "アイテム";
+      if (!e) return;
+      log.begin(actor.key, name);
+      if (e.kind === "recruit_boost") {
+        const t = c.target ? get(s, c.target) : void 0;
+        if (!t || t.fainted) {
+          log.push(`${actor.name} は ${name} を使おうとしたが、相手がいなかった。`);
+          return;
+        }
+        (s.itemBoosts[t.key] ??= []).push(e.multiplier);
+        log.push(`${actor.name} は ${name} を使った！ ${t.name} が仲間になりやすくなった。`);
+        log.fx({ kind: "item", target: t.key });
         return;
       }
-      (s.itemBoosts[t.key] ??= []).push(c.multiplier);
-      log.push(`${actor.name} は ${c.itemName} を使った！ ${t.name} が仲間になりやすくなった。`);
-      log.fx({ kind: "item", target: t.key });
+      const targets = e.target === "all" ? fieldOf(s, actor.side) : [c.target ? get(s, c.target) : void 0];
+      log.push(`${actor.name} は ${name} を使った！`);
+      const alive = targets.filter((t) => !!t && !t.fainted);
+      if (alive.length === 0) log.push("しかし、効果がなかった。");
+      for (const t of alive) applyItemTo(t, e, log);
       return;
     }
     case "fight":
@@ -497,6 +578,29 @@ function one(res) {
 }
 function rows(res) {
   return check(res) ?? [];
+}
+
+// src/lib/game/items.ts
+function battleItemEffect(row) {
+  const value = Number(row.effect_value ?? 0);
+  const target = row.effect_target === "all" ? "all" : "one";
+  switch (row.effect_type) {
+    case "recruit_boost":
+      return { kind: "recruit_boost", multiplier: value };
+    case "heal_hp":
+    case "heal_mp":
+      return { kind: row.effect_type, amount: value, mode: row.effect_mode === "percent" ? "percent" : "fixed", target };
+    case "stat_up":
+      if (!row.effect_stat || !row.effect_stages || !row.effect_turns) return null;
+      return { kind: "stat_up", stat: row.effect_stat, stages: row.effect_stages, turns: row.effect_turns, target };
+    case "cure":
+      return { kind: "cure", target };
+    default:
+      return null;
+  }
+}
+function healAmount(max, value, mode) {
+  return mode === "percent" ? Math.floor(max * value / 100) : Math.floor(value);
 }
 
 // src/lib/game/growth.ts
@@ -755,16 +859,17 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
       continue;
     }
     const item = check(
-      await supabase.from("Items").select("id, name, effect_type, effect_value, usable_in_battle").eq("id", c.itemId).maybeSingle()
+      await supabase.from("Items").select("id, name, usable_in_battle, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns").eq("id", c.itemId).maybeSingle()
     );
-    if (!item || !item.usable_in_battle || item.effect_type !== "recruit_boost") throw new Error("このアイテムは戦闘では使えません");
+    const effect = item?.usable_in_battle ? battleItemEffect(item) : null;
+    if (!item || !effect) throw new Error("このアイテムは戦闘では使えません");
     const owned = check(
       await supabase.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item.id).maybeSingle()
     );
     if (!owned || owned.quantity < 1) throw new Error("アイテムを持っていません");
-    if (state.boss) throw new Error("ボスには使えません");
+    if (effect.kind === "recruit_boost" && state.boss) throw new Error("ボスには使えません");
     itemId = item.id;
-    safe.push({ ...c, itemName: item.name, multiplier: Number(item.effect_value) });
+    safe.push({ actor: c.actor, type: "item", itemId: item.id, itemName: item.name, effect, target: c.target });
   }
   const next = runTurn(state, safe, random);
   if (!next.result) {
@@ -783,7 +888,10 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
   let exp = [];
   if (next.result === "won") {
     const ranks = toRankTable(rows(await supabase.from("Ranks").select("code, exp_rate, recruit_rate")));
-    exp = battleExp(next, ranks);
+    const boost = Number(
+      one(await supabase.from("Expeditions").select("exp_multiplier").eq("id", battle.expedition_id).single()).exp_multiplier
+    );
+    exp = battleExp(next, ranks).map((e) => ({ ...e, amount: Math.floor(e.amount * (boost > 0 ? boost : 1)) }));
     if (!next.boss) {
       const owned = rows(
         await supabase.from("Player_Monsters").select("species_id").eq("owner_id", userId).in("species_id", enemies.map((e) => e.speciesId))
@@ -1083,6 +1191,96 @@ async function retreatExpedition(supabase, userId, expeditionId) {
   );
 }
 
+// src/lib/game/explore-items.ts
+async function loadExpedition(supabase, userId, expeditionId) {
+  const exp = one(
+    await supabase.from("Expeditions").select("id, owner_id, status, battle_id, party_state, exp_multiplier").eq("id", expeditionId).single()
+  );
+  if (exp.owner_id !== userId) throw new Error("探索が見つかりません");
+  return exp;
+}
+async function loadMembers(supabase, userId, state) {
+  const party = rows(
+    await supabase.from("Player_Monsters").select("*, species:Monster_Species(*)").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
+  );
+  return party.flatMap((m) => {
+    if (!m.species) return [];
+    const max = statsAt(m.species, m);
+    const cur = state[m.id];
+    return [
+      {
+        monsterId: m.id,
+        name: m.nickname ?? m.species.name,
+        slot: m.party_slot,
+        imagePath: m.species.image_path,
+        hp: Math.min(cur?.hp ?? max.hp, max.hp),
+        maxHp: max.hp,
+        mp: Math.min(cur?.mp ?? max.mp, max.mp),
+        maxMp: max.mp
+      }
+    ];
+  });
+}
+async function exploreParty(supabase, userId, expeditionId) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  return {
+    members: await loadMembers(supabase, userId, exp.party_state ?? {}),
+    expMultiplier: Number(exp.exp_multiplier)
+  };
+}
+async function applyExploreItem(supabase, userId, expeditionId, itemId, monsterId) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  if (exp.status !== "exploring") throw new Error("この探索はすでに終わっています");
+  if (exp.battle_id) throw new Error("戦闘中は、戦闘のコマンドからアイテムを使ってください");
+  const item = check(
+    await supabase.from("Items").select("id, name, usable_in_explore, effect_type, effect_value, effect_mode, effect_target").eq("id", itemId).maybeSingle()
+  );
+  if (!item || !item.usable_in_explore) throw new Error("このアイテムは探索中には使えません");
+  const value = Number(item.effect_value ?? 0);
+  if (item.effect_type === "exp_boost") {
+    if (Number(exp.exp_multiplier) > 1) throw new Error("経験値アップはすでに効いています");
+    check(
+      await supabase.rpc("apply_expedition_item", {
+        p_owner_id: userId,
+        p_expedition_id: expeditionId,
+        p_item_id: item.id,
+        p_exp_multiplier: value
+      })
+    );
+    const party2 = await exploreParty(supabase, userId, expeditionId);
+    return { ...party2, message: `${item.name} を使った！ この探索の間、経験値が ${value} 倍になる。` };
+  }
+  if (item.effect_type !== "heal_hp" && item.effect_type !== "heal_mp") throw new Error("このアイテムは探索中には使えません");
+  const key = item.effect_type === "heal_hp" ? "hp" : "mp";
+  const state = { ...exp.party_state ?? {} };
+  const members = await loadMembers(supabase, userId, state);
+  const targets = item.effect_target === "all" ? members.filter((m) => m.hp > 0) : members.filter((m) => m.monsterId === monsterId);
+  if (item.effect_target !== "all") {
+    const t = targets[0];
+    if (!t) throw new Error("使う相手を選んでください");
+    if (t.hp <= 0) throw new Error(`${t.name} は倒れているので使えません`);
+  }
+  if (targets.length === 0) throw new Error("使える相手がいません");
+  const lines = [];
+  for (const m of targets) {
+    const max = key === "hp" ? m.maxHp : m.maxMp;
+    const now = key === "hp" ? m.hp : m.mp;
+    const gained = Math.max(0, Math.min(healAmount(max, value, item.effect_mode), max - now));
+    state[m.monsterId] = { hp: m.hp, mp: m.mp, [key]: now + gained };
+    lines.push(`${m.name} の ${key.toUpperCase()} が ${gained} 回復した。`);
+  }
+  check(
+    await supabase.rpc("apply_expedition_item", {
+      p_owner_id: userId,
+      p_expedition_id: expeditionId,
+      p_item_id: item.id,
+      p_party_state: state
+    })
+  );
+  const party = await exploreParty(supabase, userId, expeditionId);
+  return { ...party, message: `${item.name} を使った！ ${lines.join(" ")}` };
+}
+
 // src/lib/game/fusion.ts
 var FUSION = {
   minParentLevel: 10,
@@ -1371,6 +1569,16 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
     }
     case "flee":
       return fleeFromBattle(admin, userId, str(args.battleId, "battleId"));
+    case "explore_party":
+      return exploreParty(admin, userId, str(args.expeditionId, "expeditionId"));
+    case "explore_use_item":
+      return applyExploreItem(
+        admin,
+        userId,
+        str(args.expeditionId, "expeditionId"),
+        int(args.itemId, "itemId"),
+        typeof args.monsterId === "string" ? args.monsterId : null
+      );
     case "fusion_preview":
       return previewFusion(admin, userId, str(args.a, "a"), str(args.b, "b"));
     case "fusion_perform": {

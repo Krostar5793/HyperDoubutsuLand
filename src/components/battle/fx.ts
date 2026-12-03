@@ -79,6 +79,12 @@ export function effectVisual(e: BattleEffect): {
     case "dissipated":
       return { popups: [[e.target, "霧散した", "miss"]] };
     case "mp":
-      return { popups: [] };
+      return e.gain !== undefined ? { popups: [[e.target, `MP +${e.gain}`, "info"]], flash: [e.target, "heal"] } : { popups: [] };
+    case "up":
+      return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑`, "good"]], flash: [e.target, "info"] };
+    case "upend":
+      return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑ 切れた`, "miss"]] };
+    case "cure":
+      return { popups: [[e.target, "すっきり！", "heal"]], flash: [e.target, "heal"] };
   }
 }

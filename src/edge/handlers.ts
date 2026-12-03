@@ -3,6 +3,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import type { Command } from "@/lib/game/battle";
 import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
 import { advanceExpedition, retreatExpedition, startExpedition } from "@/lib/game/expedition";
+import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
 import { performFusion, previewFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
@@ -22,6 +23,8 @@ export type GameActions = {
   retreat: { expeditionId: string };
   battle_turn: { battleId: string; commands: Command[] };
   flee: { battleId: string };
+  explore_party: { expeditionId: string };
+  explore_use_item: { expeditionId: string; itemId: number; monsterId?: string | null };
   fusion_preview: { a: string; b: string };
   fusion_perform: { a: string; b: string; childSpeciesId: number; skillIds: number[] };
   tutorial_start: Record<string, never>;
@@ -91,6 +94,16 @@ export async function handleGameAction(
     }
     case "flee":
       return fleeFromBattle(admin, userId, str(args.battleId, "battleId"));
+    case "explore_party":
+      return exploreParty(admin, userId, str(args.expeditionId, "expeditionId"));
+    case "explore_use_item":
+      return applyExploreItem(
+        admin,
+        userId,
+        str(args.expeditionId, "expeditionId"),
+        int(args.itemId, "itemId"),
+        typeof args.monsterId === "string" ? args.monsterId : null,
+      );
     case "fusion_preview":
       return previewFusion(admin, userId, str(args.a, "a"), str(args.b, "b"));
     case "fusion_perform": {

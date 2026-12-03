@@ -47,6 +47,7 @@ export function FighterCard({
               maxMp: f.stats.mp,
               showNumbers: f.side === "ally",
               downs: f.downs,
+              ups: Object.fromEntries(Object.entries(f.ups ?? {}).map(([k, v]) => [k, v?.stages ?? 0])),
             }}
           />
           {fx?.flash && (

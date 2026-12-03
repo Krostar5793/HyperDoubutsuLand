@@ -22,6 +22,15 @@ insert into public."Items" (id, name, description, effect_type, effect_value, us
   (2, '控え拡張チケット', '控えの上限を10増やす。', 'box_expand', 10, false, true),
   (3, 'やくそう', 'どこにでも生えている草。', 'none', null, false, false)
   on conflict do nothing;
+-- 回復・ステータスアップ・状態異常の解除・経験値アップのサンプル
+insert into public."Items" (id, name, description, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, usable_in_battle, usable_in_field, usable_in_explore) values
+  (4, 'きずぐすり', '味方 1 体の HP を 30 回復する。', 'heal_hp', 30, 'fixed', 'one', null, null, null, true, false, true),
+  (5, 'まんぷくランチ', '味方全員の HP を最大 HP の 50% 回復する。', 'heal_hp', 50, 'percent', 'all', null, null, null, true, false, true),
+  (6, 'まほうのしずく', '味方 1 体の MP を 20 回復する。', 'heal_mp', 20, 'fixed', 'one', null, null, null, true, false, true),
+  (7, 'ちからのこな', '戦闘中、味方 1 体の攻撃を 2 段階上げる（3 ターン）。', 'stat_up', null, 'fixed', 'one', 'atk', 2, 3, true, false, false),
+  (8, 'すっきりハーブ', '戦闘中、味方 1 体のステータスダウンを治す。', 'cure', null, 'fixed', 'one', null, null, null, true, false, false),
+  (9, 'けいけんのおまもり', 'この探索の間、戦闘で得る経験値が 1.5 倍になる。', 'exp_boost', 1.5, 'fixed', 'one', null, null, null, false, false, true)
+  on conflict do nothing;
 select setval(pg_get_serial_sequence('public."Items"', 'id'), 100);
 
 insert into public."Areas" (id, name, description, clear_amount, min_enemies, max_enemies, sort_order) values

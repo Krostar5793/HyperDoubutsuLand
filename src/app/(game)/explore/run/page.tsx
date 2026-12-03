@@ -9,6 +9,7 @@ import { loadGuides, starterOptionsForView } from "@/lib/game/tutorial-data";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
 import { ExpeditionRunner } from "./ExpeditionRunner";
+import { loadRunItems } from "./items";
 
 function ExpeditionPageContent() {
   const id = useSearchParams().get("id") ?? "";
@@ -27,21 +28,15 @@ function ExpeditionPageContent() {
       const area = exp.area;
 
       // 画面に表示する名前（種族・アイテム・通貨）
-      const [{ count: totalSquares }, { data: species }, { data: items }, { data: currencies }, { data: battle }, { data: owned }] =
+      const [{ count: totalSquares }, { data: species }, { data: items }, { data: currencies }, { data: battle }, runItems] =
         await Promise.all([
           supabase.from("Area_Squares").select("position", { count: "exact", head: true }).eq("area_id", area.id),
           supabase.from("Monster_Species").select("id, name"),
           supabase.from("Items").select("id, name"),
           supabase.from("Currencies").select("code, short_name"),
           exp.battle_id ? supabase.from("Battles").select("id, state").eq("id", exp.battle_id).maybeSingle() : Promise.resolve({ data: null }),
-          // 戦闘で使えるアイテム（仲間になりやすくするもの）
-          supabase
-            .from("Player_Items")
-            .select("quantity, item:Items!inner(id, name, usable_in_battle, effect_type)")
-            .eq("owner_id", user.id)
-            .gt("quantity", 0)
-            .eq("item.usable_in_battle", true)
-            .eq("item.effect_type", "recruit_boost"),
+          // 戦闘・探索のポーズ中に使えるアイテム
+          loadRunItems(),
         ]);
       const [guides, starterOptions, battleLayout, guideLayout] = await Promise.all([
         area.is_tutorial ? loadGuides(supabase) : Promise.resolve({}),
@@ -49,7 +44,7 @@ function ExpeditionPageContent() {
         loadScreenLayoutCached(supabase, "battle"),
         loadScreenLayoutCached(supabase, "guide_window"),
       ]);
-      return { exp, area, totalSquares, species, items, currencies, battle, owned, guides, starterOptions, battleLayout, guideLayout };
+      return { exp, area, totalSquares, species, items, currencies, battle, runItems, guides, starterOptions, battleLayout, guideLayout };
     },
     [id],
   );
@@ -66,7 +61,7 @@ function ExpeditionPageContent() {
           clearAmount={d.area.clear_amount}
           totalSquares={d.totalSquares ?? 0}
           initialBattle={d.battle ? { id: d.battle.id, state: d.battle.state as unknown as BattleState } : null}
-          battleItems={(d.owned ?? []).map((o) => ({ id: o.item.id, name: o.item.name, quantity: o.quantity }))}
+          initialItems={d.runItems}
           initial={{
             status: d.exp.status as "exploring" | "cleared" | "failed" | "retreated" | "abandoned",
             position: d.exp.position,

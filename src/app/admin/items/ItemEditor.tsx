@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { describeItemEffect } from "@/lib/game/items";
 import { publicImageUrl } from "@/lib/game/storage";
 import { createClient } from "@/lib/supabase/client";
 import { deleteItemAction, saveItemAction, type FusionRankPayload, type ItemEffectType, type ItemPayload } from "./actions";
@@ -18,7 +19,17 @@ export type EditorItem = ItemPayload & {
 /** 効果の種類ごとの説明。使える場所は効果で決まる（効果が働く場所でしか使えないため） */
 const EFFECTS: Record<
   ItemEffectType,
-  { label: string; help: string; valueLabel?: string; battle: boolean; field: boolean; defaultValue?: number }
+  {
+    label: string;
+    help: string;
+    valueLabel?: string;
+    battle: boolean;
+    field: boolean;
+    explore?: boolean;
+    defaultValue?: number;
+    /** 対象（1 体 / 味方全員）を選べるか */
+    hasTarget?: boolean;
+  }
 > = {
   none: { label: "効果なし", help: "使えないアイテム。素材・合成用・換金用などに。", battle: false, field: false },
   recruit_boost: {
@@ -37,7 +48,57 @@ const EFFECTS: Record<
     field: true,
     defaultValue: 10,
   },
+  heal_hp: {
+    label: "HP 回復",
+    help: "戦闘中・探索のポーズ中に使う。HP を回復する（倒れたモンスターには効かない）。",
+    valueLabel: "回復量",
+    battle: true,
+    field: false,
+    explore: true,
+    defaultValue: 30,
+    hasTarget: true,
+  },
+  heal_mp: {
+    label: "MP 回復",
+    help: "戦闘中・探索のポーズ中に使う。MP を回復する（倒れたモンスターには効かない）。",
+    valueLabel: "回復量",
+    battle: true,
+    field: false,
+    explore: true,
+    defaultValue: 20,
+    hasTarget: true,
+  },
+  stat_up: {
+    label: "ステータスアップ",
+    help: "戦闘中に使う。ステータスを上げる（1 段階 +20%、最大 4 段階。ダウンと打ち消し合う）。決めたターン数がたつと切れる。",
+    battle: true,
+    field: false,
+    hasTarget: true,
+  },
+  cure: {
+    label: "状態異常の解除",
+    help: "戦闘中に使う。ステータスダウンをすべて治す。",
+    battle: true,
+    field: false,
+    hasTarget: true,
+  },
+  exp_boost: {
+    label: "経験値アップ",
+    help: "探索のポーズ中に使う。その探索が終わるまで、戦闘で得る経験値が ○ 倍になる（重ねがけはできない）。",
+    valueLabel: "倍率（例: 1.5 = 1.5倍）",
+    battle: false,
+    field: false,
+    explore: true,
+    defaultValue: 1.5,
+  },
 };
+
+const STAT_OPTIONS = [
+  ["atk", "攻撃"],
+  ["def", "防御"],
+  ["int", "賢さ"],
+  ["spd", "素早さ"],
+] as const;
 
 const NEW_ITEM: EditorItem = {
   id: null,
@@ -46,8 +107,14 @@ const NEW_ITEM: EditorItem = {
   image_path: null,
   effect_type: "none",
   effect_value: null,
+  effect_mode: "fixed",
+  effect_target: "one",
+  effect_stat: null,
+  effect_stages: null,
+  effect_turns: null,
   usable_in_battle: false,
   usable_in_field: false,
+  usable_in_explore: false,
   fusionRanks: [],
   foundIn: [],
   holders: 0,
@@ -106,9 +173,13 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
         ? {
             ...d,
             effect_type: type,
-            effect_value: type === "none" ? null : d.effect_value ?? EFFECTS[type].defaultValue ?? 1,
+            effect_value: EFFECTS[type].valueLabel ? (d.effect_value ?? EFFECTS[type].defaultValue ?? 1) : null,
+            effect_stat: type === "stat_up" ? (d.effect_stat ?? "atk") : null,
+            effect_stages: type === "stat_up" ? (d.effect_stages ?? 1) : null,
+            effect_turns: type === "stat_up" ? (d.effect_turns ?? 3) : null,
             usable_in_battle: EFFECTS[type].battle,
             usable_in_field: EFFECTS[type].field,
+            usable_in_explore: !!EFFECTS[type].explore,
           }
         : d,
     );
@@ -142,8 +213,14 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
       image_path: draft.image_path,
       effect_type: draft.effect_type,
       effect_value: draft.effect_value,
+      effect_mode: draft.effect_mode,
+      effect_target: draft.effect_target,
+      effect_stat: draft.effect_stat,
+      effect_stages: draft.effect_stages,
+      effect_turns: draft.effect_turns,
       usable_in_battle: draft.usable_in_battle,
       usable_in_field: draft.usable_in_field,
+      usable_in_explore: draft.usable_in_explore,
     };
     startTransition(async () => {
       const res = await saveItemAction(id, payload, fusionRanks);
@@ -266,7 +343,10 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
                 </label>
                 {effect.valueLabel && (
                   <label className="space-y-1">
-                    <span className="text-xs opacity-70">{effect.valueLabel}</span>
+                    <span className="text-xs opacity-70">
+                      {effect.valueLabel}
+                      {(draft.effect_type === "heal_hp" || draft.effect_type === "heal_mp") && draft.effect_mode === "percent" && "（%。100 まで）"}
+                    </span>
                     <input
                       type="number"
                       min={0}
@@ -278,10 +358,84 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
                   </label>
                 )}
               </div>
+              {(draft.effect_type === "heal_hp" || draft.effect_type === "heal_mp") && (
+                <div className="flex gap-4 text-sm">
+                  <span className="text-xs opacity-70">回復量の決め方</span>
+                  {(
+                    [
+                      ["fixed", "固定値"],
+                      ["percent", "最大値の割合（%）"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <label key={v} className="flex items-center gap-1">
+                      <input type="radio" checked={draft.effect_mode === v} onChange={() => set("effect_mode", v)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              )}
+              {draft.effect_type === "stat_up" && (
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">上げるステータス</span>
+                    <select
+                      value={draft.effect_stat ?? "atk"}
+                      onChange={(e) => set("effect_stat", e.target.value as ItemPayload["effect_stat"])}
+                      className={input}
+                    >
+                      {STAT_OPTIONS.map(([v, label]) => (
+                        <option key={v} value={v}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">段階（1 段階 +20%）</span>
+                    <select value={draft.effect_stages ?? 1} onChange={(e) => set("effect_stages", Number(e.target.value))} className={input}>
+                      {[1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>{n} 段階（+{n * 20}%）</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">続くターン数</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={draft.effect_turns ?? 3}
+                      onChange={(e) => set("effect_turns", Math.min(99, Math.max(1, Number(e.target.value) || 1)))}
+                      className={input}
+                    />
+                  </label>
+                </div>
+              )}
+              {effect.hasTarget && (
+                <div className="flex gap-4 text-sm">
+                  <span className="text-xs opacity-70">対象</span>
+                  {(
+                    [
+                      ["one", "味方 1 体（選ぶ）"],
+                      ["all", "味方全員"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <label key={v} className="flex items-center gap-1">
+                      <input type="radio" checked={draft.effect_target === v} onChange={() => set("effect_target", v)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              )}
               <p className="text-xs opacity-70">{effect.help.replace("○", String(draft.effect_value ?? "○"))}</p>
+              {draft.effect_type !== "none" && <p className="text-xs">→ {describeItemEffect(draft)}</p>}
               <p className="text-xs">
                 使える場所:{" "}
-                {draft.usable_in_battle ? "戦闘中" : draft.usable_in_field ? "フィールド（アイテム画面）" : "なし"}
+                {[
+                  draft.usable_in_battle && "戦闘中",
+                  draft.usable_in_explore && "探索のポーズ中",
+                  draft.usable_in_field && "アイテム画面（探索していないとき）",
+                ]
+                  .filter(Boolean)
+                  .join("・") || "なし"}
                 <span className="opacity-60">（効果の種類で決まります）</span>
               </p>
             </section>

@@ -261,14 +261,14 @@ isOneToOne: false
                   ]
                 },"Expeditions": {
                   Row: {
-                    "area_id": number,"battle_id": string | null,"ended_at": string | null,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"started_at": string,"status": string
+                    "area_id": number,"battle_id": string | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"started_at": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"battle_id"?: string | null,"ended_at"?: string | null,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id": number,"battle_id"?: string | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
                   }
                   Update: {
-                    "area_id"?: number,"battle_id"?: string | null,"ended_at"?: string | null,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id"?: number,"battle_id"?: string | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -333,14 +333,14 @@ isOneToOne: false
                   ]
                 },"Items": {
                   Row: {
-                    "description": string | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"usable_in_battle": boolean,"usable_in_field": boolean
+                    "description": string | null,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"usable_in_battle"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Update: {
-                    "description"?: string | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"usable_in_battle"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
                     
@@ -731,6 +731,9 @@ isOneToOne: false
           Functions: {
             "allocate_limit_point":
 { Args: { "p_monster_id": string,"p_stat": string }; Returns: number
+                           },
+"apply_expedition_item":
+{ Args: { "p_exp_multiplier"?: number,"p_expedition_id": string,"p_item_id": number,"p_owner_id": string,"p_party_state"?: Json }; Returns: undefined
                            },
 "assert_not_exploring":
 { Args: { "p_owner_id": string }; Returns: undefined

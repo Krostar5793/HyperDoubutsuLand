@@ -14,6 +14,7 @@ import {
   type StatusEffectDef,
 } from "./battle";
 import { check, one, rows } from "./db";
+import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { statsAt } from "./growth";
 import { toRankTable, type RankData } from "./ranks";
@@ -228,16 +229,22 @@ export async function submitBattleTurn(
       continue;
     }
     const item = check(
-      await supabase.from("Items").select("id, name, effect_type, effect_value, usable_in_battle").eq("id", c.itemId).maybeSingle(),
+      await supabase
+        .from("Items")
+        .select("id, name, usable_in_battle, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns")
+        .eq("id", c.itemId)
+        .maybeSingle(),
     );
-    if (!item || !item.usable_in_battle || item.effect_type !== "recruit_boost") throw new Error("このアイテムは戦闘では使えません");
+    const effect = item?.usable_in_battle ? battleItemEffect(item) : null;
+    if (!item || !effect) throw new Error("このアイテムは戦闘では使えません");
     const owned = check(
       await supabase.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item.id).maybeSingle(),
     );
     if (!owned || owned.quantity < 1) throw new Error("アイテムを持っていません");
-    if (state.boss) throw new Error("ボスには使えません");
+    if (effect.kind === "recruit_boost" && state.boss) throw new Error("ボスには使えません");
     itemId = item.id;
-    safe.push({ ...c, itemName: item.name, multiplier: Number(item.effect_value) });
+    // 効果と名前は DB の値を使う（画面から送られた値は使わない）
+    safe.push({ actor: c.actor, type: "item", itemId: item.id, itemName: item.name, effect, target: c.target });
   }
 
   const next = runTurn(state, safe, random);
@@ -260,7 +267,11 @@ export async function submitBattleTurn(
   let exp: { monster_id: string; amount: number }[] = [];
   if (next.result === "won") {
     const ranks = toRankTable(rows(await supabase.from("Ranks").select("code, exp_rate, recruit_rate")) as RankData[]);
-    exp = battleExp(next, ranks);
+    // 経験値アップのアイテムを使っていれば、その探索の倍率をかける
+    const boost = Number(
+      one(await supabase.from("Expeditions").select("exp_multiplier").eq("id", battle.expedition_id).single()).exp_multiplier,
+    );
+    exp = battleExp(next, ranks).map((e) => ({ ...e, amount: Math.floor(e.amount * (boost > 0 ? boost : 1)) }));
     if (!next.boss) {
       const owned = rows(
         await supabase

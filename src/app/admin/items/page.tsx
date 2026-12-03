@@ -25,8 +25,14 @@ export default function ItemsAdminPage() {
         image_path: i.image_path,
         effect_type: i.effect_type as EditorItem["effect_type"],
         effect_value: i.effect_value === null ? null : Number(i.effect_value),
+        effect_mode: i.effect_mode === "percent" ? "percent" : "fixed",
+        effect_target: i.effect_target === "all" ? "all" : "one",
+        effect_stat: i.effect_stat as EditorItem["effect_stat"],
+        effect_stages: i.effect_stages,
+        effect_turns: i.effect_turns,
         usable_in_battle: i.usable_in_battle,
         usable_in_field: i.usable_in_field,
+        usable_in_explore: i.usable_in_explore,
         fusionRanks: (ranks ?? [])
           .filter((r) => r.fusion_item_id === i.id)
           .map((r) => ({ code: r.code, quantity: r.fusion_item_quantity })),

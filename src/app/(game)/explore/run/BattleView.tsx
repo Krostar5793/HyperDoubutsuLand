@@ -5,11 +5,12 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, FIGHT, reservesOf, type BattleEffect, type BattleState, type Command } from "@/lib/game/battle";
+import { fieldOf, FIGHT, itemTargetSide, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
-export type BattleItem = { id: number; name: string; quantity: number };
+/** 戦闘で使えるアイテム（effect は表示と対象選びに使う。実際の効果はサーバーが DB から決める） */
+export type BattleItem = { id: number; name: string; quantity: number; effect: ItemEffect; description: string };
 
 /** 演出の速さ（ミリ秒）。off は演出なし */
 const SPEEDS = {
@@ -40,6 +41,25 @@ function applyEffect(view: BattleState, e: BattleEffect) {
     case "down": {
       const f = get(e.target);
       if (f) f.downs = { ...f.downs, [e.stat]: e.stages };
+      break;
+    }
+    case "up": {
+      const f = get(e.target);
+      if (f) f.ups = { ...f.ups, [e.stat]: { stages: e.stages, turns: e.turns } };
+      break;
+    }
+    case "upend": {
+      const f = get(e.target);
+      if (f?.ups) {
+        const ups = { ...f.ups };
+        delete ups[e.stat];
+        f.ups = ups;
+      }
+      break;
+    }
+    case "cure": {
+      const f = get(e.target);
+      if (f) f.downs = { atk: 0, def: 0, int: 0, spd: 0 };
       break;
     }
     case "faint": {
@@ -315,7 +335,7 @@ export function BattleView({
               <CommandButton disabled={skills.length === 0} onClick={() => setStep({ kind: "skills" })}>
                 特技
               </CommandButton>
-              <CommandButton disabled={itemChosen || itemStock.length === 0 || state.boss} onClick={() => setStep({ kind: "items" })}>
+              <CommandButton disabled={itemChosen || itemStock.length === 0} onClick={() => setStep({ kind: "items" })}>
                 アイテム
               </CommandButton>
               <CommandButton onClick={() => choose({ actor: current.key, type: "defend" })}>防御</CommandButton>
@@ -354,23 +374,35 @@ export function BattleView({
           )}
           {step.kind === "items" && (
             <ul className="space-y-1">
-              {itemStock.map((it) => (
-                <li key={it.id}>
-                  <button
-                    onClick={() =>
-                      setStep({
-                        kind: "target",
-                        side: "enemy",
-                        make: (t) => ({ actor: current.key, type: "item", itemId: it.id, itemName: it.name, multiplier: 1, target: t }),
-                      })
-                    }
-                    className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-sm hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
-                  >
-                    <span>{it.name}</span>
-                    <span className="opacity-70">×{it.quantity}</span>
-                  </button>
-                </li>
-              ))}
+              {itemStock.map((it) => {
+                const side = itemTargetSide(it.effect);
+                // 仲間になりやすくするアイテムは、ボスには使えない
+                const disabled = it.effect.kind === "recruit_boost" && state.boss;
+                return (
+                  <li key={it.id}>
+                    <button
+                      disabled={disabled}
+                      title={it.description}
+                      onClick={() =>
+                        side === "none"
+                          ? choose({ actor: current.key, type: "item", itemId: it.id, itemName: it.name })
+                          : setStep({
+                              kind: "target",
+                              side,
+                              make: (t) => ({ actor: current.key, type: "item", itemId: it.id, itemName: it.name, target: t }),
+                            })
+                      }
+                      className="flex w-full flex-col rounded border border-black/10 px-2 py-1.5 text-left text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
+                    >
+                      <span className="flex w-full justify-between">
+                        <span>{it.name}</span>
+                        <span className="opacity-70">×{it.quantity}</span>
+                      </span>
+                      <span className="text-xs opacity-60">{disabled ? "ボスには使えない" : it.description}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {step.kind === "switch" && (

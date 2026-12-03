@@ -11,7 +11,9 @@ import { chooseStarterAction } from "../../welcome/actions";
 import { loadBoardAction } from "../../monsters/actions";
 import { MonsterBoard, type BoardMonster } from "../../monsters/MonsterBoard";
 import { advanceAction, loadBattleAction, retreatAction } from "../actions";
-import { BattleView, type BattleItem } from "./BattleView";
+import { BattleView } from "./BattleView";
+import { ExploreItemPanel } from "./ExploreItemPanel";
+import { loadRunItems, type RunItems } from "./items";
 
 type LogEntry = StepEvent | { type: "retreat"; position: number };
 type Status = "exploring" | "cleared" | "failed" | "retreated" | "abandoned";
@@ -74,7 +76,7 @@ export function ExpeditionRunner({
   totalSquares,
   initial,
   initialBattle,
-  battleItems,
+  initialItems,
   names,
 }: {
   expeditionId: string;
@@ -83,7 +85,8 @@ export function ExpeditionRunner({
   totalSquares: number;
   initial: { status: Status; position: number; log: LogEntry[] };
   initialBattle: { id: string; state: BattleState } | null;
-  battleItems: BattleItem[];
+  /** 探索中に使えるアイテム（戦闘用・ポーズ中用） */
+  initialItems: RunItems;
   names: Names;
   /** UI エディタで設定した、戦闘とガイドのウィンドウの配置 */
   layouts: { battle: ScreenLayout; guide: ScreenLayout };
@@ -105,6 +108,10 @@ export function ExpeditionRunner({
   // ポーズ中の編成パネル
   const [board, setBoard] = useState<{ monsters: BoardMonster[]; boxCapacity: number } | null>(null);
   const openBoard = async () => setBoard(await loadBoardAction());
+  // ポーズ中のアイテムのパネル。アイテムの所持数は、戦闘のあとや使ったあとに読み直す
+  const [itemsOpen, setItemsOpen] = useState(false);
+  const [runItems, setRunItems] = useState(initialItems);
+  const reloadItems = () => loadRunItems().then(setRunItems, () => {});
   const [status, setStatus] = useState<Status>(initial.status);
   const [position, setPosition] = useState(initial.position);
   const [log, setLog] = useState<LogEntry[]>(initial.log);
@@ -186,6 +193,7 @@ export function ExpeditionRunner({
   };
 
   const closeBattle = () => {
+    reloadItems();
     setSummary(null);
     setBattle(null);
     showGuides("recruit");
@@ -265,7 +273,7 @@ export function ExpeditionRunner({
         <BattleView
           battleId={battle.id}
           initial={battle.state}
-          items={battleItems}
+          items={runItems.battle}
           layout={layouts.battle}
           title={`${areaName} — ${battle.state.boss ? "ボス戦" : "戦闘"}`}
           result={resultPanel}
@@ -323,12 +331,18 @@ export function ExpeditionRunner({
           <MonsterBoard monsters={board.monsters} boxCapacity={board.boxCapacity} embedded onChanged={openBoard} />
         </div>
       )}
+      {itemsOpen && status === "exploring" && paused && (
+        <div className="max-h-[360px] overflow-y-auto rounded-xl border border-sky-500 p-3">
+          <ExploreItemPanel expeditionId={expeditionId} items={runItems.explore} onUsed={reloadItems} />
+        </div>
+      )}
       {status === "exploring" ? (
         <div className="flex gap-2">
           <button
             onClick={() => {
               setPaused((p) => !p);
               setBoard(null);
+              setItemsOpen(false);
             }}
             className="flex-1 rounded-md bg-emerald-600 px-4 py-3 font-medium text-white hover:bg-emerald-700"
           >
@@ -336,10 +350,25 @@ export function ExpeditionRunner({
           </button>
           {paused && (
             <button
-              onClick={() => (board ? setBoard(null) : openBoard())}
+              onClick={() => {
+                setItemsOpen(false);
+                if (board) setBoard(null);
+                else openBoard();
+              }}
               className="flex-1 rounded-md border border-emerald-600 px-4 py-3 font-medium text-emerald-700 dark:text-emerald-400"
             >
               {board ? "編成を閉じる" : "編成"}
+            </button>
+          )}
+          {paused && (
+            <button
+              onClick={() => {
+                setBoard(null);
+                setItemsOpen((o) => !o);
+              }}
+              className="flex-1 rounded-md border border-sky-600 px-4 py-3 font-medium text-sky-700 dark:text-sky-400"
+            >
+              {itemsOpen ? "アイテムを閉じる" : "アイテム"}
             </button>
           )}
           {paused && !tutorial && (

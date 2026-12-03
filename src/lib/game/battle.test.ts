@@ -5,6 +5,7 @@ import {
   enemyExp,
   createBattle,
   effectiveStat,
+  type ItemEffect,
   fleeBattle,
   partyState,
   runTurn,
@@ -145,11 +146,67 @@ describe("runTurn", () => {
 
   it("アイテムは 1 ターンに 1 回まで。倍率は戦闘中ずっと残る", () => {
     const s0 = battle([ally(1), ally(2)], [enemy(1)]);
-    const item = { type: "item" as const, itemId: 1, itemName: "なかまの鈴", multiplier: 2, target: "e1" };
+    const item = { type: "item" as const, itemId: 1, itemName: "なかまの鈴", effect: { kind: "recruit_boost" as const, multiplier: 2 }, target: "e1" };
     expect(() => runTurn(s0, [{ actor: "a1", ...item }, { actor: "a2", ...item }], mid)).toThrow();
     let s = runTurn(s0, [{ actor: "a1", ...item }, { actor: "a2", type: "defend" }], mid);
     s = runTurn(s, [{ actor: "a1", ...item }, { actor: "a2", type: "defend" }], mid);
     expect(s.itemBoosts.e1).toEqual([2, 2]);
+  });
+
+  describe("アイテムの効果", () => {
+    const use = (effect: ItemEffect, target?: string) => ({ actor: "a1", type: "item" as const, itemId: 9, itemName: "テスト", effect, target });
+
+    it("HP 回復: 固定値 / 最大 HP の割合。最大を超えない", () => {
+      const hurt = battle([ally(1, { hp: 10 }), ally(2, { hp: 50 })], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]);
+      let s = runTurn(hurt, [use({ kind: "heal_hp", amount: 30, mode: "fixed", target: "one" }, "a1"), { actor: "a2", type: "defend" }], mid);
+      expect(s.fighters.find((f) => f.key === "a1")!.hp).toBe(40);
+      s = runTurn(hurt, [use({ kind: "heal_hp", amount: 80, mode: "percent", target: "all" }), { actor: "a2", type: "defend" }], mid);
+      expect(s.fighters.find((f) => f.key === "a1")!.hp).toBe(90);
+      // a2 は満タンまで回復したあと、敵の攻撃（最低 1）を受ける
+      const heals = s.events!.at(-1)!.flatMap((g) => g.effects).filter((e) => e.kind === "heal");
+      expect(heals).toEqual([
+        { kind: "heal", target: "a1", amount: 80, hp: 90 },
+        { kind: "heal", target: "a2", amount: 50, hp: 100 },
+      ]);
+    });
+
+    it("MP 回復", () => {
+      const s = runTurn(battle([ally(1, { mp: 5 })], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]), [use({ kind: "heal_mp", amount: 20, mode: "fixed", target: "one" }, "a1")], mid);
+      expect(s.fighters.find((f) => f.key === "a1")!.mp).toBe(25);
+    });
+
+    it("ステータスアップ: 段階分だけ上がり、決めたターン数で切れる。ダウンと打ち消し合う", () => {
+      const s0 = battle([ally(1)], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]);
+      let s = runTurn(s0, [use({ kind: "stat_up", stat: "atk", stages: 2, turns: 2, target: "one" }, "a1")], mid);
+      const a1 = () => s.fighters.find((f) => f.key === "a1")!;
+      expect(a1().ups?.atk).toEqual({ stages: 2, turns: 1 });
+      expect(effectiveStat(a1(), "atk")).toBe(70); // 50 × 140%
+      a1().downs.atk = 1;
+      expect(effectiveStat(a1(), "atk")).toBe(60); // 50 × 120%
+      s = runTurn(s, [{ actor: "a1", type: "defend" }], mid);
+      expect(a1().ups?.atk).toBeUndefined();
+      expect(s.log.at(-1)!.some((l) => l.includes("攻撃アップが切れた"))).toBe(true);
+    });
+
+    it("ステータスアップは最大 4 段階", () => {
+      let s = battle([ally(1)], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]);
+      for (let i = 0; i < 3; i++) s = runTurn(s, [use({ kind: "stat_up", stat: "def", stages: 2, turns: 5, target: "one" }, "a1")], mid);
+      expect(s.fighters.find((f) => f.key === "a1")!.ups?.def?.stages).toBe(4);
+    });
+
+    it("状態異常の解除: ステータスダウンが 0 に戻る", () => {
+      const s0 = battle([ally(1)], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]);
+      s0.fighters[0].downs = { atk: 2, def: 1, int: 0, spd: 3 };
+      const s = runTurn(s0, [use({ kind: "cure", target: "one" }, "a1")], mid);
+      expect(s.fighters[0].downs).toEqual({ atk: 0, def: 0, int: 0, spd: 0 });
+    });
+
+    it("味方 1 体の効果は、場の味方を選ぶ必要がある", () => {
+      const s0 = battle([ally(1)], [enemy(1)]);
+      expect(() => runTurn(s0, [use({ kind: "cure", target: "one" })], mid)).toThrow("対象");
+      expect(() => runTurn(s0, [use({ kind: "cure", target: "one" }, "e1")], mid)).toThrow("対象");
+      expect(() => runTurn(s0, [{ actor: "a1", type: "item", itemId: 9, target: "a1" }], mid)).toThrow("効果");
+    });
   });
 
   it("使えない特技はエラー", () => {

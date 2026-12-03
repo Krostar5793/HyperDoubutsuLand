@@ -176,6 +176,52 @@ run("探索と戦闘（結合テスト）", () => {
     await retreatExpedition(db, userId, next.expeditionId);
   });
 
+  it("アイテム: ポーズ中の回復・経験値アップ、戦闘中の回復（効果は DB の値を使う）", async () => {
+    const { applyExploreItem, exploreParty } = await import("./explore-items");
+    const ins = await db
+      .from("Items")
+      .insert([
+        { name: "テスト傷薬", effect_type: "heal_hp", effect_value: 20, effect_mode: "fixed", effect_target: "one", usable_in_battle: true, usable_in_explore: true },
+        { name: "テストお守り", effect_type: "exp_boost", effect_value: 2, usable_in_explore: true },
+        { name: "テスト鈴", effect_type: "recruit_boost", effect_value: 2, usable_in_battle: true },
+      ], { defaultToNull: false })
+      .select("id, name");
+    if (ins.error) throw new Error(ins.error.message);
+    const idOf = (n: string) => ins.data!.find((i) => i.name === n)!.id;
+    for (const n of ["テスト傷薬", "テストお守り"]) ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: idOf(n), p_quantity: 3 }));
+
+    const { expeditionId } = await startExpedition(db, userId, areaId);
+    // 勇者の HP を減らした状態にする
+    ok(await db.from("Expeditions").update({ party_state: { [heroId]: { hp: 5, mp: 0 } } }).eq("id", expeditionId));
+    const before = await exploreParty(db, userId, expeditionId);
+    expect(before.members[0]).toMatchObject({ hp: 5, mp: 0 });
+
+    const healed = await applyExploreItem(db, userId, expeditionId, idOf("テスト傷薬"), heroId);
+    expect(healed.members[0].hp).toBe(25);
+    expect(healed.message).toContain("20 回復");
+    const boosted = await applyExploreItem(db, userId, expeditionId, idOf("テストお守り"), null);
+    expect(boosted.expMultiplier).toBe(2);
+    await expect(applyExploreItem(db, userId, expeditionId, idOf("テストお守り"), null)).rejects.toThrow("すでに効いています");
+    // 戦闘でしか使えないアイテムは、ポーズ中には使えない
+    await expect(applyExploreItem(db, userId, expeditionId, idOf("テスト鈴"), null)).rejects.toThrow("探索中には使えません");
+    const left = (await db.from("Player_Items").select("item_id, quantity").eq("owner_id", userId).in("item_id", [idOf("テスト傷薬"), idOf("テストお守り")])).data!;
+    expect(left.map((x) => x.quantity).sort()).toEqual([2, 2]);
+
+    // 戦闘中の回復アイテム（画面から送る値は itemId と target だけ）
+    await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    const r = await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    const t = await submitBattleTurn(db, userId, r.battleId!, [{ actor: "a1", type: "item", itemId: idOf("テスト傷薬"), target: "a1" }], () => 0.5);
+    const heals = t.state.events!.at(-1)!.flatMap((g) => g.effects).filter((e) => e.kind === "heal");
+    expect(heals[0]).toMatchObject({ target: "a1", amount: 20 });
+    // 経験値は 2 倍（倒しきって勝つ）
+    const b = await fightToEnd(r.battleId!, () => 0.5);
+    expect(b.state.result).toBe("won");
+    const single = (b.details.exp as { amount: number }[])[0].amount;
+    expect(single % 2).toBe(0);
+    await retreatExpedition(db, userId, expeditionId);
+  });
+
   it("同じターンを 2 回送ると拒否される（二重送信対策）", async () => {
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });

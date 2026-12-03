@@ -20,9 +20,10 @@ export const BATTLE = {
   defendMultiplier: 0.5,
   /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
-  /** 1 段階で下がる割合（%） */
+  /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
   downPercentPerStage: 20,
   maxDownStages: 4,
+  maxUpStages: 4,
   /**
    * 経験値: 敵 1 体あたり baseExp × expGrowth^(Lv-1) × ランク係数 × 種族の倍率。
    * 必要経験値（1 レベルごとに 1.1 倍）とほぼ同じ割合で増えるので、
@@ -37,6 +38,22 @@ export const BATTLE = {
 
 export type DownStat = "atk" | "def" | "int" | "spd";
 export const DOWN_STATS: DownStat[] = ["atk", "def", "int", "spd"];
+
+/**
+ * 戦闘で使うアイテムの効果（サーバーが DB のアイテムから作る。画面から送られた値は使わない）
+ *   target: one（1 体を選ぶ）/ all（場の味方全員）
+ */
+export type ItemEffect =
+  | { kind: "recruit_boost"; multiplier: number }
+  | { kind: "heal_hp" | "heal_mp"; amount: number; mode: "fixed" | "percent"; target: "one" | "all" }
+  | { kind: "stat_up"; stat: DownStat; stages: number; turns: number; target: "one" | "all" }
+  | { kind: "cure"; target: "one" | "all" };
+
+/** そのアイテムで選ぶ対象（enemy: 敵 1 体 / ally: 味方 1 体 / none: 選ばない＝味方全員） */
+export function itemTargetSide(e: ItemEffect): "enemy" | "ally" | "none" {
+  if (e.kind === "recruit_boost") return "enemy";
+  return e.target === "all" ? "none" : "ally";
+}
 
 export type SkillTarget = "enemy" | "all_enemies" | "ally" | "all_allies" | "self";
 
@@ -85,6 +102,8 @@ export type Fighter = {
   fainted: boolean;
   defending: boolean;
   downs: Record<DownStat, number>;
+  /** ステータスアップ（アイテム）。段階と、残りのターン数。昔の戦闘のデータにはない */
+  ups?: Partial<Record<DownStat, { stages: number; turns: number }>>;
   skillIds: number[];
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
@@ -131,8 +150,11 @@ export type BattleEffect =
   | { kind: "switch"; out: string; in: string }
   | { kind: "defend"; target: string }
   | { kind: "item"; target: string }
+  | { kind: "up"; target: string; stat: DownStat; stages: number; turns: number }
+  | { kind: "upend"; target: string; stat: DownStat }
+  | { kind: "cure"; target: string }
   | { kind: "nomp"; target: string }
-  | { kind: "mp"; target: string; mp: number }
+  | { kind: "mp"; target: string; mp: number; gain?: number }
   | { kind: "reflect"; target: string }
   | { kind: "tobacchiri"; target: string }
   | { kind: "dissipated"; target: string };
@@ -161,7 +183,8 @@ class Recorder {
 export type Command =
   | { actor: string; type: "fight"; target?: string }
   | { actor: string; type: "skill"; skillId: number; target?: string }
-  | { actor: string; type: "item"; itemId: number; itemName: string; multiplier: number; target: string }
+  /** itemName・effect はサーバーが DB から入れる（画面から送るのは itemId と target だけ） */
+  | { actor: string; type: "item"; itemId: number; itemName?: string; effect?: ItemEffect; target?: string }
   | { actor: string; type: "defend" }
   | { actor: string; type: "switch"; with: string };
 
@@ -242,9 +265,11 @@ const get = (s: BattleState, key: string) => s.fighters.find((f) => f.key === ke
 export function effectiveStat(f: Fighter, stat: Stat): number {
   if (stat === "hp") return f.hp;
   if (stat === "mp") return f.mp;
-  const down = (DOWN_STATS as Stat[]).includes(stat) ? f.downs[stat as DownStat] : 0;
-  // 小数の誤差を避けるため、% の整数で計算する
-  const percent = Math.max(0, 100 - BATTLE.downPercentPerStage * down);
+  const isDownStat = (DOWN_STATS as Stat[]).includes(stat);
+  const down = isDownStat ? f.downs[stat as DownStat] : 0;
+  const up = isDownStat ? (f.ups?.[stat as DownStat]?.stages ?? 0) : 0;
+  // 小数の誤差を避けるため、% の整数で計算する（アップとダウンは打ち消し合う）
+  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down));
   return Math.floor((f.stats[stat] * percent) / 100);
 }
 
@@ -298,8 +323,12 @@ export function normalizeCommands(s: BattleState, commands: Command[]): Command[
       if (!sk || !ally.skillIds.includes(c.skillId)) throw new Error("その特技は使えません");
     } else if (c.type === "item") {
       if (itemUsed) throw new Error("アイテムは 1 ターンに 1 回までです");
-      const target = get(s, c.target);
-      if (!target || target.side !== "enemy" || target.fainted) throw new Error("アイテムの対象が不正です");
+      if (!c.effect) throw new Error("アイテムの効果がわかりません");
+      const side = itemTargetSide(c.effect);
+      if (side !== "none") {
+        const target = c.target ? get(s, c.target) : undefined;
+        if (!target || target.side !== side || target.fainted || !target.onField) throw new Error("アイテムの対象が不正です");
+      }
       itemUsed = true;
     } else if (c.type === "switch") {
       const w = get(s, c.with);
@@ -339,12 +368,76 @@ export function runTurn(
   }
 
   for (const f of s.fighters) f.defending = false;
+  if (!s.result) countDownUps(s, log);
   if (s.result === "won") log.push("戦闘に勝利した！");
   if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
   return s;
+}
+
+/** ターンの終わりに、ステータスアップの残りターンを 1 減らす。0 になったら切れる */
+function countDownUps(s: BattleState, log: Recorder) {
+  let begun = false;
+  for (const f of s.fighters) {
+    if (!f.ups) continue;
+    for (const stat of DOWN_STATS) {
+      const up = f.ups[stat];
+      if (!up) continue;
+      up.turns -= 1;
+      if (up.turns > 0) continue;
+      delete f.ups[stat];
+      if (f.fainted) continue;
+      if (!begun) {
+        log.begin(null, null);
+        begun = true;
+      }
+      log.push(`${f.name} の${STAT_NAMES[stat]}アップが切れた。`);
+      log.fx({ kind: "upend", target: f.key, stat });
+    }
+  }
+}
+
+const STAT_NAMES: Record<DownStat, string> = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
+
+/** アイテムの効果を 1 体に与える */
+function applyItemTo(f: Fighter, e: Exclude<ItemEffect, { kind: "recruit_boost" }>, log: Recorder) {
+  switch (e.kind) {
+    case "heal_hp": {
+      const amount = e.mode === "percent" ? Math.floor((f.stats.hp * e.amount) / 100) : e.amount;
+      const healed = Math.max(0, Math.min(amount, f.stats.hp - f.hp));
+      f.hp += healed;
+      log.push(`${f.name} の HP が ${healed} 回復した。`);
+      log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp });
+      return;
+    }
+    case "heal_mp": {
+      const amount = e.mode === "percent" ? Math.floor((f.stats.mp * e.amount) / 100) : e.amount;
+      const gained = Math.max(0, Math.min(amount, f.stats.mp - f.mp));
+      f.mp += gained;
+      log.push(`${f.name} の MP が ${gained} 回復した。`);
+      log.fx({ kind: "mp", target: f.key, mp: f.mp, gain: gained });
+      return;
+    }
+    case "stat_up": {
+      const ups = (f.ups ??= {});
+      const cur = ups[e.stat];
+      const stages = Math.min(BATTLE.maxUpStages, (cur?.stages ?? 0) + e.stages);
+      const turns = Math.max(cur?.turns ?? 0, e.turns);
+      ups[e.stat] = { stages, turns };
+      log.push(`${f.name} の${STAT_NAMES[e.stat]}が上がった！（${stages} 段階・あと ${turns} ターン）`);
+      log.fx({ kind: "up", target: f.key, stat: e.stat, stages, turns });
+      return;
+    }
+    case "cure": {
+      const had = DOWN_STATS.some((k) => f.downs[k] > 0);
+      f.downs = noDowns();
+      log.push(had ? `${f.name} のステータスダウンが治った！` : `${f.name} には治すものがなかった。`);
+      log.fx({ kind: "cure", target: f.key });
+      return;
+    }
+  }
 }
 
 /**
@@ -400,15 +493,27 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       return;
     }
     case "item": {
-      const t = get(s, c.target);
-      log.begin(actor.key, c.itemName);
-      if (!t || t.fainted) {
-        log.push(`${actor.name} は ${c.itemName} を使おうとしたが、相手がいなかった。`);
+      const e = c.effect;
+      const name = c.itemName ?? "アイテム";
+      if (!e) return;
+      log.begin(actor.key, name);
+      if (e.kind === "recruit_boost") {
+        const t = c.target ? get(s, c.target) : undefined;
+        if (!t || t.fainted) {
+          log.push(`${actor.name} は ${name} を使おうとしたが、相手がいなかった。`);
+          return;
+        }
+        (s.itemBoosts[t.key] ??= []).push(e.multiplier);
+        log.push(`${actor.name} は ${name} を使った！ ${t.name} が仲間になりやすくなった。`);
+        log.fx({ kind: "item", target: t.key });
         return;
       }
-      (s.itemBoosts[t.key] ??= []).push(c.multiplier);
-      log.push(`${actor.name} は ${c.itemName} を使った！ ${t.name} が仲間になりやすくなった。`);
-      log.fx({ kind: "item", target: t.key });
+      // 味方に使う（1 体なら選んだ味方。倒れていたら効かない / 全体なら場の味方全員）
+      const targets = e.target === "all" ? fieldOf(s, actor.side) : [c.target ? get(s, c.target) : undefined];
+      log.push(`${actor.name} は ${name} を使った！`);
+      const alive = targets.filter((t): t is Fighter => !!t && !t.fainted);
+      if (alive.length === 0) log.push("しかし、効果がなかった。");
+      for (const t of alive) applyItemTo(t, e, log);
       return;
     }
     case "fight":

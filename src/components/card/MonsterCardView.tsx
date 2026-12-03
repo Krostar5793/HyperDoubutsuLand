@@ -19,6 +19,8 @@ export type CardData = {
   showNumbers?: boolean;
   /** ステータスダウン（例: { atk: 1 }） */
   downs?: Record<string, number>;
+  /** ステータスアップ（段階） */
+  ups?: Record<string, number>;
 };
 
 function Bar({ label, value, max, color, showNumbers }: { label: string; value: number; max: number; color: string; showNumbers?: boolean }) {
@@ -65,8 +67,13 @@ function part(e: UiElement, d: CardData): React.ReactNode {
         <Bar label="MP" value={d.mp ?? 0} max={d.maxMp} color="bg-sky-500" showNumbers />
       ) : null;
     case "card_downs": {
-      const downs = Object.entries(d.downs ?? {}).filter(([, v]) => v > 0);
-      return downs.length ? downs.map(([k, v]) => `${STAT_LABELS[k as keyof typeof STAT_LABELS] ?? k}↓${v}`).join(" ") : null;
+      // アップとダウンは打ち消し合うので、差し引きで表示する
+      const net: Record<string, number> = {};
+      for (const [k, v] of Object.entries(d.downs ?? {})) net[k] = (net[k] ?? 0) - v;
+      for (const [k, v] of Object.entries(d.ups ?? {})) net[k] = (net[k] ?? 0) + v;
+      const shown = Object.entries(net).filter(([, v]) => v !== 0);
+      const label = (k: string) => STAT_LABELS[k as keyof typeof STAT_LABELS] ?? k;
+      return shown.length ? shown.map(([k, v]) => `${label(k)}${v > 0 ? "↑" : "↓"}${Math.abs(v)}`).join(" ") : null;
     }
     default:
       return null;

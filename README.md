@@ -232,14 +232,23 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - 仲間になるときのレベルは出会ったときのレベルです（最大 Lv50）。
 
 ### アイテム（`Items` / `Player_Items`）
-| `effect_type` | 効果 | `effect_value` |
-| --- | --- | --- |
-| `none` | 効果なし（素材など） | 不要 |
-| `recruit_boost` | 戦闘中、指定した 1 体の仲間になる確率を何倍にするか | 倍率（2 なら 2 倍） |
-| `box_expand` | 控えの上限を増やす | 増やす数 |
+| `effect_type` | 効果 | 使える場所 | 設定 |
+| --- | --- | --- | --- |
+| `none` | 効果なし（素材など） | — | — |
+| `recruit_boost` | 敵 1 体の仲間になる確率を何倍にするか（その戦闘の間。ボスには使えない） | 戦闘中 | `effect_value` = 倍率 |
+| `box_expand` | 控えの上限を増やす | アイテム画面（探索していないとき） | `effect_value` = 増やす数 |
+| `heal_hp` | HP 回復（倒れたモンスターには効かない） | 戦闘中・探索のポーズ中 | `effect_value` = 量、`effect_mode` = `fixed`（固定値）/ `percent`（最大 HP の %）、`effect_target` = `one` / `all` |
+| `heal_mp` | MP 回復 | 戦闘中・探索のポーズ中 | `heal_hp` と同じ |
+| `stat_up` | ステータスアップ（1 段階 +20%、最大 4 段階。ダウンと打ち消し合う。決めたターン数で切れる） | 戦闘中 | `effect_stat`（atk / def / int / spd）、`effect_stages`（1〜4）、`effect_turns`（続くターン数）、`effect_target` |
+| `cure` | 状態異常（ステータスダウン）をすべて治す | 戦闘中 | `effect_target` |
+| `exp_boost` | その探索が終わるまで、戦闘で得る経験値が何倍か（重ねがけ不可） | 探索のポーズ中 | `effect_value` = 倍率 |
 
+- 使える場所の列（`usable_in_battle` / `usable_in_explore` / `usable_in_field`）は、アイテムエディタが効果の種類から自動で決めます。
+- ステータスアップの「ターン数」は、使ったターンを含みます（3 ターンなら、使ったターンと次の 2 ターン）。同じステータスに重ねて使うと、段階は足し算（最大 4）、残りターンは長い方になります。
+- 戦闘中のアイテムは 1 ターンに 1 回までです。効果は、画面から送られた値ではなく、サーバーが DB のアイテムから決めます。
 - **渡す・消費する**: `grant_item` / `consume_item` を使います（サーバー側専用）。
-- **フィールドで使う**: プレイヤーが `supabase.rpc("use_field_item", { p_item_id })` を呼びます（`usable_in_field = true` のアイテムのみ）。
+- **アイテム画面で使う**: プレイヤーが `supabase.rpc("use_field_item", { p_item_id })` を呼びます（`usable_in_field = true` のアイテムのみ）。
+- **探索のポーズ中に使う**: 「アイテム」ボタンから。Edge Function の `explore_use_item` が回復量を計算し、DB 関数 `apply_expedition_item` で消費と反映を 1 つのトランザクションで行います。
 - 管理者は **アイテムエディタ（`/admin/items`）** で画面から編集できます。
 
 ### 戦闘（`src/lib/game/battle.ts` / `battle-server.ts`）

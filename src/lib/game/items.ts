@@ -1,0 +1,69 @@
+import type { DownStat, ItemEffect } from "./battle";
+
+/**
+ * アイテムの効果（DB の Items の行 → ゲームで使う形）。画面とサーバーの両方で使う
+ */
+
+export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost";
+
+export type ItemRow = {
+  effect_type: string;
+  effect_value: number | string | null;
+  effect_mode: string;
+  effect_target: string;
+  effect_stat: string | null;
+  effect_stages: number | null;
+  effect_turns: number | null;
+};
+
+/** 戦闘で使うときの効果（戦闘で使えない効果なら null） */
+export function battleItemEffect(row: ItemRow): ItemEffect | null {
+  const value = Number(row.effect_value ?? 0);
+  const target = row.effect_target === "all" ? "all" : "one";
+  switch (row.effect_type) {
+    case "recruit_boost":
+      return { kind: "recruit_boost", multiplier: value };
+    case "heal_hp":
+    case "heal_mp":
+      return { kind: row.effect_type, amount: value, mode: row.effect_mode === "percent" ? "percent" : "fixed", target };
+    case "stat_up":
+      if (!row.effect_stat || !row.effect_stages || !row.effect_turns) return null;
+      return { kind: "stat_up", stat: row.effect_stat as DownStat, stages: row.effect_stages, turns: row.effect_turns, target };
+    case "cure":
+      return { kind: "cure", target };
+    default:
+      return null;
+  }
+}
+
+/** HP・MP を回復する量（最大値と、固定値 / 割合から） */
+export function healAmount(max: number, value: number, mode: string) {
+  return mode === "percent" ? Math.floor((max * value) / 100) : Math.floor(value);
+}
+
+const STAT_LABEL: Record<string, string> = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
+
+/** 効果の説明（画面に出す短い文） */
+export function describeItemEffect(row: ItemRow): string {
+  const v = Number(row.effect_value ?? 0);
+  const who = row.effect_target === "all" ? "味方全員" : "味方 1 体";
+  switch (row.effect_type as ItemEffectType) {
+    case "recruit_boost":
+      return `敵 1 体の仲間になる確率を ${v} 倍にする（その戦闘の間）`;
+    case "box_expand":
+      return `控えの上限を ${v} 増やす`;
+    case "heal_hp":
+    case "heal_mp": {
+      const what = row.effect_type === "heal_hp" ? "HP" : "MP";
+      return `${who}の ${what} を ${row.effect_mode === "percent" ? `最大 ${what} の ${v}%` : v} 回復する`;
+    }
+    case "stat_up":
+      return `${who}の${STAT_LABEL[row.effect_stat ?? ""] ?? "？"}を ${row.effect_stages} 段階上げる（${row.effect_turns} ターン）`;
+    case "cure":
+      return `${who}のステータスダウンを治す`;
+    case "exp_boost":
+      return `この探索の間、戦闘で得る経験値が ${v} 倍になる`;
+    default:
+      return "効果なし";
+  }
+}

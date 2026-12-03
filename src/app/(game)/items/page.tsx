@@ -1,6 +1,7 @@
 "use client";
 
 import { GameScreen } from "@/components/stage/GameScreen";
+import { describeItemEffect } from "@/lib/game/items";
 import { publicImageUrl } from "@/lib/game/storage";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { UseItemButton } from "./UseItemButton";
@@ -11,7 +12,9 @@ function ItemsPageContent() {
     const [{ data: owned, error }, { data: money }] = await Promise.all([
       supabase
         .from("Player_Items")
-        .select("quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle)")
+        .select(
+          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns)",
+        )
         .eq("owner_id", user.id)
         .gt("quantity", 0)
         .order("item_id"),
@@ -57,7 +60,13 @@ function ItemsPageContent() {
                             {o.item.name} <span className="font-normal opacity-70">×{o.quantity}</span>
                           </div>
                           {o.item.description && <div className="text-xs opacity-70">{o.item.description}</div>}
-                          {o.item.usable_in_battle && <div className="text-xs text-emerald-700 dark:text-emerald-400">戦闘中に使えます</div>}
+                          {o.item.effect_type !== "none" && <div className="text-xs opacity-80">効果: {describeItemEffect(o.item)}</div>}
+                          {(o.item.usable_in_battle || o.item.usable_in_explore) && (
+                            <div className="text-xs text-emerald-700 dark:text-emerald-400">
+                              {[o.item.usable_in_battle && "戦闘中", o.item.usable_in_explore && "探索のポーズ中"].filter(Boolean).join("・")}
+                              に使えます
+                            </div>
+                          )}
                         </div>
                         {o.item.usable_in_field && <UseItemButton itemId={o.item.id} name={o.item.name} />}
                       </li>
