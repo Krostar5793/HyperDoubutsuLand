@@ -74,7 +74,8 @@ export type StepEvent =
       type: "battle_end";
       position: number;
       boss: boolean;
-      outcome: "win" | "lose";
+      /** flee: 逃げた（探索をあきらめた） */
+      outcome: "win" | "lose" | "flee";
       recruited: { species_id: number; level: number } | null;
     }
   /** 以前の版の記録（戦闘を自動で勝ちにしていたころ）。表示のためだけに残す */

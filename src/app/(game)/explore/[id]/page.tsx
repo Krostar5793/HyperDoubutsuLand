@@ -60,7 +60,7 @@ async function ExpeditionPageContent({ params }: { params: Promise<{ id: string 
       initialBattle={battle ? { id: battle.id, state: battle.state as unknown as BattleState } : null}
       battleItems={(owned ?? []).map((o) => ({ id: o.item.id, name: o.item.name, quantity: o.quantity }))}
       initial={{
-        status: exp.status as "exploring" | "cleared" | "failed" | "retreated",
+        status: exp.status as "exploring" | "cleared" | "failed" | "retreated" | "abandoned",
         position: exp.position,
         log: exp.log as unknown as (StepEvent | { type: "retreat"; position: number })[],
       }}

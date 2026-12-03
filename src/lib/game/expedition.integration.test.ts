@@ -8,7 +8,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf } from "./battle";
-import { submitBattleTurn } from "./battle-server";
+import { fleeFromBattle, submitBattleTurn } from "./battle-server";
 import { advanceExpedition, retreatExpedition, startExpedition } from "./expedition";
 
 const url = process.env.TEST_SUPABASE_URL;
@@ -148,6 +148,32 @@ run("探索と戦闘（結合テスト）", () => {
     await retreatExpedition(db, userId, expeditionId);
     expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual([{ quantity: 4 }]);
     expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual([{ amount: 700 }]);
+  });
+
+  it("逃げると探索をあきらめ、拾ったものは消える（経験値もなし）", async () => {
+    const items = (await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data;
+    const money = (await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data;
+    const hero = (await db.from("Player_Monsters").select("level, exp").eq("id", heroId).single()).data;
+    const { expeditionId } = await startExpedition(db, userId, areaId);
+    await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    const r = await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
+    const f = await fleeFromBattle(db, userId, r.battleId!);
+    expect(f.state.result).toBe("fled");
+    const exp = (await db.from("Expeditions").select("status, battle_id, log").eq("id", expeditionId).single()).data!;
+    expect(exp.status).toBe("abandoned");
+    expect(exp.battle_id).toBeNull();
+    expect((exp.log as { type: string; outcome?: string }[]).at(-1)).toMatchObject({ type: "battle_end", outcome: "flee" });
+    expect((await db.from("Battles").select("status").eq("id", r.battleId!).single()).data!.status).toBe("fled");
+    expect((await db.from("Expedition_Loot").select("id").eq("expedition_id", expeditionId)).data).toEqual([]);
+    expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual(items);
+    expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual(money);
+    expect((await db.from("Player_Monsters").select("level, exp").eq("id", heroId).single()).data).toEqual(hero);
+    // もう一度は逃げられない・次の探索を始められる
+    await expect(fleeFromBattle(db, userId, r.battleId!)).rejects.toThrow("すでに終わっています");
+    const next = await startExpedition(db, userId, areaId);
+    expect(next.expeditionId).not.toBe(expeditionId);
+    await retreatExpedition(db, userId, next.expeditionId);
   });
 
   it("同じターンを 2 回送ると拒否される（二重送信対策）", async () => {

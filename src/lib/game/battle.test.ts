@@ -5,6 +5,7 @@ import {
   enemyExp,
   createBattle,
   effectiveStat,
+  fleeBattle,
   partyState,
   runTurn,
   type FighterInput,
@@ -124,6 +125,16 @@ describe("runTurn", () => {
   it("敵を全員倒すと勝ち", () => {
     const s = runTurn(battle([ally(1, { stats: stats({ atk: 999 }) })], [enemy(1)]), [{ actor: "a1", type: "fight" }], mid);
     expect(s.result).toBe("won");
+  });
+
+  it("逃げる: その場で戦闘が終わり、元の状態は変えない", () => {
+    const before = battle([ally(1)], [enemy(1)]);
+    const s = fleeBattle(before);
+    expect(s.result).toBe("fled");
+    expect(s.turn).toBe(before.turn + 1);
+    expect(s.log.at(-1)).toContain("探索をあきらめた。");
+    expect(before.result).toBeNull();
+    expect(() => fleeBattle(s)).toThrow("すでに終わっています");
   });
 
   it("交代", () => {

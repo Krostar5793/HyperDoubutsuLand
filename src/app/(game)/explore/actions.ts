@@ -10,7 +10,7 @@ import {
   type AdvanceResult,
 } from "@/lib/game/expedition";
 import type { BattleState, Command } from "@/lib/game/battle";
-import { submitBattleTurn, type TurnResult } from "@/lib/game/battle-server";
+import { fleeFromBattle, submitBattleTurn, type TurnResult } from "@/lib/game/battle-server";
 import { completeTutorialIfEnded } from "@/lib/game/tutorial";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -75,6 +75,18 @@ export async function battleTurnAction(
       if (b) await completeTutorialIfEnded(admin, user.id, b.expedition_id);
       revalidatePath("/", "layout");
     }
+    return { result };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 戦闘から逃げる（探索をあきらめる。拾ったアイテム・通貨は失う） */
+export async function fleeAction(battleId: string): Promise<{ result?: TurnResult; error?: string }> {
+  const { user } = await requireUser();
+  try {
+    const result = await fleeFromBattle(createAdminClient(), user.id, battleId);
+    revalidatePath("/", "layout");
     return { result };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

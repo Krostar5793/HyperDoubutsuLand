@@ -7,7 +7,7 @@ import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
 import { fieldOf, FIGHT, reservesOf, type BattleEffect, type BattleState, type Command } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
-import { battleTurnAction } from "../actions";
+import { battleTurnAction, fleeAction } from "../actions";
 
 export type BattleItem = { id: number; name: string; quantity: number };
 
@@ -83,6 +83,7 @@ export function BattleView({
   layout,
   title,
   result,
+  canFlee = true,
   onFinished,
 }: {
   battleId: string;
@@ -93,6 +94,8 @@ export function BattleView({
   title: string;
   /** 戦闘が終わったときに「結果」の領域に出す内容 */
   result: React.ReactNode;
+  /** 「逃げる」を出すか（チュートリアルでは出さない） */
+  canFlee?: boolean;
   onFinished: (details: Record<string, unknown>, state: BattleState) => void;
 }) {
   const [state, setState] = useState(initial);
@@ -177,6 +180,25 @@ export function BattleView({
       }
     }
     setPlaying(false);
+  };
+
+  /** 逃げる（探索をあきらめる）。選びかけのコマンドは捨てる */
+  const flee = async () => {
+    if (!confirm("逃げますか？\n探索をあきらめることになり、この探索で拾ったアイテムと通貨は失われます。")) return;
+    setBusy(true);
+    setError(null);
+    setAuto(false);
+    const res = await fleeAction(battleId);
+    setBusy(false);
+    setCommands([]);
+    setStep({ kind: "menu" });
+    if (res.error || !res.result) {
+      setError(res.error ?? "通信に失敗しました");
+      return;
+    }
+    setState(res.result.state);
+    setView(res.result.state);
+    onFinished(res.result.details, res.result.state);
   };
 
   const send = async (cmds: Command[]) => {
@@ -279,7 +301,7 @@ export function BattleView({
           </button>
         </div>
       ) : state.result ? (
-        <p className="font-bold">{state.result === "won" ? "勝利！" : "全滅…"}</p>
+        <p className="font-bold">{state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}</p>
       ) : busy ? (
         <p className="opacity-70">行動中…</p>
       ) : current ? (
@@ -300,6 +322,7 @@ export function BattleView({
               <CommandButton disabled={reserves.length === 0} onClick={() => setStep({ kind: "switch" })}>
                 交代
               </CommandButton>
+              {canFlee && <CommandButton onClick={flee}>逃げる</CommandButton>}
               {commands.length > 0 && <CommandButton onClick={() => setCommands(commands.slice(0, -1))}>ひとつ戻る</CommandButton>}
             </div>
           )}

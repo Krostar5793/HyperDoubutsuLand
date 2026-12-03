@@ -101,7 +101,8 @@ export type BattleState = {
   resistance: ResistanceTable;
   /** 仲間になる確率を上げるアイテムの倍率（敵の key → 倍率の一覧）。その戦闘の間有効 */
   itemBoosts: Record<string, number[]>;
-  result: null | "won" | "lost";
+  /** won: 勝ち / lost: 全滅 / fled: 逃げた（探索をあきらめる） */
+  result: null | "won" | "lost" | "fled";
   /** ターンごとのメッセージ */
   log: string[][];
   /** ターンごとの演出用の記録（誰が何をして、誰にどうなったか）。画面の演出で使う */
@@ -342,6 +343,20 @@ export function runTurn(
   if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
+  s.turn += 1;
+  return s;
+}
+
+/**
+ * 戦闘から逃げる（必ず逃げられる）。探索中なら探索をあきらめることになる。
+ * ターンは使わず、その場で戦闘を終える。
+ */
+export function fleeBattle(state: BattleState): BattleState {
+  if (state.result) throw new Error("この戦闘はすでに終わっています");
+  const s: BattleState = structuredClone(state);
+  s.result = "fled";
+  s.log.push(["パーティは戦闘から逃げ出した…", "探索をあきらめた。"]);
+  (s.events ??= []).push([]);
   s.turn += 1;
   return s;
 }

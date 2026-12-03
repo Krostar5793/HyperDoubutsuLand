@@ -14,14 +14,14 @@ import { advanceAction, loadBattleAction, retreatAction } from "../actions";
 import { BattleView, type BattleItem } from "./BattleView";
 
 type LogEntry = StepEvent | { type: "retreat"; position: number };
-type Status = "exploring" | "cleared" | "failed" | "retreated";
+type Status = "exploring" | "cleared" | "failed" | "retreated" | "abandoned";
 type Names = {
   species: Record<number, string>;
   items: Record<number, string>;
   currencies: Record<string, string>;
 };
 type BattleSummary = {
-  outcome: "won" | "lost";
+  outcome: "won" | "lost" | "fled";
   exp: { name: string; amount: number; levels: number }[];
   recruited: string | null;
   inStorage: boolean;
@@ -54,6 +54,7 @@ function describe(e: LogEntry, names: Names): string {
     }
     case "battle_end": {
       if (e.outcome === "lose") return "パーティは全滅してしまった…";
+      if (e.outcome === "flee") return "戦闘から逃げ出して、探索をあきらめた。";
       const join = e.recruited ? ` ${sp(e.recruited.species_id)} Lv${e.recruited.level} が仲間になった！` : "";
       return `戦闘に勝利した。${join}`;
     }
@@ -163,21 +164,23 @@ export function ExpeditionRunner({
 
   const onBattleFinished = (details: Record<string, unknown>, state: BattleState) => {
     const won = state.result === "won";
+    const fled = state.result === "fled";
     const recruit = details.recruit as { species_id: number; level: number } | null;
     const levels = (details.levels_gained ?? {}) as Record<string, number>;
     const exp = (details.exp ?? []) as { monster_id: string; amount: number }[];
     const nameOf = (id: string) => state.fighters.find((f) => f.monsterId === id)?.name ?? "？";
     setSummary({
-      outcome: won ? "won" : "lost",
+      outcome: won ? "won" : fled ? "fled" : "lost",
       exp: exp.map((e) => ({ name: nameOf(e.monster_id), amount: e.amount, levels: levels[e.monster_id] ?? 0 })),
       recruited: recruit ? `${names.species[recruit.species_id] ?? "モンスター"} Lv${recruit.level}` : null,
       inStorage: !!details.recruited_in_storage,
     });
     setLog((l) => [
       ...l,
-      { type: "battle_end", position: position + 1, boss: state.boss, outcome: won ? "win" : "lose", recruited: recruit },
+      { type: "battle_end", position: position + 1, boss: state.boss, outcome: won ? "win" : fled ? "flee" : "lose", recruited: recruit },
     ]);
-    if (!won) setStatus("failed");
+    if (fled) setStatus("abandoned");
+    else if (!won) setStatus("failed");
     else if (state.boss) setStatus("cleared");
     else setPosition((p) => p + 1);
   };
@@ -235,7 +238,8 @@ export function ExpeditionRunner({
   if (battle) {
     const resultPanel = summary && (
       <div className="flex h-full flex-col gap-2 text-sm">
-        <p className="text-lg font-bold">{summary.outcome === "won" ? "戦闘に勝利した！" : "パーティは全滅してしまった…"}</p>
+        <p className="text-lg font-bold">{summary.outcome === "won" ? "戦闘に勝利した！" : summary.outcome === "fled" ? "戦闘から逃げ出した…" : "パーティは全滅してしまった…"}</p>
+        {summary.outcome === "fled" && <p>探索をあきらめた。この探索で拾ったアイテムと通貨は失われた。</p>}
         {summary.exp.length > 0 && (
           <p>
             {summary.exp
@@ -265,6 +269,7 @@ export function ExpeditionRunner({
           layout={layouts.battle}
           title={`${areaName} — ${battle.state.boss ? "ボス戦" : "戦闘"}`}
           result={resultPanel}
+          canFlee={!tutorial}
           onFinished={onBattleFinished}
         />
         {guideModal}
@@ -353,11 +358,13 @@ export function ExpeditionRunner({
             {status === "cleared" && (tutorial ? "チュートリアルクリア！" : "探索クリア！")}
             {status === "failed" && "全滅してしまった…"}
             {status === "retreated" && "探索から戻った"}
+            {status === "abandoned" && "探索をあきらめた…"}
           </p>
           <p className="text-sm">
             {status === "cleared" && `拾ったものとクリア報酬 ${clearAmount.toLocaleString()} P を受け取った。`}
             {status === "failed" && "この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
             {status === "retreated" && "拾ったものを持ち帰った。"}
+            {status === "abandoned" && "戦闘から逃げ出した。この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
           </p>
           <div className="flex gap-2">
             <Link href="/explore" className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">

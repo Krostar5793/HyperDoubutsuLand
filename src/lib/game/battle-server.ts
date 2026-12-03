@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import {
   battleExp,
   createBattle,
+  fleeBattle,
   partyState,
   runTurn,
   type BattleState,
@@ -309,4 +310,39 @@ export async function submitBattleTurn(
   ) as Record<string, unknown>;
 
   return { state: next, finished: true, details: { ...details, exp, recruit } };
+}
+
+/**
+ * 戦闘から逃げる。探索をあきらめることになり、その探索で拾ったアイテム・通貨は失う（経験値もなし）。
+ * チュートリアルの探索では逃げられない。
+ */
+export async function fleeFromBattle(supabase: Admin, userId: string, battleId: string): Promise<TurnResult> {
+  const battle = one(
+    await supabase.from("Battles").select("id, owner_id, status, turn, state, expedition_id").eq("id", battleId).single(),
+  );
+  if (battle.owner_id !== userId) throw new Error("戦闘が見つかりません");
+  if (battle.status !== "active") throw new Error("この戦闘はすでに終わっています");
+  const expedition = one(
+    await supabase.from("Expeditions").select("position, area:Areas(is_tutorial)").eq("id", battle.expedition_id).single(),
+  );
+  if (expedition.area?.is_tutorial) throw new Error("チュートリアルの戦闘からは逃げられません");
+
+  const next = fleeBattle(battle.state as unknown as BattleState);
+  const details = check(
+    await supabase.rpc("commit_battle_turn", {
+      p_battle_id: battleId,
+      p_expected_turn: battle.turn,
+      p_state: next as never,
+      p_result: "fled",
+      p_event: {
+        type: "battle_end",
+        position: expedition.position + 1,
+        boss: next.boss,
+        outcome: "flee",
+        recruited: null,
+      } as never,
+      p_boss: next.boss,
+    }),
+  ) as Record<string, unknown>;
+  return { state: next, finished: true, details: { ...details, exp: [], recruit: null } };
 }
