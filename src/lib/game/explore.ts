@@ -5,7 +5,7 @@
  *   ・position（進んだマス数）がマス数より少なければ、次のマスのイベントを抽選する
  *     - monster: 敵 1〜3 体との戦闘を始める（戦闘は battle.ts。勝てば次のマスへ）
  *     - item   : 落とし物（エリアの field 候補から 1 つ）
- *     - chest  : 宝箱（エリアの chest 候補から 1 つ）
+ *     - chest  : 宝箱（エリアの chest 候補から 1 つ。中身は隠したまま持ち歩き、クリアしたら開けられる）
  *     - choice : 選択イベント（※内容は未定。今は何も起きない扱い）
  *     - nothing: 何も起きない
  *   ・全マスを進んだらボス戦。勝てばクリア
@@ -60,13 +60,21 @@ export type Enemy = {
   isBoss: boolean;
 };
 
-export type LootGain =
+export type LootGain = (
   | { item_id: number; quantity: number }
-  | { currency_code: string; quantity: number };
+  | { currency_code: string; quantity: number }
+) & {
+  /** chest: 宝箱の中身（DB では Treasure_Chests に入る） */
+  source?: "chest";
+};
 
 export type StepEvent =
   | { type: "nothing" | "choice"; position: number }
-  | { type: "loot"; source: "field" | "chest"; position: number; gain: LootGain | null }
+  /**
+   * 落とし物・宝箱。宝箱の中身は記録に残さない（gain は null。found で見つけたかどうか）。
+   * 以前の記録には、宝箱にも gain が入っている
+   */
+  | { type: "loot"; source: "field" | "chest"; position: number; gain: LootGain | null; found?: boolean }
   /** 戦闘の開始 */
   | { type: "battle_start"; position: number; boss: boolean; enemies: Enemy[] }
   /** 戦闘の終わり */
@@ -216,6 +224,16 @@ export function planStep(area: AreaConfig, position: number, ctx: StepContext = 
     case "chest": {
       const source = event === "item" ? "field" : "chest";
       const gain = rollLoot(area, source, random);
+      if (source === "chest") {
+        // 宝箱の中身は、開けるまで分からないようにする（記録にも残さない）
+        return {
+          advance: true,
+          event: { type: "loot", source, position: square.position, gain: null, found: !!gain },
+          loot: gain ? [{ ...gain, source: "chest" }] : [],
+          encounter: null,
+          finish: null,
+        };
+      }
       return {
         advance: true,
         event: { type: "loot", source, position: square.position, gain },

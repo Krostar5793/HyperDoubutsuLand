@@ -2,18 +2,21 @@
 
 import { AdminNav } from "@/components/admin/AdminNav";
 import { Loaded, useLoad } from "@/lib/session";
+import { loadStatusIcons } from "@/lib/ui/status-icons";
+import { ChestIconEditor } from "./ChestIconEditor";
 import { ItemEditor, type EditorItem } from "./ItemEditor";
 
 /** アイテムエディタ（管理者のみ）: アイテムの作成・編集・削除 */
 export default function ItemsAdminPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }] = await Promise.all([
+    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons] = await Promise.all([
       supabase.from("Items").select("*").order("id"),
       supabase.from("Area_Loot").select("item_id, source, Areas(name)").not("item_id", "is", null),
       supabase.from("Ranks").select("code, sort_order, fusion_item_id, fusion_item_quantity").order("sort_order"),
       // 所持数の集計は全プレイヤーぶん（RLS では自分のぶんしか読めないので、管理者用の DB 関数で集計する）
       supabase.rpc("item_holder_stats"),
+      loadStatusIcons(supabase).catch(() => ({})),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -50,6 +53,9 @@ export default function ItemsAdminPage() {
           <AdminNav current="items" />
           <p className="text-sm opacity-70">アイテムの中身を編集します。どこで手に入るかは「エリア」の落とし物・宝箱で設定します。</p>
         </header>
+        <div className="px-4 pt-4">
+          <ChestIconEditor initial={icons} />
+        </div>
         <ItemEditor
           items={list}
           ranks={(ranks ?? []).map((r) => ({ code: r.code, itemId: r.fusion_item_id }))}

@@ -12,6 +12,7 @@ import { loadBoardAction } from "../../monsters/actions";
 import { MonsterBoard, type BoardMonster } from "../../monsters/MonsterBoard";
 import { advanceAction, loadBattleAction, retreatAction } from "../actions";
 import { BattleView } from "./BattleView";
+import { ClearedChests } from "./ClearedChests";
 import { ExploreItemPanel } from "./ExploreItemPanel";
 import { loadRunItems, type RunItems } from "./items";
 
@@ -42,6 +43,10 @@ function describe(e: LogEntry, names: Names): string {
     case "retreat":
       return "探索を切り上げて引き返した。";
     case "loot": {
+      // 宝箱の中身は、クリアしてから開けるまで分からない（以前の記録には中身が入っている）
+      if (e.source === "chest" && !e.gain) {
+        return e.found === false ? "宝箱を見つけた！ …しかし空っぽだった。" : "宝箱を見つけた！ 中身はクリアしてからのお楽しみ。";
+      }
       const where = e.source === "chest" ? "宝箱を開けた！" : "何か落ちている！";
       if (!e.gain) return `${where} …中身は空っぽだった。`;
       const what =
@@ -239,6 +244,9 @@ export function ExpeditionRunner({
     }
   };
 
+  // この探索で見つけた宝箱の数（記録から数える）
+  const chestsFound = log.filter((e) => e.type === "loot" && e.source === "chest" && !e.gain && e.found).length;
+
   const progress = totalSquares > 0 ? Math.min(position / totalSquares, 1) : 1;
   const atBoss = position >= totalSquares;
 
@@ -391,10 +399,12 @@ export function ExpeditionRunner({
           </p>
           <p className="text-sm">
             {status === "cleared" && `拾ったものとクリア報酬 ${clearAmount.toLocaleString()} P を受け取った。`}
+            {status === "retreated" && chestsFound > 0 && "宝箱は持ち帰れなかった…（宝箱はクリアしたときだけ開けられる）"}
             {status === "failed" && "この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
             {status === "retreated" && "拾ったものを持ち帰った。"}
             {status === "abandoned" && "戦闘から逃げ出した。この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
           </p>
+          {status === "cleared" && <ClearedChests expeditionId={expeditionId} />}
           <div className="flex gap-2">
             <Link href="/explore" className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
               エリア選択へ

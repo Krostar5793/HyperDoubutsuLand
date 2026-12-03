@@ -11,6 +11,9 @@ export function StatusIconProvider({ value, children }: { value: StatusIconMap; 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/** 登録されているアイコン（key → Storage のパス） */
+export const useStatusIcons = () => useContext(Ctx);
+
 const STAT_NAME: Record<string, string> = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
 const STAT_SHORT: Record<string, string> = { atk: "攻", def: "防", int: "賢", spd: "速" };
 

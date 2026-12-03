@@ -22022,6 +22022,15 @@ function planStep(area, position, ctx = {}) {
     case "chest": {
       const source = event === "item" ? "field" : "chest";
       const gain = rollLoot(area, source, random);
+      if (source === "chest") {
+        return {
+          advance: true,
+          event: { type: "loot", source, position: square.position, gain: null, found: !!gain },
+          loot: gain ? [{ ...gain, source: "chest" }] : [],
+          encounter: null,
+          finish: null
+        };
+      }
       return {
         advance: true,
         event: { type: "loot", source, position: square.position, gain },

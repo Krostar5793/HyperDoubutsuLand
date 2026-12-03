@@ -18,6 +18,7 @@ const run = url && key && /127\.0\.0\.1|localhost/.test(url) ? describe : descri
 run("探索と戦闘（結合テスト）", () => {
   let db: SupabaseClient<Database>;
   let userId = "";
+  const playerEmail = `explorer-${Date.now()}@example.com`;
   let areaId = 0;
   let item = 0;
   let slime = 0;
@@ -42,7 +43,7 @@ run("探索と戦闘（結合テスト）", () => {
   beforeAll(async () => {
     db = createClient<Database>(url!, key!, { auth: { persistSession: false } });
     const { data, error } = await db.auth.admin.createUser({
-      email: `explorer-${Date.now()}@example.com`,
+      email: playerEmail,
       password: "password123",
       email_confirm: true,
     });
@@ -87,13 +88,21 @@ run("探索と戦闘（結合テスト）", () => {
     ok(await db.from("Area_Bosses").insert({ area_id: areaId, slot: 1, species_id: id("テストボス"), level: 10 }));
   });
 
-  it("戦闘に勝って進み、クリアすると拾ったもの・クリア報酬・経験値・仲間を受け取る", async () => {
+  it("戦闘に勝って進み、クリアすると拾ったもの・クリア報酬・経験値・仲間・未開封の宝箱を受け取る", async () => {
     const { expeditionId } = await startExpedition(db, userId, areaId);
     expect((await startExpedition(db, userId, areaId)).expeditionId).toBe(expeditionId);
 
     const always = () => 0; // 抽選はすべて当たり（仲間になる判定も成功）
     expect((await advanceExpedition(db, userId, expeditionId, { random: always })).event).toMatchObject({ type: "loot", source: "field" });
-    expect((await advanceExpedition(db, userId, expeditionId, { random: always })).event).toMatchObject({ type: "loot", source: "chest" });
+    // 宝箱: 中身は記録に残らず、開けるまで持ち歩く
+    expect((await advanceExpedition(db, userId, expeditionId, { random: always })).event).toEqual({
+      type: "loot",
+      source: "chest",
+      position: 2,
+      gain: null,
+      found: true,
+    });
+    expect((await db.from("Treasure_Chests").select("status").eq("expedition_id", expeditionId)).data).toEqual([{ status: "carried" }]);
 
     // モンスターのマス → 戦闘
     const r3 = await advanceExpedition(db, userId, expeditionId, { random: always });
@@ -116,6 +125,18 @@ run("探索と戦闘（結合テスト）", () => {
     const exp = (await db.from("Expeditions").select("status, position, log").eq("id", expeditionId).single()).data!;
     expect(exp.status).toBe("cleared");
     expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual([{ quantity: 2 }]);
+    // 宝箱（ペリーカ 100）はまだ開けていないので、クリア報酬の 500 だけ
+    expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual([{ amount: 500 }]);
+    const chests = (await db.from("Treasure_Chests").select("id, status").eq("expedition_id", expeditionId)).data!;
+    expect(chests.map((c) => c.status)).toEqual(["unopened"]);
+
+    // プレイヤーとして宝箱を開ける（中身は開けるまで読めない）
+    const player = createClient<Database>(url!, process.env.TEST_SUPABASE_ANON_KEY ?? key!, { auth: { persistSession: false } });
+    ok(await player.auth.signInWithPassword({ email: playerEmail, password: "password123" }));
+    expect((await player.from("Treasure_Chests").select("quantity")).error?.message).toContain("permission denied");
+    const opened = await player.rpc("open_chest", { p_chest_id: chests[0].id });
+    expect(opened.data).toEqual([expect.objectContaining({ currency_code: "perica", quantity: 100 })]);
+    expect((await player.rpc("open_chest", { p_chest_id: chests[0].id })).error?.message).toContain("もう開けています");
     expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual([{ amount: 600 }]);
     const hero = (await db.from("Player_Monsters").select("level, exp").eq("id", heroId).single()).data!;
     // スライム Lv3（E）と ボス Lv10（SS）の経験値が入っている（Lv10 → 11 には 141 必要）
@@ -141,13 +162,14 @@ run("探索と戦闘（結合テスト）", () => {
     ok(await db.from("Monster_Species").update({ atk: 1 }).eq("id", slime));
   });
 
-  it("引き返すと拾ったものは受け取れるが、クリア報酬はない", async () => {
+  it("引き返すと落とし物は受け取れるが、宝箱とクリア報酬はない", async () => {
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
     await retreatExpedition(db, userId, expeditionId);
     expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual([{ quantity: 4 }]);
-    expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual([{ amount: 700 }]);
+    expect((await db.from("Player_Currencies").select("amount").eq("owner_id", userId)).data).toEqual([{ amount: 600 }]);
+    expect((await db.from("Treasure_Chests").select("id").eq("expedition_id", expeditionId)).data).toEqual([]);
   });
 
   it("逃げると探索をあきらめ、拾ったものは消える（経験値もなし）", async () => {

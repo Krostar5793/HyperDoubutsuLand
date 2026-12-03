@@ -71,10 +71,10 @@ describe("planStep", () => {
     expect(plan).toMatchObject({ advance: true, finish: null, loot: [{ item_id: 10, quantity: 3 }] });
   });
 
-  it("宝箱からペリーカ", () => {
+  it("宝箱: 中身（ペリーカ）は宝箱として持ち歩き、記録には中身を残さない", () => {
     const plan = planStep(area, 0, ctx({ random: seq(0.75, 0, 0) }));
-    expect(plan.loot).toEqual([{ currency_code: "perica", quantity: 100 }]);
-    expect(plan.event).toMatchObject({ type: "loot", source: "chest" });
+    expect(plan.loot).toEqual([{ currency_code: "perica", quantity: 100, source: "chest" }]);
+    expect(plan.event).toEqual({ type: "loot", source: "chest", position: 1, gain: null, found: true });
   });
 
   it("モンスターのマスでは戦闘が始まる（マスは戦闘に勝ってから進む）", () => {

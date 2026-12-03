@@ -703,6 +703,44 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"Treasure_Chests": {
+                  Row: {
+                    "area_id": number | null,"created_at": string,"currency_code": string | null,"expedition_id": string | null,"id": number,"item_id": number | null,"opened_at": string | null,"owner_id": string,"quantity": number,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id": string,"quantity": number,"status"?: string
+                  }
+                  Update: {
+                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id"?: string,"quantity"?: number,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Treasure_Chests_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Treasure_Chests_currency_code_fkey"
+      columns: ["currency_code"]
+isOneToOne: false
+      referencedRelation: "Currencies"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Treasure_Chests_expedition_id_fkey"
+      columns: ["expedition_id"]
+isOneToOne: false
+      referencedRelation: "Expeditions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Treasure_Chests_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"UI_Elements": {
                   Row: {
                     "height": number,"id": string,"props": NonNullable<Json>,"screen_key": string,"type": string,"width": number,"x": number,"y": number,"z_index": number
@@ -811,6 +849,11 @@ isOneToOne: false
                            },
 "move_monster":
 { Args: { "p_monster_id": string,"p_target_slot": number }; Returns: undefined
+                           },
+"open_chest":
+{ Args: { "p_chest_id": number }; Returns: {
+              "currency_code": string,"currency_name": string,"item_id": number,"item_image_path": string,"item_name": string,"quantity": number
+            }[]
                            },
 "rank_exp_rate":
 { Args: { "p_rank": string }; Returns: number
