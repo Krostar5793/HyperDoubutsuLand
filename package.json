@@ -13,7 +13,7 @@
     "db:types": "supabase gen types typescript --local > src/lib/supabase/database.types.ts",
     "test": "vitest run",
     "edge:build": "node scripts/build-edge.mjs",
-    "edge:deploy": "node scripts/build-edge.mjs && supabase functions deploy game",
+    "edge:deploy": "node scripts/build-edge.mjs && supabase functions deploy game --use-api --no-verify-jwt",
     "deploy": "next build && wrangler deploy",
     "functions:serve": "node scripts/build-edge.mjs --bundle-deps && supabase functions serve --env-file supabase/functions/.env"
   },

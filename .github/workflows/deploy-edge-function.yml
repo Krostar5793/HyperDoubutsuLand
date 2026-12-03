@@ -1,0 +1,72 @@
+# ゲームの処理（Supabase の Edge Function「game」）を自動でデプロイする。
+# ゲームの処理に関係するファイルが変わってプッシュされたときに動く（Actions タブから手動でも動かせる）。
+#
+# 必要な設定（GitHub のリポジトリの Settings → Secrets and variables → Actions）:
+#   SUPABASE_ACCESS_TOKEN  Supabase のアクセストークン（https://supabase.com/dashboard/account/tokens で作る）
+name: Edge Function をデプロイ
+
+on:
+  push:
+    branches:
+      - claude/trusting-maxwell-uqllko
+      - main
+    paths:
+      - "src/edge/**"
+      - "src/lib/game/**"
+      - "src/lib/supabase/database.types.ts"
+      - "scripts/build-edge.mjs"
+      - "supabase/functions/**"
+      - "supabase/config.toml"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-edge-function.yml"
+  workflow_dispatch:
+
+# 同じブランチで続けてプッシュしたときは、新しい方だけをデプロイする
+concurrency:
+  group: deploy-edge-function-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # クラウドの Supabase のプロジェクト（ダッシュボードの URL の英数字の部分。秘密の値ではない）
+  SUPABASE_PROJECT_REF: mcadfsoxpgotcrgsevfe
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 依存パッケージを入れる
+        run: npm ci
+
+      - name: ゲームの処理のテスト（DB を使わないもの）
+        run: npx vitest run --exclude "**/*.integration.test.ts"
+
+      - name: Edge Function を 1 つのファイルにまとめる
+        run: npm run edge:build
+
+      - name: アクセストークンがあるか確認
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::GitHub のシークレット SUPABASE_ACCESS_TOKEN が設定されていません（README の「ゲームの処理の自動デプロイ」を参照）"
+            exit 1
+          fi
+
+      - name: Supabase にデプロイ
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        # --use-api: Docker を使わずに Supabase 側でまとめる / --yes: 自動実行なので確認を省く
+        # --no-verify-jwt: 本人確認は関数の中で行うので、JWT の確認は切る（supabase/config.toml と同じ）
+        run: npx supabase functions deploy game --remote="$SUPABASE_PROJECT_REF" --use-api --no-verify-jwt --yes

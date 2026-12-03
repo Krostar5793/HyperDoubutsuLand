@@ -433,6 +433,15 @@ http://localhost:3000 を開き、「新規登録」でアカウントを作成�
 
 `src/edge/` や `src/lib/game/` のサーバー側の処理（`*-server.ts`・`expedition.ts`・`tutorial.ts` など）を変えたら、Edge Function をデプロイし直します。
 
+**自動（GitHub Actions）**: `.github/workflows/deploy-edge-function.yml` が、ゲームの処理に関係するファイルが変わってプッシュされたときに、テスト → まとめる → デプロイ まで自動で行います。Actions タブの「Edge Function をデプロイ」から手動でも動かせます。
+
+最初に 1 回だけ設定が必要です。
+1. https://supabase.com/dashboard/account/tokens で **アクセストークン**を作る（名前は「GitHub Actions」など）
+2. GitHub のリポジトリの **Settings → Secrets and variables → Actions → New repository secret** で、名前 `SUPABASE_ACCESS_TOKEN`、値にそのトークンを入れて保存する
+- 別の Supabase のプロジェクトを使うときは、ワークフローの `SUPABASE_PROJECT_REF` を書き換えます。
+
+**手動（自分の PC から）**:
+
 ```bash
 npx supabase login
 npx supabase link --project-ref <project-ref>
