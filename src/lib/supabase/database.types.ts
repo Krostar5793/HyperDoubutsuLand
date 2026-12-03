@@ -689,6 +689,20 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"Status_Icons": {
+                  Row: {
+                    "image_path": string | null,"key": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "image_path"?: string | null,"key": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "image_path"?: string | null,"key"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"UI_Elements": {
                   Row: {
                     "height": number,"id": string,"props": NonNullable<Json>,"screen_key": string,"type": string,"width": number,"x": number,"y": number,"z_index": number
@@ -827,6 +841,9 @@ isOneToOne: false
                            },
 "set_species_image":
 { Args: { "p_path": string,"p_species_id": number }; Returns: undefined
+                           },
+"set_status_icon":
+{ Args: { "p_key": string,"p_path": string }; Returns: undefined
                            },
 "skill_slots_for_species":
 { Args: { "p_species_id": number }; Returns: number

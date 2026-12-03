@@ -40,7 +40,7 @@ const ENEMIES = [
 const ALLIES = [
   fighter("a1", "ally", "ひのこウサギ", 120, 150),
   fighter("a2", "ally", "いわガメ", 200, 220),
-  fighter("a3", "ally", "はっぱリス", 40, 130, { downs: { atk: 0, def: 2, int: 0, spd: 0 } }),
+  fighter("a3", "ally", "はっぱリス", 40, 130, { downs: { atk: 0, def: 2, int: 0, spd: 0 }, ups: { atk: { stages: 1, turns: 2 } } }),
   fighter("a4", "ally", "ぷにスライム", 0, 90, { fainted: true }),
 ];
 
@@ -56,7 +56,9 @@ export const sampleCard = (imagePath: string | null): CardData => ({
   mp: 28,
   maxMp: 40,
   showNumbers: true,
-  downs: { atk: 1, def: 0, int: 0, spd: 0 },
+  downs: { atk: 2, def: 0, int: 0, spd: 0 },
+  ups: { spd: 1 },
+  upTurns: { spd: 3 },
 });
 
 export function WidgetPreview({ element, sampleImage = null }: { element: UiElement; sampleImage?: string | null }) {

@@ -3,8 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CardLayoutProvider, type CardLayouts } from "@/components/card/CardLayouts";
+import { StatusIconProvider } from "@/components/card/StatusIcons";
 import { LoadError, Loading, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
+import { loadStatusIconsCached, type StatusIconMap } from "@/lib/ui/status-icons";
 import { mainWidgetOf, type ScreenKey, type ScreenLayout } from "@/lib/ui/types";
 import { ScreenRenderer, type WidgetMap } from "./ScreenRenderer";
 import { StatusBar } from "./StatusBar";
@@ -18,7 +20,7 @@ const runPath = (id: string) => `/explore/run?id=${encodeURIComponent(id)}`;
 export function GameScreen({ screen, children }: { screen: ScreenKey; children: React.ReactNode }) {
   const { supabase, user } = useSession();
   const router = useRouter();
-  const [ready, setReady] = useState<{ layout: ScreenLayout; cards: CardLayouts } | null>(null);
+  const [ready, setReady] = useState<{ layout: ScreenLayout; cards: CardLayouts; icons: StatusIconMap } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,12 +46,14 @@ export function GameScreen({ screen, children }: { screen: ScreenKey; children: 
         if (active) return router.replace(runPath(active.id));
         if (!p.starter_chosen) return router.replace("/welcome/starter");
       }
-      const [layout, battle, monster] = await Promise.all([
+      const [layout, battle, monster, icons] = await Promise.all([
         loadScreenLayoutCached(supabase, screen),
         loadScreenLayoutCached(supabase, "card_battle"),
         loadScreenLayoutCached(supabase, "card_monster"),
+        // アイコンが読めなくても、仮のアイコンで続ける
+        loadStatusIconsCached(supabase).catch(() => ({})),
       ]);
-      if (alive) setReady({ layout, cards: { battle, monster } });
+      if (alive) setReady({ layout, cards: { battle, monster }, icons });
     })().catch((e) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       alive = false;
@@ -65,7 +69,9 @@ export function GameScreen({ screen, children }: { screen: ScreenKey; children: 
   };
   return (
     <CardLayoutProvider value={ready.cards}>
-      <ScreenRenderer layout={ready.layout} widgets={widgets} />
+      <StatusIconProvider value={ready.icons}>
+        <ScreenRenderer layout={ready.layout} widgets={widgets} />
+      </StatusIconProvider>
     </CardLayoutProvider>
   );
 }

@@ -1,0 +1,118 @@
+"use client";
+
+import { createContext, useContext, useRef, useState } from "react";
+import { publicImageUrl } from "@/lib/game/storage";
+import { iconKey, type StatusIconMap } from "@/lib/ui/status-icons";
+
+/** ステータスの上下のアイコン画像を、画面のどこからでも使えるようにする */
+const Ctx = createContext<StatusIconMap>({});
+
+export function StatusIconProvider({ value, children }: { value: StatusIconMap; children: React.ReactNode }) {
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+const STAT_NAME: Record<string, string> = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
+const STAT_SHORT: Record<string, string> = { atk: "攻", def: "防", int: "賢", spd: "速" };
+
+/** アイコン 1 つ（画像がなければ仮のアイコン: 色付きの四角に「攻↓」など） */
+export function StatusIcon({ stat, dir, size, imagePath }: { stat: string; dir: "up" | "down"; size: number; imagePath?: string | null }) {
+  const url = publicImageUrl(imagePath);
+  if (url) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt="" className="block object-contain" style={{ width: size, height: size }} draggable={false} />;
+  }
+  return (
+    <span
+      className={`flex items-center justify-center rounded font-bold leading-none text-white ${dir === "down" ? "bg-rose-500" : "bg-sky-500"}`}
+      style={{ width: size, height: size, fontSize: Math.max(8, Math.floor(size * 0.42)) }}
+    >
+      {STAT_SHORT[stat] ?? stat}
+      {dir === "down" ? "↓" : "↑"}
+    </span>
+  );
+}
+
+type Badge = { stat: string; dir: "up" | "down"; stages: number; turns?: number };
+
+/**
+ * カードに出すステータスの上下（アイコン＋段階の数字）。アップとダウンは差し引きで 1 つにまとめる。
+ * カーソルを合わせる（スマホは長押し）と「攻撃 2 段階ダウン」のように詳しく出る
+ */
+export function StatusBadges({
+  downs,
+  ups,
+  upTurns,
+  size,
+}: {
+  downs?: Record<string, number>;
+  ups?: Record<string, number>;
+  upTurns?: Record<string, number>;
+  size: number;
+}) {
+  const icons = useContext(Ctx);
+  const [open, setOpen] = useState<string | null>(null);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressed = useRef(false);
+
+  const net: Record<string, number> = {};
+  for (const [k, v] of Object.entries(downs ?? {})) net[k] = (net[k] ?? 0) - v;
+  for (const [k, v] of Object.entries(ups ?? {})) net[k] = (net[k] ?? 0) + v;
+  const badges: Badge[] = Object.entries(net)
+    .filter(([, v]) => v !== 0)
+    .map(([stat, v]) => ({ stat, dir: v > 0 ? "up" : "down", stages: Math.abs(v), turns: v > 0 ? upTurns?.[stat] : undefined }));
+  if (badges.length === 0) return null;
+
+  const detail = (b: Badge) =>
+    `${STAT_NAME[b.stat] ?? b.stat} ${b.stages} 段階${b.dir === "down" ? "ダウン" : "アップ"}${b.turns ? `（あと ${b.turns} ターン）` : ""}`;
+
+  return (
+    <span className="flex items-center gap-1">
+      {badges.map((b) => {
+        const key = iconKey(b.stat, b.dir);
+        return (
+          <span
+            key={key}
+            className="relative inline-block"
+            title={detail(b)}
+            onMouseEnter={() => setOpen(key)}
+            onMouseLeave={() => setOpen(null)}
+            onTouchStart={() => {
+              longPressed.current = false;
+              pressTimer.current = setTimeout(() => {
+                longPressed.current = true;
+                setOpen(key);
+              }, 450);
+            }}
+            onTouchEnd={() => {
+              if (pressTimer.current) clearTimeout(pressTimer.current);
+              setTimeout(() => setOpen(null), 1500);
+            }}
+            // 長押しのあとは、カードを押したことにしない（戦闘で対象を選んでしまわないように）
+            onClickCapture={(e) => {
+              if (longPressed.current) {
+                e.stopPropagation();
+                e.preventDefault();
+                longPressed.current = false;
+              }
+            }}
+          >
+            <StatusIcon stat={b.stat} dir={b.dir} size={size} imagePath={icons[key]} />
+            {b.stages > 1 && (
+              <span
+                className="absolute -bottom-1 -right-1 rounded-full bg-black/75 px-1 font-bold leading-tight text-white"
+                style={{ fontSize: Math.max(8, Math.floor(size * 0.45)) }}
+              >
+                {b.stages}
+              </span>
+            )}
+            {open === key && (
+              <span className="pointer-events-none absolute bottom-full left-0 z-50 mb-1 whitespace-nowrap rounded bg-black/85 px-2 py-0.5 text-[11px] font-normal text-white">
+                {detail(b)}
+              </span>
+            )}
+          </span>
+        );
+      })}
+    </span>
+  );
+}

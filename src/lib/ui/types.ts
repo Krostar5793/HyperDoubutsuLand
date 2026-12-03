@@ -30,7 +30,7 @@ export const WIDGETS = {
   card_rank: "ランク",
   card_hp: "HP バー",
   card_mp: "MP バー",
-  card_downs: "ステータスダウン",
+  card_downs: "ステータスの上下（アイコン）",
 } as const;
 export type WidgetKind = keyof typeof WIDGETS;
 

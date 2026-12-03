@@ -2,19 +2,22 @@
 
 import { AdminNav } from "@/components/admin/AdminNav";
 import { Loaded, useLoad } from "@/lib/session";
+import { loadStatusIcons } from "@/lib/ui/status-icons";
 import { StatusEffectEditor, type EditorStatusEffect } from "./StatusEffectEditor";
+import { StatusIconEditor } from "./StatusIconEditor";
 
 /** 状態異常エディタ（管理者のみ）: 状態異常の作成・編集・削除と、種族ごとの耐性 */
 export default function StatusEffectsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: effects }, { data: resistances }, { data: species }, { data: levels }, { data: skillEffects }] =
+    const [{ data: effects }, { data: resistances }, { data: species }, { data: levels }, { data: skillEffects }, icons] =
       await Promise.all([
         supabase.from("Status_Effects").select("*").order("id"),
         supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level"),
         supabase.from("Monster_Species").select("id, name, rank").order("id"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
         supabase.from("Skill_Effects").select("status_effect_id, chance, Skills(name)"),
+        loadStatusIcons(supabase).catch(() => ({})),
       ]);
 
     const list: EditorStatusEffect[] = (effects ?? []).map((e) => ({
@@ -40,6 +43,9 @@ export default function StatusEffectsPage() {
             状態異常の中身と、モンスターごとの耐性を編集します。どの特技で付くかは「特技」の追加効果で設定します。
           </p>
         </header>
+        <div className="px-4 pt-4">
+          <StatusIconEditor initial={icons} />
+        </div>
         <StatusEffectEditor
           effects={list}
           species={species ?? []}

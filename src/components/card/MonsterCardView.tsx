@@ -1,6 +1,8 @@
+"use client";
+
 import { MonsterImage } from "@/components/MonsterImage";
 import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
-import { STAT_LABELS } from "@/lib/game/names";
+import { StatusBadges } from "./StatusIcons";
 import { cardSize, type ElementProps, type ScreenLayout, type UiElement } from "@/lib/ui/types";
 
 /** カードに表示するモンスターの情報 */
@@ -21,6 +23,8 @@ export type CardData = {
   downs?: Record<string, number>;
   /** ステータスアップ（段階） */
   ups?: Record<string, number>;
+  /** ステータスアップの残りターン */
+  upTurns?: Record<string, number>;
 };
 
 function Bar({ label, value, max, color, showNumbers }: { label: string; value: number; max: number; color: string; showNumbers?: boolean }) {
@@ -66,15 +70,9 @@ function part(e: UiElement, d: CardData): React.ReactNode {
       return d.maxMp !== undefined && d.showNumbers ? (
         <Bar label="MP" value={d.mp ?? 0} max={d.maxMp} color="bg-sky-500" showNumbers />
       ) : null;
-    case "card_downs": {
-      // アップとダウンは打ち消し合うので、差し引きで表示する
-      const net: Record<string, number> = {};
-      for (const [k, v] of Object.entries(d.downs ?? {})) net[k] = (net[k] ?? 0) - v;
-      for (const [k, v] of Object.entries(d.ups ?? {})) net[k] = (net[k] ?? 0) + v;
-      const shown = Object.entries(net).filter(([, v]) => v !== 0);
-      const label = (k: string) => STAT_LABELS[k as keyof typeof STAT_LABELS] ?? k;
-      return shown.length ? shown.map(([k, v]) => `${label(k)}${v > 0 ? "↑" : "↓"}${Math.abs(v)}`).join(" ") : null;
-    }
+    case "card_downs":
+      // アイコンの大きさは、UI エディタで置いた枠の高さに合わせる
+      return <StatusBadges downs={d.downs} ups={d.ups} upTurns={d.upTurns} size={Math.max(12, Math.min(e.height - 2, 40))} />;
     default:
       return null;
   }
@@ -83,7 +81,16 @@ function part(e: UiElement, d: CardData): React.ReactNode {
 /** カードの部品 1 つ（アイコン・名前・HP バーなど）。大きさは親に合わせる */
 export function CardPart({ element, data }: { element: UiElement; data: CardData }) {
   return (
-    <div className="h-full w-full" style={{ fontSize: 12, ...boxStyle(element.props), ...alignStyle(element.props) }}>
+    <div
+      className="h-full w-full"
+      style={{
+        fontSize: 12,
+        ...boxStyle(element.props),
+        ...alignStyle(element.props),
+        // ステータスのアイコンは、段階の数字や説明が枠から少しはみ出してもよい
+        ...(element.props.widget === "card_downs" ? { overflow: "visible" } : {}),
+      }}
+    >
       {part(element, data)}
     </div>
   );
