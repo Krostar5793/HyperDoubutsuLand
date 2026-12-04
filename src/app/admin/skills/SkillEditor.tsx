@@ -89,6 +89,20 @@ export function SkillEditor({
     });
   };
 
+  /** 今の内容（保存していない変更も含む）をコピーして、新しい特技として開く。保存するまで追加されない */
+  const duplicate = () => {
+    if (!draft) return;
+    setDraft({
+      ...draft,
+      id: null,
+      name: `${draft.name}のコピー`,
+      effects: draft.effects.map((e) => ({ ...e })),
+      passives: draft.passives.map((p) => ({ ...p })),
+      usedBy: [],
+    });
+    setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい特技として追加されます` });
+  };
+
   const remove = () => {
     if (!draft?.id) return;
     const used = draft.usedBy.length ? `\n${draft.usedBy.join("・")} の初期の特技からも外れます。` : "";
@@ -309,7 +323,16 @@ export function SkillEditor({
                   : `${elementName(draft.element_id)} / ${SKILL_TARGET_LABELS[draft.target]} / 威力 ${draft.power}`}
               </span>
               {draft.id && (
-                <button onClick={remove} disabled={pending} className="ml-auto rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
+                <button
+                  onClick={duplicate}
+                  disabled={pending}
+                  className="ml-auto rounded-md border border-emerald-600 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
+                >
+                  複製
+                </button>
+              )}
+              {draft.id && (
+                <button onClick={remove} disabled={pending} className="rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
                   削除
                 </button>
               )}
