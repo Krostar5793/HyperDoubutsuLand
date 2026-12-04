@@ -6,11 +6,31 @@ import { Suspense } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { allocationCost, expToNext, GROWTH, STATS, statsAt } from "@/lib/game/growth";
-import { applyPassiveStats, describePassive, loadUnitSkills, modifiedMpCost, skillModsOf } from "@/lib/game/passives";
+import {
+  applyPassiveResist,
+  applyPassiveStats,
+  describePassive,
+  loadUnitSkills,
+  modifiedMpCost,
+  resolveStatusResist,
+  skillModsOf,
+} from "@/lib/game/passives";
+import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { SLOT_LABEL, STAT_LABELS } from "@/lib/game/names";
 import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
+
+/** 耐性の段階ごとの色 */
+const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
+  weak: "border-red-400 bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200",
+  normal: "border-black/10 opacity-60 dark:border-white/15",
+  resist: "border-sky-300 bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
+  adapt: "border-sky-500 bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100",
+  immune: "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  absorb: "border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  reflect: "border-fuchsia-500 bg-fuchsia-50 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-200",
+};
 
 function MonsterDetailContent() {
   const id = useSearchParams().get("id") ?? "";
@@ -26,17 +46,50 @@ function MonsterDetailContent() {
       // 特技（使う特技とパッシブ特技）
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
-      const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }] = await Promise.all([
+      const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes] = await Promise.all([
         ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id").in("id", ids) : Promise.resolve({ data: [] }),
-        supabase.from("Elements").select("id, name"),
-        supabase.from("Status_Effects").select("id, name"),
+        supabase.from("Elements").select("id, name").order("id"),
+        supabase.from("Status_Effects").select("id, name").order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
+        supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
+        supabase.from("Species_Element_Resistances").select("species_id, element_id, level").eq("species_id", m.species_id),
+        supabase.from("Species_Status_Resistances").select("status_effect_id, level").eq("species_id", m.species_id),
       ]);
+      // 耐性: 種族の耐性 → パッシブ特技（指定 → 段階）の順に重ねる（戦闘と同じ）
+      const elementBase = speciesElementResist(m.species, matchups.data ?? [], elementOverrides.data ?? []);
+      const statusBase: Record<string, ResistanceLevelCode> = Object.fromEntries(
+        (statusRes.data ?? []).map((r) => [String(r.status_effect_id), r.level as ResistanceLevelCode]),
+      );
+      const statusSet = applyPassiveResist(
+        statusBase,
+        unit.passives.filter((p) => p.effect_type !== "status_resist_step"),
+        "status_resist",
+      );
+      const resist = {
+        elements: (elements ?? []).map((e) => ({
+          id: e.id,
+          name: e.name,
+          base: elementBase[String(e.id)] ?? "normal",
+          level: applyPassiveResist(elementBase, unit.passives, "element_resist")[String(e.id)] ?? "normal",
+          over: 0,
+        })),
+        statuses: (() => {
+          const final = resolveStatusResist(statusSet, unit.passives, (statusEffects ?? []).map((e) => e.id));
+          return (statusEffects ?? []).map((e) => ({
+            id: e.id,
+            name: e.name,
+            base: statusBase[String(e.id)] ?? "normal",
+            level: final[String(e.id)]?.level ?? "normal",
+            over: final[String(e.id)]?.over ?? 0,
+          }));
+        })(),
+      };
       const allSkills = await supabase.from("Skills").select("id, name");
       return {
         m: { ...m, species: m.species },
         ranks: ranks ?? [],
         unit,
+        resist,
         skills: ids.map((id) => (skills ?? []).find((k) => k.id === id)).filter((k) => !!k),
         names: {
           elements: Object.fromEntries((elements ?? []).map((e) => [e.id, e.name])),
@@ -55,7 +108,7 @@ function MonsterDetailContent() {
         ← モンスター一覧
       </Link>
       <Loaded state={state}>
-        {({ m, ranks, unit, skills, names }) => {
+        {({ m, ranks, unit, resist, skills, names }) => {
           const species = m.species;
           // パッシブ特技のステータスの変化も入れる（戦闘と同じ）
           const stats = applyPassiveStats(statsAt(species, m), unit.passives);
@@ -124,6 +177,40 @@ function MonsterDetailContent() {
                       );
                     })}
                   </ul>
+                )}
+              </section>
+              <section>
+                <h2 className="mb-2 font-bold">耐性</h2>
+                {[
+                  { title: "属性", list: resist.elements },
+                  { title: "状態異常", list: resist.statuses },
+                ].map(({ title, list }) => (
+                  <div key={title} className="mb-2">
+                    <h3 className="mb-1 text-xs font-semibold opacity-70">{title}</h3>
+                    {list.length === 0 ? (
+                      <p className="text-xs opacity-60">登録がありません</p>
+                    ) : (
+                      <ul className="flex flex-wrap gap-1.5">
+                        {list.map((r) => {
+                          const changed = r.level !== r.base || r.over > 0;
+                          const label = `${names.levels[r.level] ?? r.level}${r.over > 0 ? `+${r.over}` : ""}`;
+                          return (
+                            <li
+                              key={r.id}
+                              title={changed ? `パッシブ特技で変化（もとは「${names.levels[r.base] ?? r.base}」）` : undefined}
+                              className={`rounded border px-2 py-0.5 text-xs ${RESIST_COLORS[r.level]} ${changed ? "ring-1 ring-violet-500" : ""}`}
+                            >
+                              {r.name} <span className="font-semibold">{label}</span>
+                              {changed && <span className="ml-1 text-violet-600 dark:text-violet-300">★</span>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+                {[...resist.elements, ...resist.statuses].some((r) => r.level !== r.base || r.over > 0) && (
+                  <p className="text-xs opacity-60">★ はパッシブ特技で変わった耐性です。「無効+1」は無効を超えたぶんで、耐性が下がるのをそのぶん防ぎます。</p>
                 )}
               </section>
               <MonsterActions

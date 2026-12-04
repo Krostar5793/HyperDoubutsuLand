@@ -21,7 +21,7 @@ import { statsAt } from "./growth";
 import { toRankTable, type RankData } from "./ranks";
 import { resolveRecruit } from "./recruit";
 import type { ResistanceLevelCode, ResistanceLevel } from "./resistance";
-import { toResistanceTable } from "./resistance";
+import { speciesElementResist, toResistanceTable } from "./resistance";
 
 /**
  * 戦闘のサーバー側の処理。引数の supabase は管理者クライアント（createAdminClient）。
@@ -44,19 +44,8 @@ async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
   ]);
   const byId = new Map(rows(species).map((s) => [s.id, s]));
 
-  const elementResist = (s: SpeciesRow): Record<string, ResistanceLevelCode> => {
-    const r: Record<string, ResistanceLevelCode> = {};
-    // すくみ → 種族ごとの上書き の順に重ねる
-    for (const m of rows(matchups)) {
-      if (s.element_id !== null && m.defense_element_id === s.element_id) {
-        r[String(m.attack_element_id)] = m.level as ResistanceLevelCode;
-      }
-    }
-    for (const o of rows(elementOverrides)) {
-      if (o.species_id === s.id) r[String(o.element_id)] = o.level as ResistanceLevelCode;
-    }
-    return r;
-  };
+  const elementResist = (s: SpeciesRow): Record<string, ResistanceLevelCode> =>
+    speciesElementResist(s, rows(matchups), rows(elementOverrides));
   const statusResist = (id: number): Record<string, ResistanceLevelCode> =>
     Object.fromEntries(
       rows(statusRes).filter((r) => r.species_id === id).map((r) => [String(r.status_effect_id), r.level as ResistanceLevelCode]),

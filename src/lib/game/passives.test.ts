@@ -8,7 +8,9 @@ import {
   modifiedPower,
   pericaRateOf,
   skillModsOf,
+  resolveStatusResist,
   stepResist,
+  stepResistDetail,
   type PassiveRow,
 } from "./passives";
 
@@ -108,8 +110,13 @@ describe("状態異常の耐性の段階変化", () => {
   });
 
   it("反射は上げてもそのまま。下げると無効から数える。属性の耐性には効かない", () => {
-    expect(stepResist("reflect", 2)).toBe("reflect");
+    expect(stepResistDetail("reflect", 2)).toEqual({ level: "reflect", over: 2 });
     expect(stepResist("reflect", -1)).toBe("adapt");
+    // 反射+1 に −1 → 反射、−2 → 適応
+    const r = resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -1)], [1]);
+    expect(r["1"]).toEqual({ level: "reflect", over: 0 });
+    expect(resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -2)])["1"].level).toBe("adapt");
+    expect(resolveStatusResist({ "1": "immune" }, [step(1, 3)])["1"]).toEqual({ level: "immune", over: 3 });
     expect(applyPassiveResist({ "1": "normal" }, [step(1, 2)], "element_resist")["1"]).toBe("normal");
   });
 });

@@ -64,3 +64,21 @@ export function lowerOneStep(code: ResistanceLevelCode): ResistanceLevelCode {
       return "weak";
   }
 }
+
+/** 種族の属性耐性（属性のすくみ → 種族ごとの上書き の順に重ねる。登録のない属性は普通） */
+export function speciesElementResist(
+  species: { id: number; element_id: number | null },
+  matchups: { attack_element_id: number; defense_element_id: number; level: string }[],
+  overrides: { species_id: number; element_id: number; level: string }[],
+): Record<string, ResistanceLevelCode> {
+  const r: Record<string, ResistanceLevelCode> = {};
+  for (const m of matchups) {
+    if (species.element_id !== null && m.defense_element_id === species.element_id) {
+      r[String(m.attack_element_id)] = m.level as ResistanceLevelCode;
+    }
+  }
+  for (const o of overrides) {
+    if (o.species_id === species.id) r[String(o.element_id)] = o.level as ResistanceLevelCode;
+  }
+  return r;
+}
