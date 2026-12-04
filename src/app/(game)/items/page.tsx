@@ -8,6 +8,7 @@ import { describeItemEffect } from "@/lib/game/items";
 import { publicImageUrl } from "@/lib/game/storage";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { UseItemButton } from "./UseItemButton";
+import { OwnedEquipments } from "./OwnedEquipments";
 
 /** 未開封の宝箱。開けたあとも、画面を移動するまでは開いた宝箱として残す */
 function UnopenedChests({ ids }: { ids: number[] }) {
@@ -99,6 +100,7 @@ function ItemsPageContent() {
                 </ul>
               )}
             </section>
+            <OwnedEquipments />
           </>
         )}
       </Loaded>

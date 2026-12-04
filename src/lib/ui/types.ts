@@ -17,6 +17,8 @@ export const WIDGETS = {
   help: "ヘルプ",
   fusion_lab: "合成",
   arena_lobby: "闘技場",
+  shop_counter: "ショップ",
+  forge_workshop: "鍛冶工房",
   account: "アカウント",
   battle_enemies: "戦闘: 敵",
   battle_log: "戦闘: ログ",
@@ -51,6 +53,8 @@ export const SCREENS = {
   items: { name: "アイテム", path: "/items", kind: "page", widgets: ["status_bar", "item_list"] },
   fusion: { name: "合成", path: "/fusion", kind: "page", widgets: ["status_bar", "fusion_lab"] },
   arena: { name: "闘技場", path: "/arena", kind: "page", widgets: ["status_bar", "arena_lobby"] },
+  shop: { name: "ショップ", path: "/shop", kind: "page", widgets: ["status_bar", "shop_counter"] },
+  forge: { name: "鍛冶工房", path: "/forge", kind: "page", widgets: ["status_bar", "forge_workshop"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
   account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
@@ -141,6 +145,8 @@ const NAV: { label: string; to: string }[] = [
   { label: "アイテム", to: "/items" },
   { label: "合成", to: "/fusion" },
   { label: "闘技場", to: "/arena" },
+  { label: "ショップ", to: "/shop" },
+  { label: "鍛冶工房", to: "/forge" },
   { label: "ヘルプ", to: "/help" },
 ];
 

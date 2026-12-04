@@ -142,3 +142,10 @@ insert into public."Equipment_Effects" (equipment_id, sort_order, effect_type, s
   (2, 0, 'stat', 'def', 'percent', 20, null),
   (2, 1, 'stat', 'spd', 'percent', -5, null),
   (3, 0, 'status_resist_step', null, 'percent', 1, null);
+
+-- ショップのサンプル（ローカルだけ）
+update public."Items" set sell_price = 5 where id in (3, 4);
+insert into public."Shop_Items" (item_id, equipment_id, price, sort_order) values
+  (3, null, 20, 0),
+  (null, 1, 100, 1),
+  (null, 2, 150, 2);

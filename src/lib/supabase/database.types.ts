@@ -479,14 +479,14 @@ isOneToOne: false
                   ]
                 },"Items": {
                   Row: {
-                    "description": string | null,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                    "description": string | null,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Update: {
-                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
                     
@@ -676,6 +676,32 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"Shop_Items": {
+                  Row: {
+                    "equipment_id": number | null,"id": number,"item_id": number | null,"price": number,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"price": number,"sort_order"?: number
+                  }
+                  Update: {
+                    "equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"price"?: number,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Shop_Items_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Shop_Items_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Size_Rules": {
                   Row: {
@@ -1144,6 +1170,9 @@ isOneToOne: false
 "save_rank_growth_rates":
 { Args: { "p_rates": Json }; Returns: undefined
                            },
+"save_shop":
+{ Args: { "p_equipment_sell": Json,"p_item_sell": Json,"p_listing": Json }; Returns: undefined
+                           },
 "save_size_rules":
 { Args: { "p_rules": Json }; Returns: undefined
                            },
@@ -1179,6 +1208,15 @@ isOneToOne: false
                            },
 "set_status_icon":
 { Args: { "p_key": string,"p_path": string }; Returns: undefined
+                           },
+"shop_buy":
+{ Args: { "p_quantity": number,"p_shop_item_id": number }; Returns: undefined
+                           },
+"shop_sell_equipment":
+{ Args: { "p_equipment_id": string }; Returns: number
+                           },
+"shop_sell_item":
+{ Args: { "p_item_id": number,"p_quantity": number }; Returns: number
                            },
 "skill_slots_for_species":
 { Args: { "p_species_id": number }; Returns: number
