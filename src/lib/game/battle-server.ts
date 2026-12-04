@@ -74,6 +74,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     target: s.target as SkillDef["target"],
     accuracy: Number(s.accuracy),
     element_id: s.element_id,
+    hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),

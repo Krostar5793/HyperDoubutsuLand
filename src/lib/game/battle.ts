@@ -1,4 +1,4 @@
-import { chanceBonus, hitSpecOf, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { chanceBonus, hitSpecOf, mergeSpecs, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -76,7 +76,14 @@ export type SkillDef = {
   effects: { status_effect_id: number; chance: number }[];
   /** ステータスアップ・デバフ解除（昔の戦闘のデータにはない） */
   buffs?: SkillBuff[];
+  /** ヒット数（最小〜最大・追加の確率）。なければ 1 回 */
+  hits?: CountSpec | null;
 };
+
+/** その特技のヒット数の決め方（特技のヒット数とパッシブ特技の複数回ヒット。重なったらそれぞれ大きい方） */
+export function hitSpecFor(actor: Pick<Fighter, "skillMods">, skill: SkillDef): CountSpec | null {
+  return mergeSpecs([skill.hits, hitSpecOf(actor.skillMods, skill)].filter((x): x is CountSpec => !!x));
+}
 
 /**
  * 特技のステータスアップ・デバフ解除。chance はかかる確率（%）
@@ -669,7 +676,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       // 複数回ヒット: 回数は使うたびに 1 回決める。同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）
-      const hits = rollCount(hitSpecOf(actor.skillMods, skill), random);
+      const hits = rollCount(hitSpecFor(actor, skill), random);
       if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
@@ -891,7 +898,7 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
 /** 特技を 1 体に使ったときの価値（与えるダメージ・回復量・ステータスダウンの見込み） */
 function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   const foe = target.side !== actor.side;
-  const hits = expectedCount(hitSpecOf(actor.skillMods, skill));
+  const hits = expectedCount(hitSpecFor(actor, skill));
   let v = 0;
   if (skill.category === "attack" && foe) {
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る

@@ -31,6 +31,9 @@ const NEW_SKILL: EditorSkill = {
   accuracy: 100,
   element_id: null,
   slot_cost: 1,
+  hits_min: 1,
+  hits_max: 1,
+  hits_chance: 0,
   effects: [],
   passives: [],
   buffs: [],
@@ -88,6 +91,9 @@ export function SkillEditor({
       accuracy: rest.accuracy,
       element_id: rest.element_id,
       slot_cost: rest.slot_cost,
+      hits_min: rest.hits_min,
+      hits_max: rest.hits_max,
+      hits_chance: rest.hits_chance,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -228,6 +234,49 @@ export function SkillEditor({
                 <span className="font-semibold">命中率（%）</span>
                 <input type="number" min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />
               </label>
+              <div className="col-span-2 space-y-1">
+                <span className="font-semibold">ヒット数</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={draft.hits_min}
+                    onChange={(e) => {
+                      const min = Math.min(10, Math.max(1, Math.trunc(num(e.target.value, 1))));
+                      setDraft((d) => (d ? { ...d, hits_min: min, hits_max: Math.max(min, d.hits_max) } : d));
+                    }}
+                    className={`${box} w-16`}
+                  />
+                  <span>〜</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={draft.hits_max}
+                    onChange={(e) => {
+                      const max = Math.min(10, Math.max(1, Math.trunc(num(e.target.value, 1))));
+                      setDraft((d) => (d ? { ...d, hits_max: max, hits_min: Math.min(max, d.hits_min) } : d));
+                    }}
+                    className={`${box} w-16`}
+                  />
+                  <span>回。追加の確率</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={draft.hits_chance}
+                    disabled={draft.hits_min === draft.hits_max}
+                    onChange={(e) => set("hits_chance", Math.min(100, Math.max(0, num(e.target.value))))}
+                    className={`${box} w-20 disabled:opacity-40`}
+                  />
+                  <span>%</span>
+                </div>
+                <p className="text-xs opacity-60">
+                  最小回数のあと、確率で 1 回ずつ追加（失敗したらそこで終わり。最大回数まで）。同じ相手に、命中・ダメージ・回復・追加効果をヒットごとに判定し、倒れたら止まる。
+                  パッシブ特技の複数回ヒットと重なったら、それぞれ大きい方を使う
+                </p>
+              </div>
               <label className="space-y-1">
                 <span className="font-semibold">消費MP</span>
                 <input type="number" min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />

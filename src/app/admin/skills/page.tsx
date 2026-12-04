@@ -33,6 +33,9 @@ export default function SkillsPage() {
       accuracy: Number(s.accuracy),
       element_id: s.element_id,
       slot_cost: s.slot_cost,
+      hits_min: s.hits_min,
+      hits_max: s.hits_max,
+      hits_chance: Number(s.hits_chance),
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
         .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),

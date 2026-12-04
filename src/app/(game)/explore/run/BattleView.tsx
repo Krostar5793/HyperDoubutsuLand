@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, fieldRoom, FIGHT, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { fieldOf, fieldRoom, FIGHT, hitSpecFor, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -489,7 +489,14 @@ export function BattleView({
                     }}
                     className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-left text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
                   >
-                    <span>{sk.name}</span>
+                    <span>
+                      {sk.name}
+                      {(() => {
+                        // 複数回当たる特技は「×2〜4」のように出す
+                        const h = hitSpecFor(current, sk);
+                        return h && h.max > 1 ? <span className="ml-1 text-xs opacity-70">×{h.min === h.max ? h.min : `${h.min}〜${h.max}`}</span> : null;
+                      })()}
+                    </span>
                     <span className="opacity-70">
                       MP {mpCostOf(current, sk)}
                       {mpCostOf(current, sk) < sk.mp_cost && <span className="ml-1 text-emerald-600">↓</span>}

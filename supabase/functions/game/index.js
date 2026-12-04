@@ -20994,7 +20994,7 @@ function multiActionOf(passives) {
 }
 function hitSpecOf(mods, skill) {
   const list = (mods ?? []).filter(
-    (m) => m.kind === "hits" && (skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack") : modMatches(m, skill))
+    (m) => m.kind === "hits" && (skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack" || m.category === "fight") : modMatches(m, skill))
   );
   return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
 }
@@ -21061,6 +21061,7 @@ function skillModsOf(passives) {
   }));
 }
 function modMatches(mod, skill) {
+  if (mod.category === "fight") return skill.id === 0;
   if (skill.id === 0) return false;
   if (mod.skillId !== void 0) return mod.skillId === skill.id;
   if (mod.elementId !== void 0) return mod.elementId === skill.element_id;
@@ -21230,13 +21231,13 @@ function resolveHit(input) {
 // src/lib/game/ranks.ts
 var RANKS = ["SS", "S", "A", "B", "C", "D", "E"];
 var DEFAULT_RANK_TABLE = {
-  SS: { code: "SS", exp_rate: 2, recruit_rate: 1e-3 },
-  S: { code: "S", exp_rate: 1.8, recruit_rate: 5e-3 },
-  A: { code: "A", exp_rate: 1.6, recruit_rate: 0.01 },
-  B: { code: "B", exp_rate: 1.4, recruit_rate: 0.02 },
-  C: { code: "C", exp_rate: 1.2, recruit_rate: 0.05 },
-  D: { code: "D", exp_rate: 1, recruit_rate: 0.1 },
-  E: { code: "E", exp_rate: 0.8, recruit_rate: 0.2 }
+  SS: { code: "SS", exp_rate: 2, recruit_rate: 1e-3, growth_rate: 0.85 },
+  S: { code: "S", exp_rate: 1.8, recruit_rate: 5e-3, growth_rate: 0.9 },
+  A: { code: "A", exp_rate: 1.6, recruit_rate: 0.01, growth_rate: 0.95 },
+  B: { code: "B", exp_rate: 1.4, recruit_rate: 0.02, growth_rate: 1 },
+  C: { code: "C", exp_rate: 1.2, recruit_rate: 0.05, growth_rate: 1.1 },
+  D: { code: "D", exp_rate: 1, recruit_rate: 0.1, growth_rate: 1.2 },
+  E: { code: "E", exp_rate: 0.8, recruit_rate: 0.2, growth_rate: 1.3 }
 };
 function toRankTable(rows2) {
   const table = { ...DEFAULT_RANK_TABLE };
@@ -21244,10 +21245,15 @@ function toRankTable(rows2) {
     table[row.code] = {
       ...row,
       exp_rate: Number(row.exp_rate),
-      recruit_rate: Number(row.recruit_rate)
+      recruit_rate: Number(row.recruit_rate),
+      growth_rate: row.growth_rate === void 0 || row.growth_rate === null ? table[row.code]?.growth_rate : Number(row.growth_rate)
     };
   }
   return table;
+}
+function growthRateOf(rank, table = DEFAULT_RANK_TABLE) {
+  if (rank === null || !(rank in table)) return 1;
+  return Number(table[rank].growth_rate ?? 1);
 }
 function getRank(rank, table = DEFAULT_RANK_TABLE) {
   if (rank === null || !(rank in table)) {
@@ -21286,6 +21292,9 @@ var DOWN_STATS = ["atk", "def", "int", "spd"];
 function itemTargetSide(e) {
   if (e.kind === "recruit_boost") return "enemy";
   return e.target === "all" ? "none" : "ally";
+}
+function hitSpecFor(actor, skill) {
+  return mergeSpecs([skill.hits, hitSpecOf(actor.skillMods, skill)].filter((x) => !!x));
 }
 var Recorder = class {
   constructor() {
@@ -21475,8 +21484,9 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   }
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
-  if (s.result === "won") log.push("戦闘に勝利した！");
-  if (s.result === "lost") log.push("パーティは全滅してしまった…");
+  if (s.result && s.pvp) log.push("勝負あり！");
+  else if (s.result === "won") log.push("戦闘に勝利した！");
+  else if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
@@ -21646,7 +21656,7 @@ function act(s, actor, c, log, random, extra = false) {
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
-      const hits = rollCount(hitSpecOf(actor.skillMods, skill), random);
+      const hits = rollCount(hitSpecFor(actor, skill), random);
       if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
@@ -21817,7 +21827,7 @@ function estimateDamage(s, actor, target, skill) {
 }
 function skillValue(s, actor, target, skill) {
   const foe = target.side !== actor.side;
-  const hits = expectedCount(hitSpecOf(actor.skillMods, skill));
+  const hits = expectedCount(hitSpecFor(actor, skill));
   let v = 0;
   if (skill.category === "attack" && foe) {
     const dmg = estimateDamage(s, actor, target, skill) * hits;
@@ -21954,7 +21964,7 @@ var GROWTH = {
   /** レベルごとの必要経験値の増加率（1.1 = 毎レベル1割増） */
   expGrowth: 1.1,
   /**
-   * Lv50 までに増える量 = (flat + 図鑑の初期値 × rate) × 49。途中の伸び方は curveExponent で決まる
+   * Lv50 までに増える量 = (flat + 図鑑の初期値 × rate) × 49 × ランクの成長倍率（Ranks.growth_rate）。途中の伸び方は curveExponent で決まる
    * Lv50 の目安: HP 初期値10〜50 → 約500〜1000 / MP 10〜50 → 100〜500 /
    *             その他 5〜30 → 約200〜500（atk〜spd の合計は 588 + 初期値合計 × 11.8）
    */
@@ -21999,7 +22009,8 @@ function toBonusMap(value) {
   }
   return result;
 }
-function statsAt(species, monster) {
+function statsAt(species, monster, ranks = DEFAULT_RANK_TABLE) {
+  const rankRate = growthRateOf(species.rank, ranks);
   const growthBonus = toBonusMap(monster.growth_bonus);
   const statBonus = toBonusMap(monster.stat_bonus);
   const grownLevels = Math.min(monster.level, GROWTH.growthStopLevel) - 1;
@@ -22008,7 +22019,7 @@ function statsAt(species, monster) {
     const base = species[stat] ?? 0;
     const { flat, rate } = GROWTH.statGrowth[stat];
     const span = GROWTH.growthStopLevel - 1;
-    const total = (flat + base * rate) * span * (1 + (growthBonus[stat] ?? 0));
+    const total = (flat + base * rate) * span * rankRate * (1 + (growthBonus[stat] ?? 0));
     const curved = Math.floor(total * Math.pow(grownLevels / span, GROWTH.curveExponent));
     const growth = Math.max(curved, GROWTH.minGrowthPerLevel * grownLevels);
     const bonus = monster[`alloc_${stat}`] * GROWTH.allocationGain[stat] + Math.floor(statBonus[stat] ?? 0);
@@ -22120,6 +22131,7 @@ async function loadSkillDefs(supabase, skillIds) {
     target: s.target,
     accuracy: Number(s.accuracy),
     element_id: s.element_id,
+    hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
       (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
@@ -22147,19 +22159,21 @@ function distinguishNames(fighters) {
 }
 async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, sizeRules] = await Promise.all([
+  const [data, statusIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
-    loadSizeRules(supabase)
+    loadSizeRules(supabase),
+    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate")
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
+  const ranks = toRankTable(rows(rankRows));
   const unitSkills = await loadUnitSkills(
     supabase,
     units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId }))
   );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId);
-    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC });
+    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC }, ranks);
     const f = {
       key: u.key,
       side: u.side,
@@ -22653,10 +22667,14 @@ async function loadMembers(supabase, userId, state) {
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
   );
-  const sizeRules = await loadSizeRules(supabase);
+  const [sizeRules, rankRows] = await Promise.all([
+    loadSizeRules(supabase),
+    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate")
+  ]);
+  const ranks = toRankTable(rows(rankRows));
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const sized = applySizeRates(statsAt(m.species, m), sizeOf(m.species), sizeRules);
+    const sized = applySizeRates(statsAt(m.species, m, ranks), sizeOf(m.species), sizeRules);
     const max = applyPassiveStats(sized, units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [

@@ -14,6 +14,10 @@ export type SkillPayload = {
   accuracy: number;
   element_id: number | null;
   slot_cost: number;
+  /** ヒット数（最小〜最大）と、最小回数のあとに 1 回ずつ追加する確率（%） */
+  hits_min: number;
+  hits_max: number;
+  hits_chance: number;
 };
 
 export type SkillEffectPayload = { status_effect_id: number; chance: number };

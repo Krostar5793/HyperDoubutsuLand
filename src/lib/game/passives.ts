@@ -49,7 +49,7 @@ export function rollCount(spec: CountSpec | null | undefined, random: () => numb
 }
 
 /** 複数の指定があるときは、それぞれ大きい方（最小回数・最大回数・確率）を使う */
-function mergeSpecs(specs: CountSpec[]): CountSpec | null {
+export function mergeSpecs(specs: CountSpec[]): CountSpec | null {
   if (specs.length === 0) return null;
   const min = Math.max(...specs.map((x) => x.min));
   return { min, max: Math.max(min, ...specs.map((x) => x.max)), chance: Math.max(...specs.map((x) => x.chance)) };
