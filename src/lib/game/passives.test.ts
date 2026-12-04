@@ -170,3 +170,18 @@ describe("弱くするパッシブ（マイナスの値）", () => {
     expect(describePassive(row({ effect_type: "skill_power", value: -30 }))).toBe("すべての特技の威力 -30%");
   });
 });
+
+describe("「戦う」（通常攻撃）を対象にする", () => {
+  const fight = { id: 0, element_id: null, category: "attack", power: 100 };
+  it("威力の変化: 対象を「戦う」にしたときだけ効く（すべて・攻撃では効かない）", () => {
+    expect(modifiedPower(skillModsOf([row({ effect_type: "skill_power", value: 50, target_category: "fight" })]), fight)).toBe(150);
+    expect(modifiedPower(skillModsOf([row({ effect_type: "skill_power", value: 50, target_category: "fight" })]), fire)).toBe(150); // ひのこの威力 150 のまま
+    expect(modifiedPower(skillModsOf([row({ effect_type: "skill_power", value: 50 })]), fight)).toBe(100);
+    expect(describePassive(row({ effect_type: "skill_power", value: -20, target_category: "fight" }))).toBe("「戦う」（通常攻撃）の威力 -20%");
+  });
+  it("複数回ヒット: 対象を「戦う」にすると「戦う」だけ", () => {
+    const mods = skillModsOf([row({ effect_type: "multi_hit", min_count: 2, max_count: 2, value: 0, target_category: "fight" })]);
+    expect(hitSpecOf(mods, fight)).toEqual({ min: 2, max: 2, chance: 0 });
+    expect(hitSpecOf(mods, fire)).toBeNull();
+  });
+});

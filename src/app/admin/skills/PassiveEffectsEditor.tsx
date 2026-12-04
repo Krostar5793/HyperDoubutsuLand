@@ -48,7 +48,18 @@ function reset(type: string, elements: Named[], statusEffects: Named[]): Passive
 
 /** 特技の強化の対象（特技 1 つ / 属性 / 種類 / すべて） */
 function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; onChange: (p: PassivePayload) => void; skills: Named[]; elements: Named[] }) {
-  const kind = p.target_skill_id !== null ? "skill" : p.target_element_id !== null ? "element" : p.target_category !== null ? "category" : "all";
+  const kind =
+    p.target_skill_id !== null
+      ? "skill"
+      : p.target_element_id !== null
+        ? "element"
+        : p.target_category === "fight"
+          ? "fight"
+          : p.target_category !== null
+            ? "category"
+            : "all";
+  // 「戦う」（通常攻撃）を選べるのは、威力の変化と複数回ヒットだけ（消費 MP・付与率は「戦う」にはない）
+  const canFight = p.effect_type === "skill_power" || p.effect_type === "multi_hit";
   const none = { target_skill_id: null, target_element_id: null, target_category: null };
   return (
     <span className="flex items-center gap-1">
@@ -63,6 +74,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
             ...(k === "skill" ? { target_skill_id: skills[0]?.id ?? null } : {}),
             ...(k === "element" ? { target_element_id: elements[0]?.id ?? null } : {}),
             ...(k === "category" ? { target_category: "attack" } : {}),
+            ...(k === "fight" ? { target_category: "fight" } : {}),
           });
         }}
         className={box}
@@ -71,6 +83,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
         <option value="skill">特技を 1 つ</option>
         <option value="element">属性</option>
         <option value="category">種類</option>
+        {canFight && <option value="fight">「戦う」（通常攻撃）</option>}
       </select>
       {kind === "skill" && (
         <select value={p.target_skill_id ?? ""} onChange={(e) => onChange({ ...p, target_skill_id: Number(e.target.value) })} className={box}>
@@ -86,6 +99,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
           ))}
         </select>
       )}
+      {kind === "all" && p.effect_type === "skill_power" && <span className="text-xs opacity-60">（「戦う」は含まない）</span>}
       {kind === "category" && (
         <select value={p.target_category ?? "attack"} onChange={(e) => onChange({ ...p, target_category: e.target.value })} className={box}>
           <option value="attack">攻撃</option>

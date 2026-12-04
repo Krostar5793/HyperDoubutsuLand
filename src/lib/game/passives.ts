@@ -70,7 +70,9 @@ export function hitSpecOf(mods: SkillMod[] | undefined, skill: { id: number; ele
   const list = (mods ?? []).filter(
     (m) =>
       m.kind === "hits" &&
-      (skill.id === 0 ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack") : modMatches(m, skill)),
+      (skill.id === 0
+        ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack" || m.category === "fight")
+        : modMatches(m, skill)),
   );
   return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
 }
@@ -177,8 +179,9 @@ export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
     }));
 }
 
-/** その特技が強化の対象か（「戦う」は対象にしない） */
+/** その特技が強化の対象か（「戦う」は、対象を「戦う」にしたときだけ） */
 export function modMatches(mod: SkillMod, skill: { id: number; element_id: number | null; category: string }) {
+  if (mod.category === "fight") return skill.id === 0;
   if (skill.id === 0) return false;
   if (mod.skillId !== undefined) return mod.skillId === skill.id;
   if (mod.elementId !== undefined) return mod.elementId === skill.element_id;
@@ -318,9 +321,11 @@ export function describePassive(
       ? `「${names.skills?.[p.target_skill_id] ?? `特技#${p.target_skill_id}`}」`
       : p.target_element_id !== null
         ? `${names.elements?.[p.target_element_id] ?? "？"}属性の特技`
-        : p.target_category !== null
-          ? `${CATEGORY_NAMES[p.target_category] ?? p.target_category}の特技`
-          : "すべての特技";
+        : p.target_category === "fight"
+          ? "「戦う」（通常攻撃）"
+          : p.target_category !== null
+            ? `${CATEGORY_NAMES[p.target_category] ?? p.target_category}の特技`
+            : "すべての特技";
   const level = (code: string | null) => names.levels?.[code ?? ""] ?? code ?? "？";
   switch (p.effect_type) {
     case "stat":
@@ -346,7 +351,8 @@ export function describePassive(
       const { min, max, chance } = specOf(p);
       const count = min === max ? `${min} 回` : `${min}〜${max} 回（${chance}% で 1 回ずつ追加）`;
       if (p.effect_type === "multi_action") return `1 ターンに ${count}行動`;
-      const who = p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
+      const who =
+        p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
       return `${who}が ${count}当たる`;
     }
     default:
