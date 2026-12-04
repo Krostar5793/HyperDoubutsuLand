@@ -186,7 +186,7 @@ export function modMatches(mod: SkillMod, skill: { id: number; element_id: numbe
   return true;
 }
 
-/** 強化を反映した消費 MP（% 減と固定値の減少を足し合わせる。0 より下がらない） */
+/** 強化を反映した消費 MP（% 減と固定値の減少を足し合わせる。マイナスなら増える。0 より下がらない） */
 export function modifiedMpCost(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; mp_cost: number }) {
   const list = (mods ?? []).filter((m) => m.kind === "mp" && modMatches(m, skill));
   if (list.length === 0) return skill.mp_cost;
@@ -195,7 +195,7 @@ export function modifiedMpCost(mods: SkillMod[] | undefined, skill: { id: number
   return Math.max(0, Math.floor((skill.mp_cost * Math.max(0, 100 - pct)) / 100 - fixed));
 }
 
-/** 強化を反映した威力（% を足し合わせる） */
+/** 強化を反映した威力（% を足し合わせる。マイナスなら下がる。0 より下がらない） */
 export function modifiedPower(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; power: number }) {
   const pct = (mods ?? []).filter((m) => m.kind === "power" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
   return Math.max(0, (skill.power * (100 + pct)) / 100);
@@ -332,7 +332,7 @@ export function describePassive(
     case "status_resist_step":
       return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "skill_mp":
-      return `${target}の消費 MP ${p.mode === "percent" ? `${v}% 減` : `−${v}`}`;
+      return `${target}の消費 MP ${p.mode === "percent" ? `${Math.abs(v)}% ${v < 0 ? "増" : "減"}` : v < 0 ? `+${-v}` : `−${v}`}`;
     case "skill_power":
       return `${target}の威力 ${sign(v)}%`;
     case "skill_chance":

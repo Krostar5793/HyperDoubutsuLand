@@ -387,6 +387,7 @@ export function BattleView({
                     <span className="opacity-70">
                       MP {mpCostOf(current, sk)}
                       {mpCostOf(current, sk) < sk.mp_cost && <span className="ml-1 text-emerald-600">↓</span>}
+                      {mpCostOf(current, sk) > sk.mp_cost && <span className="ml-1 text-red-600">↑</span>}
                     </span>
                   </button>
                 </li>

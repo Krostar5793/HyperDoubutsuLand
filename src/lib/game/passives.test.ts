@@ -3,6 +3,7 @@ import {
   applyPassiveResist,
   applyPassiveStats,
   chanceBonus,
+  describePassive,
   expRateOf,
   modifiedMpCost,
   modifiedPower,
@@ -149,5 +150,23 @@ describe("複数回行動・複数回ヒット", () => {
     expect(hitSpecOf(mods, heal)).toBeNull();
     const fireOnly = skillModsOf([row({ effect_type: "multi_hit", min_count: 2, max_count: 2, value: 0, target_element_id: 1 })]);
     expect(hitSpecOf(fireOnly, { id: 0, element_id: null, category: "attack" })).toBeNull();
+  });
+});
+
+describe("弱くするパッシブ（マイナスの値）", () => {
+  it("消費 MP が増え、威力が下がる", () => {
+    const mods = skillModsOf([
+      row({ effect_type: "skill_mp", mode: "percent", value: -50 }),
+      row({ effect_type: "skill_mp", mode: "fixed", value: -2 }),
+      row({ effect_type: "skill_power", value: -30 }),
+    ]);
+    expect(modifiedMpCost(mods, fire)).toBe(17); // 10 × 150% + 2
+    expect(modifiedPower(mods, fire)).toBe(105); // 150 × 70%
+    expect(modifiedPower(skillModsOf([row({ effect_type: "skill_power", value: -150 })]), fire)).toBe(0);
+  });
+  it("説明", () => {
+    expect(describePassive(row({ effect_type: "skill_mp", mode: "percent", value: -50 }))).toBe("すべての特技の消費 MP 50% 増");
+    expect(describePassive(row({ effect_type: "skill_mp", mode: "fixed", value: -2 }))).toBe("すべての特技の消費 MP +2");
+    expect(describePassive(row({ effect_type: "skill_power", value: -30 }))).toBe("すべての特技の威力 -30%");
   });
 });

@@ -211,10 +211,25 @@ export function PassiveEffectsEditor({
 
             {p.effect_type === "skill_mp" && (
               <>
-                <input type="number" min={0} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                {/* 値はプラスで減る・マイナスで増える。画面では「減らす / 増やす」で選ぶ */}
+                <input
+                  type="number"
+                  min={0}
+                  value={Math.abs(Number(p.value ?? 0))}
+                  onChange={(e) => update(i, { ...p, value: Math.abs(num(e.target.value)) * (Number(p.value ?? 0) < 0 ? -1 : 1) })}
+                  className={`${box} w-20`}
+                />
                 <select value={p.mode} onChange={(e) => update(i, { ...p, mode: e.target.value })} className={box}>
-                  <option value="percent">% 減らす</option>
-                  <option value="fixed">だけ減らす</option>
+                  <option value="percent">%</option>
+                  <option value="fixed">（固定値）</option>
+                </select>
+                <select
+                  value={Number(p.value ?? 0) < 0 ? "up" : "down"}
+                  onChange={(e) => update(i, { ...p, value: Math.abs(Number(p.value ?? 0)) * (e.target.value === "up" ? -1 : 1) })}
+                  className={box}
+                >
+                  <option value="down">減らす</option>
+                  <option value="up">増やす</option>
                 </select>
               </>
             )}
@@ -222,6 +237,7 @@ export function PassiveEffectsEditor({
               <>
                 <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
+                <span className="text-xs opacity-60">マイナスで下がる・減る</span>
               </>
             )}
             {(p.effect_type === "multi_action" || p.effect_type === "multi_hit") && (
@@ -271,7 +287,7 @@ export function PassiveEffectsEditor({
               <>
                 <span className="text-xs opacity-70">付与率に</span>
                 <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
-                <span className="text-xs opacity-70">を足す（30% → 30 + 値 %。100% まで）</span>
+                <span className="text-xs opacity-70">を足す（30% → 30 + 値 %。0〜100%。マイナスで付きにくくなる）</span>
               </>
             )}
 

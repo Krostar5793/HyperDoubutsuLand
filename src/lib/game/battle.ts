@@ -649,7 +649,7 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     if (!def || target.fainted) continue;
     const id = String(def.id);
     // パッシブ特技で付与率が上がる（100% まで）
-    const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill));
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
     applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
@@ -828,7 +828,7 @@ function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: Skil
     for (const eff of skill.effects) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
-      const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill)) / 100;
+      const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
       const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
       v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;

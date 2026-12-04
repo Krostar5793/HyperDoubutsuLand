@@ -161,6 +161,7 @@ function MonsterDetailContent() {
                               <span className="ml-auto text-xs opacity-70">
                                 MP {mp}
                                 {mp < k.mp_cost && <span className="ml-1 text-emerald-600">（↓{k.mp_cost - mp}）</span>}
+                                {mp > k.mp_cost && <span className="ml-1 text-red-600">（↑{mp - k.mp_cost}）</span>}
                               </span>
                             )}
                           </div>
