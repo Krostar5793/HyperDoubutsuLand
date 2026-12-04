@@ -533,6 +533,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Skill_Buffs": {
+                  Row: {
+                    "chance": number,"id": number,"kind": string,"percent": number | null,"skill_id": number,"sort_order": number,"stat": string | null,"stats": (string)[] | null,"turns_max": number | null,"turns_min": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chance"?: number,"id"?: never,"kind": string,"percent"?: number | null,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                  }
+                  Update: {
+                    "chance"?: number,"id"?: never,"kind"?: string,"percent"?: number | null,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Skill_Buffs_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Skill_Effects": {
                   Row: {
                     "chance": number,"skill_id": number,"status_effect_id": number
@@ -938,7 +958,7 @@ isOneToOne: false
 { Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
                            },
 "save_skill":
-{ Args: { "p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
+{ Args: { "p_buffs"?: Json,"p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
                            },
 "save_species_skills":
 { Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined

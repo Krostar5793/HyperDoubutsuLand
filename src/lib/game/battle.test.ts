@@ -210,6 +210,67 @@ describe("runTurn", () => {
     });
   });
 
+  describe("特技のステータスアップ・デバフ解除", () => {
+    const pumpUp: SkillDef = {
+      id: 7, name: "ちからため", category: "support", attack_stat: "atk", defense_stat: "def", power: 0, mp_cost: 0,
+      target: "self", accuracy: 100, element_id: null, effects: [],
+      buffs: [{ kind: "stat_up", stat: "atk", percent: 60, turnsMin: 2, turnsMax: 4, chance: 100 }],
+    };
+    const clear: SkillDef = {
+      id: 8, name: "きあい", category: "support", attack_stat: "atk", defense_stat: "def", power: 0, mp_cost: 0,
+      target: "self", accuracy: 100, element_id: null, effects: [],
+      buffs: [{ kind: "cure", stats: ["atk", "spd"], chance: 100 }],
+    };
+    const make = (o: Partial<FighterInput> = {}) =>
+      createBattle({ allies: [ally(1, { skillIds: [7, 8], ...o })], enemies: [enemy(1, { stats: stats({ hp: 9999, atk: 0, spd: 1 }) })], skills: [pumpUp, clear], statusEffects: effects, boss: false });
+    const use = (st: ReturnType<typeof make>, id: number, random = mid) => runTurn(st, [{ actor: "a1", type: "skill", skillId: id }], random);
+    const a1 = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "a1")!;
+
+    it("% で上がり、ターン数は範囲からランダム。重ねると足し算で上限まで", () => {
+      const s1 = use(make(), 7, () => 0.5); // ターン: 2 + floor(0.5 × 3) = 3。このターンの終わりに 1 減る
+      expect(a1(s1).buffs?.atk).toEqual({ percent: 60, turns: 2 });
+      expect(effectiveStat(a1(s1), "atk")).toBe(80); // 50 × 160%
+      const s2 = use(s1, 7, () => 0);
+      expect(a1(s2).buffs?.atk?.percent).toBe(100); // 60 + 60 → 上限 100
+      expect(a1(s2).buffs?.atk?.turns).toBe(1); // 長い方（2）から 1 減る
+      const s3 = runTurn(s2, [{ actor: "a1", type: "defend" }], mid);
+      expect(a1(s3).buffs?.atk).toBeUndefined();
+      expect(s3.log[2].join()).toContain("アップ（特技）が切れた");
+    });
+
+    it("ダウンと差し引きされる", () => {
+      const s1 = make();
+      a1(s1).downs.atk = 2;
+      const s2 = use(s1, 7);
+      expect(effectiveStat(a1(s2), "atk")).toBe(Math.floor(50 * 1.2)); // 100 − 40 + 60
+    });
+
+    it("デバフ解除は選んだステータスだけ戻す", () => {
+      const s1 = make();
+      Object.assign(a1(s1).downs, { atk: 2, def: 1, spd: 3 });
+      const s2 = use(s1, 8);
+      expect(a1(s2).downs).toEqual({ atk: 0, def: 1, int: 0, spd: 0 });
+      expect(s2.log[0].join()).toContain("攻撃・素早さダウンが治った");
+    });
+
+    it("確率でかからないこともある", () => {
+      const s1 = createBattle({
+        allies: [ally(1, { skillIds: [7] })], enemies: [enemy(1)],
+        skills: [{ ...pumpUp, buffs: [{ ...(pumpUp.buffs![0] as Extract<NonNullable<SkillDef["buffs"]>[number], { kind: "stat_up" }>), chance: 0 }] }],
+        statusEffects: effects, boss: false,
+      });
+      const s2 = runTurn(s1, [{ actor: "a1", type: "skill", skillId: 7 }], mid);
+      expect(a1(s2).buffs?.atk).toBeUndefined();
+    });
+
+    it("自動の行動: ダウンしていればデバフ解除を選ぶ", () => {
+      const s1 = make({ skillIds: [8] });
+      expect(autoCommand(s1, a1(s1))).toMatchObject({ type: "fight" });
+      Object.assign(a1(s1).downs, { atk: 4 });
+      expect(autoCommand(s1, a1(s1))).toMatchObject({ type: "skill", skillId: 8 });
+    });
+  });
+
   describe("パッシブ特技の効果", () => {
     it("消費 MP が減り、威力が上がる", () => {
       const mods = [

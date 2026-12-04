@@ -12,6 +12,8 @@ import {
   type FighterInput,
   type SkillDef,
   type StatusEffectDef,
+  type SkillBuff,
+  type DownStat,
 } from "./battle";
 import { check, one, rows } from "./db";
 import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
@@ -55,9 +57,10 @@ async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
 
 async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<SkillDef[]> {
   if (skillIds.length === 0) return [];
-  const [skills, effects] = await Promise.all([
+  const [skills, effects, buffs] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance").in("skill_id", skillIds),
+    supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
   ]);
   return rows(skills).map((s) => ({
     id: s.id,
@@ -73,6 +76,20 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+    buffs: rows(buffs)
+      .filter((b) => b.skill_id === s.id)
+      .map((b): SkillBuff =>
+        b.kind === "cure"
+          ? { kind: "cure", stats: (b.stats ?? []) as DownStat[], chance: Number(b.chance) }
+          : {
+              kind: "stat_up",
+              stat: b.stat as DownStat,
+              percent: Number(b.percent),
+              turnsMin: b.turns_min ?? 1,
+              turnsMax: b.turns_max ?? b.turns_min ?? 1,
+              chance: Number(b.chance),
+            },
+      ),
   }));
 }
 

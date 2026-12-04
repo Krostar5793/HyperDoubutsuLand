@@ -59,7 +59,25 @@ function applyEffect(view: BattleState, e: BattleEffect) {
     }
     case "cure": {
       const f = get(e.target);
-      if (f) f.downs = { atk: 0, def: 0, int: 0, spd: 0 };
+      if (f) {
+        const downs = { ...f.downs };
+        for (const k of e.stats ?? (["atk", "def", "int", "spd"] as const)) downs[k] = 0;
+        f.downs = downs;
+      }
+      break;
+    }
+    case "buff": {
+      const f = get(e.target);
+      if (f) f.buffs = { ...f.buffs, [e.stat]: { percent: e.percent, turns: e.turns } };
+      break;
+    }
+    case "buffend": {
+      const f = get(e.target);
+      if (f?.buffs) {
+        const buffs = { ...f.buffs };
+        delete buffs[e.stat];
+        f.buffs = buffs;
+      }
       break;
     }
     case "faint": {

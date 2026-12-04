@@ -35,7 +35,7 @@ export function StatusIcon({ stat, dir, size, imagePath }: { stat: string; dir: 
   );
 }
 
-type Badge = { stat: string; dir: "up" | "down"; stages: number; turns?: number };
+type Badge = { stat: string; dir: "up" | "down"; stages: number; turns?: number; buff?: { percent: number; turns: number }; label: string | null };
 
 /**
  * カードに出すステータスの上下（アイコン＋段階の数字）。アップとダウンは差し引きで 1 つにまとめる。
@@ -45,11 +45,14 @@ export function StatusBadges({
   downs,
   ups,
   upTurns,
+  buffs,
   size,
 }: {
   downs?: Record<string, number>;
   ups?: Record<string, number>;
   upTurns?: Record<string, number>;
+  /** 特技のステータスアップ（%）。あれば数字は「+30%」のように % で出す（段階 1 = 20% として差し引き） */
+  buffs?: Record<string, { percent: number; turns: number }>;
   size: number;
 }) {
   const icons = useContext(Ctx);
@@ -60,13 +63,30 @@ export function StatusBadges({
   const net: Record<string, number> = {};
   for (const [k, v] of Object.entries(downs ?? {})) net[k] = (net[k] ?? 0) - v;
   for (const [k, v] of Object.entries(ups ?? {})) net[k] = (net[k] ?? 0) + v;
-  const badges: Badge[] = Object.entries(net)
-    .filter(([, v]) => v !== 0)
-    .map(([stat, v]) => ({ stat, dir: v > 0 ? "up" : "down", stages: Math.abs(v), turns: v > 0 ? upTurns?.[stat] : undefined }));
+  const stats = [...new Set([...Object.keys(net), ...Object.keys(buffs ?? {})])];
+  const badges: Badge[] = stats.flatMap((stat): Badge[] => {
+    const v = net[stat] ?? 0;
+    const buff = buffs?.[stat];
+    if (!buff || buff.percent === 0) {
+      if (v === 0) return [];
+      return [{ stat, dir: v > 0 ? "up" : "down", stages: Math.abs(v), turns: v > 0 ? upTurns?.[stat] : undefined, label: Math.abs(v) > 1 ? String(Math.abs(v)) : null }];
+    }
+    // 段階（1 段階 = 20%）と特技のアップ（%）を差し引きして、% で出す
+    const percent = v * 20 + buff.percent;
+    if (percent === 0) return [];
+    return [{ stat, dir: percent > 0 ? "up" : "down", stages: Math.abs(v), turns: v > 0 ? upTurns?.[stat] : undefined, buff, label: `${Math.abs(percent)}%` }];
+  });
   if (badges.length === 0) return null;
 
-  const detail = (b: Badge) =>
-    `${STAT_NAME[b.stat] ?? b.stat} ${b.stages} 段階${b.dir === "down" ? "ダウン" : "アップ"}${b.turns ? `（あと ${b.turns} ターン）` : ""}`;
+  const detail = (b: Badge) => {
+    const name = STAT_NAME[b.stat] ?? b.stat;
+    const v = net[b.stat] ?? 0;
+    const parts = [
+      v !== 0 ? `${Math.abs(v)} 段階${v < 0 ? "ダウン" : "アップ"}${v > 0 && b.turns ? `（あと ${b.turns} ターン）` : ""}` : "",
+      b.buff ? `+${b.buff.percent}%（あと ${b.buff.turns} ターン）` : "",
+    ].filter(Boolean);
+    return `${name} ${parts.join(" / ")}`;
+  };
 
   return (
     <span className="flex items-center gap-1">
@@ -100,12 +120,12 @@ export function StatusBadges({
             }}
           >
             <StatusIcon stat={b.stat} dir={b.dir} size={size} imagePath={icons[key]} />
-            {b.stages > 1 && (
+            {b.label && (
               <span
                 className="absolute -bottom-1 -right-1 rounded-full bg-black/75 px-1 font-bold leading-tight text-white"
                 style={{ fontSize: Math.max(8, Math.floor(size * 0.45)) }}
               >
-                {b.stages}
+                {b.label}
               </span>
             )}
             {open === key && (

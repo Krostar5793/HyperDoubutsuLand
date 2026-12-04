@@ -21267,6 +21267,8 @@ var BATTLE = {
   downPercentPerStage: 20,
   maxDownStages: 4,
   maxUpStages: 4,
+  /** 特技のステータスアップ（%）の上限。同じステータスに重ねると足し算で、ここまで */
+  maxBuffPercent: 100,
   /**
    * 経験値: 敵 1 体あたり baseExp × expGrowth^(Lv-1) × ランク係数 × 種族の倍率。
    * 必要経験値（1 レベルごとに 1.1 倍）とほぼ同じ割合で増えるので、
@@ -21355,7 +21357,8 @@ function effectiveStat(f, stat) {
   const isDownStat = DOWN_STATS.includes(stat);
   const down = isDownStat ? f.downs[stat] : 0;
   const up = isDownStat ? f.ups?.[stat]?.stages ?? 0 : 0;
-  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down));
+  const buff = isDownStat ? f.buffs?.[stat]?.percent ?? 0 : 0;
+  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down) + buff);
   return Math.floor(f.stats[stat] * percent / 100);
 }
 function mpCostOf(f, skill) {
@@ -21453,6 +21456,20 @@ function runTurn(prev, playerCommands, random = Math.random) {
 function countDownUps(s, log) {
   let begun = false;
   for (const f of s.fighters) {
+    for (const stat of DOWN_STATS) {
+      const buff = f.buffs?.[stat];
+      if (!buff) continue;
+      buff.turns -= 1;
+      if (buff.turns > 0) continue;
+      delete f.buffs[stat];
+      if (f.fainted) continue;
+      if (!begun) {
+        log.begin(null, null);
+        begun = true;
+      }
+      log.push(`${f.name} の${STAT_NAMES[stat]}アップ（特技）が切れた。`);
+      log.fx({ kind: "buffend", target: f.key, stat });
+    }
     if (!f.ups) continue;
     for (const stat of DOWN_STATS) {
       const up = f.ups[stat];
@@ -21660,6 +21677,35 @@ function applySkillTo(s, actor, target, skill, log, random) {
       );
     });
   }
+  applyBuffs(target, skill, log, random);
+}
+function applyBuffs(target, skill, log, random) {
+  for (const b of skill.buffs ?? []) {
+    if (target.fainted) return;
+    if (random() * 100 >= b.chance) {
+      log.push(`${target.name} には効果がなかった。`);
+      log.fx({ kind: "resist", target: target.key });
+      continue;
+    }
+    if (b.kind === "stat_up") {
+      const buffs = target.buffs ??= {};
+      const cur = buffs[b.stat];
+      const turns = b.turnsMin + Math.floor(random() * (Math.max(b.turnsMin, b.turnsMax) - b.turnsMin + 1));
+      const percent = Math.min(BATTLE.maxBuffPercent, (cur?.percent ?? 0) + b.percent);
+      buffs[b.stat] = { percent, turns: Math.max(cur?.turns ?? 0, turns) };
+      log.push(
+        cur && cur.percent >= BATTLE.maxBuffPercent ? `${target.name} の${STAT_NAMES[b.stat]}はこれ以上上がらない。` : `${target.name} の${STAT_NAMES[b.stat]}が上がった！（+${percent}%・あと ${buffs[b.stat].turns} ターン）`
+      );
+      log.fx({ kind: "buff", target: target.key, stat: b.stat, percent, turns: buffs[b.stat].turns });
+    } else {
+      const cured = b.stats.filter((k) => target.downs[k] > 0);
+      for (const k of b.stats) target.downs[k] = 0;
+      log.push(
+        cured.length ? `${target.name} の${cured.map((k) => STAT_NAMES[k]).join("・")}ダウンが治った！` : `${target.name} には治すものがなかった。`
+      );
+      log.fx({ kind: "cure", target: target.key, stats: b.stats });
+    }
+  }
 }
 function applyHit(s, actor, target, kind, baseAmount, levelOf, log, random, apply) {
   const toCombatant = (f) => ({ id: f.key, level: levelOf(f) });
@@ -21736,22 +21782,50 @@ function skillValue(s, actor, target, skill) {
   const hits = expectedCount(hitSpecOf(actor.skillMods, skill));
   let v = 0;
   if (skill.category === "attack" && foe) {
-    v += Math.min(estimateDamage(s, actor, target, skill) * hits, target.hp);
+    const dmg = estimateDamage(s, actor, target, skill) * hits;
+    v += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
   }
   if (skill.category === "heal" && !foe) {
     const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
     v += Math.min(amount, target.stats.hp - target.hp);
   }
-  if (foe) {
+  const fight = Math.max(1, estimateDamage(s, actor, target, FIGHT));
+  const turnsLeft = Math.min(5, Math.max(0, target.hp / fight - 1));
+  if (foe && turnsLeft > 0) {
     for (const eff of skill.effects) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
       const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill)) / 100;
       const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
-      v += chance * factor * Math.min(hits, BATTLE.maxDownStages) * def.stages * 0.2 * Math.max(1, estimateDamage(s, actor, target, FIGHT));
+      const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
+      v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
   }
+  if (!foe) v += buffValue(s, target, skill) * hits;
   return v * skill.accuracy / 100;
+}
+function buffValue(s, target, skill) {
+  const foe = fieldOf(s, target.side === "ally" ? "enemy" : "ally")[0];
+  if (!foe || !skill.buffs?.length) return 0;
+  const ref = Math.max(1, estimateDamage(s, target, foe, FIGHT));
+  const weight = {
+    atk: 1,
+    int: 0.8,
+    def: Math.max(1, estimateDamage(s, foe, target, FIGHT)) / ref,
+    spd: 0.3
+  };
+  let v = 0;
+  for (const b of skill.buffs) {
+    if (b.kind === "stat_up") {
+      const room = Math.max(0, BATTLE.maxBuffPercent - (target.buffs?.[b.stat]?.percent ?? 0));
+      const turns = Math.min(3, (b.turnsMin + b.turnsMax) / 2);
+      v += Math.min(b.percent, room) / 100 * ref * weight[b.stat] * turns * (b.chance / 100);
+    } else {
+      const stages = b.stats.reduce((sum, k) => sum + target.downs[k] * weight[k], 0);
+      v += stages * (BATTLE.downPercentPerStage / 100) * ref * 3 * (b.chance / 100);
+    }
+  }
+  return v;
 }
 function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
@@ -21959,9 +22033,10 @@ async function loadSpeciesData(supabase, speciesIds) {
 }
 async function loadSkillDefs(supabase, skillIds) {
   if (skillIds.length === 0) return [];
-  const [skills, effects] = await Promise.all([
+  const [skills, effects, buffs] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
-    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance").in("skill_id", skillIds)
+    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance").in("skill_id", skillIds),
+    supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order")
   ]);
   return rows(skills).map((s) => ({
     id: s.id,
@@ -21974,7 +22049,17 @@ async function loadSkillDefs(supabase, skillIds) {
     target: s.target,
     accuracy: Number(s.accuracy),
     element_id: s.element_id,
-    effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) }))
+    effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+    buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
+      (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
+        kind: "stat_up",
+        stat: b.stat,
+        percent: Number(b.percent),
+        turnsMin: b.turns_min ?? 1,
+        turnsMax: b.turns_max ?? b.turns_min ?? 1,
+        chance: Number(b.chance)
+      }
+    )
   }));
 }
 function distinguishNames(fighters) {

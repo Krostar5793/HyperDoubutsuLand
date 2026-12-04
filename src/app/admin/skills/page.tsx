@@ -8,7 +8,7 @@ import { SkillEditor, type EditorSkill } from "./SkillEditor";
 export default function SkillsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }] =
+    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }] =
       await Promise.all([
         supabase.from("Skills").select("*").order("id"),
         supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance"),
@@ -17,6 +17,7 @@ export default function SkillsPage() {
         supabase.from("Species_Skills").select("skill_id, Monster_Species(name)"),
         supabase.from("Skill_Passives").select("*").order("sort_order"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
+        supabase.from("Skill_Buffs").select("*").order("sort_order"),
       ]);
 
     const list: EditorSkill[] = (skills ?? []).map((s) => ({
@@ -50,6 +51,17 @@ export default function SkillsPage() {
           target_category: p.target_category,
           min_count: p.min_count,
           max_count: p.max_count,
+        })),
+      buffs: (buffs ?? [])
+        .filter((b) => b.skill_id === s.id)
+        .map((b) => ({
+          kind: b.kind as "stat_up" | "cure",
+          stat: b.stat,
+          stats: b.stats,
+          percent: b.percent === null ? null : Number(b.percent),
+          turns_min: b.turns_min,
+          turns_max: b.turns_max,
+          chance: Number(b.chance),
         })),
       usedBy: (speciesSkills ?? [])
         .filter((x) => x.skill_id === s.id)

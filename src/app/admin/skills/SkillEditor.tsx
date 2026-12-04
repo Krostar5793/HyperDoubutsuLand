@@ -5,8 +5,15 @@ import { STAT_LABELS } from "@/lib/game/names";
 import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
 import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
+import { BuffsEditor, type BuffPayload } from "./BuffsEditor";
 
-export type EditorSkill = SkillPayload & { id: number | null; effects: SkillEffectPayload[]; passives: PassivePayload[]; usedBy: string[] };
+export type EditorSkill = SkillPayload & {
+  id: number | null;
+  effects: SkillEffectPayload[];
+  passives: PassivePayload[];
+  buffs: BuffPayload[];
+  usedBy: string[];
+};
 
 type Named = { id: number; name: string };
 type StatusEffect = Named & { stat: string | null; stages: number };
@@ -26,6 +33,7 @@ const NEW_SKILL: EditorSkill = {
   slot_cost: 1,
   effects: [],
   passives: [],
+  buffs: [],
   usedBy: [],
 };
 
@@ -67,7 +75,7 @@ export function SkillEditor({
 
   const save = () => {
     if (!draft) return;
-    const { id, effects, passives, ...rest } = draft;
+    const { id, effects, passives, buffs, ...rest } = draft;
     const payload: SkillPayload = {
       name: rest.name,
       description: rest.description,
@@ -82,7 +90,7 @@ export function SkillEditor({
       slot_cost: rest.slot_cost,
     };
     startTransition(async () => {
-      const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives);
+      const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
@@ -98,6 +106,7 @@ export function SkillEditor({
       name: `${draft.name}のコピー`,
       effects: draft.effects.map((e) => ({ ...e })),
       passives: draft.passives.map((p) => ({ ...p })),
+      buffs: draft.buffs.map((b) => ({ ...b, stats: b.stats ? [...b.stats] : null })),
       usedBy: [],
     });
     setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい特技として追加されます` });
@@ -256,6 +265,8 @@ export function SkillEditor({
                 levels={levels}
               />
             )}
+
+            {!isPassive && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} />}
 
             {/* 追加効果 */}
             <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>

@@ -25,6 +25,8 @@ export const BATTLE = {
   downPercentPerStage: 20,
   maxDownStages: 4,
   maxUpStages: 4,
+  /** 特技のステータスアップ（%）の上限。同じステータスに重ねると足し算で、ここまで */
+  maxBuffPercent: 100,
   /**
    * 経験値: 敵 1 体あたり baseExp × expGrowth^(Lv-1) × ランク係数 × 種族の倍率。
    * 必要経験値（1 レベルごとに 1.1 倍）とほぼ同じ割合で増えるので、
@@ -70,7 +72,18 @@ export type SkillDef = {
   accuracy: number;
   element_id: number | null;
   effects: { status_effect_id: number; chance: number }[];
+  /** ステータスアップ・デバフ解除（昔の戦闘のデータにはない） */
+  buffs?: SkillBuff[];
 };
+
+/**
+ * 特技のステータスアップ・デバフ解除。chance はかかる確率（%）
+ *   stat_up: stat を percent % 上げる（turnsMin〜turnsMax ターン。ランダム）
+ *   cure   : stats のダウンをすべて戻す
+ */
+export type SkillBuff =
+  | { kind: "stat_up"; stat: DownStat; percent: number; turnsMin: number; turnsMax: number; chance: number }
+  | { kind: "cure"; stats: DownStat[]; chance: number };
 
 export type StatusEffectDef = {
   id: number;
@@ -105,6 +118,8 @@ export type Fighter = {
   downs: Record<DownStat, number>;
   /** ステータスアップ（アイテム）。段階と、残りのターン数。昔の戦闘のデータにはない */
   ups?: Partial<Record<DownStat, { stages: number; turns: number }>>;
+  /** 特技のステータスアップ（%）と、残りのターン数。昔の戦闘のデータにはない */
+  buffs?: Partial<Record<DownStat, { percent: number; turns: number }>>;
   skillIds: number[];
   /** パッシブ特技（効果はステータス・耐性・下の skillMods / expRate に反映済み。名前を出すためだけに持つ） */
   passiveSkillIds?: number[];
@@ -161,7 +176,9 @@ export type BattleEffect =
   | { kind: "item"; target: string }
   | { kind: "up"; target: string; stat: DownStat; stages: number; turns: number }
   | { kind: "upend"; target: string; stat: DownStat }
-  | { kind: "cure"; target: string }
+  | { kind: "cure"; target: string; stats?: DownStat[] }
+  | { kind: "buff"; target: string; stat: DownStat; percent: number; turns: number }
+  | { kind: "buffend"; target: string; stat: DownStat }
   | { kind: "nomp"; target: string }
   | { kind: "mp"; target: string; mp: number; gain?: number }
   | { kind: "reflect"; target: string }
@@ -277,8 +294,9 @@ export function effectiveStat(f: Fighter, stat: Stat): number {
   const isDownStat = (DOWN_STATS as Stat[]).includes(stat);
   const down = isDownStat ? f.downs[stat as DownStat] : 0;
   const up = isDownStat ? (f.ups?.[stat as DownStat]?.stages ?? 0) : 0;
-  // 小数の誤差を避けるため、% の整数で計算する（アップとダウンは打ち消し合う）
-  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down));
+  const buff = isDownStat ? (f.buffs?.[stat as DownStat]?.percent ?? 0) : 0;
+  // 小数の誤差を避けるため、% で計算する（アップとダウンは打ち消し合う。特技のステータスアップは % をそのまま足す）
+  const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down) + buff);
   return Math.floor((f.stats[stat] * percent) / 100);
 }
 
@@ -404,6 +422,20 @@ export function runTurn(
 function countDownUps(s: BattleState, log: Recorder) {
   let begun = false;
   for (const f of s.fighters) {
+    for (const stat of DOWN_STATS) {
+      const buff = f.buffs?.[stat];
+      if (!buff) continue;
+      buff.turns -= 1;
+      if (buff.turns > 0) continue;
+      delete f.buffs![stat];
+      if (f.fainted) continue;
+      if (!begun) {
+        log.begin(null, null);
+        begun = true;
+      }
+      log.push(`${f.name} の${STAT_NAMES[stat]}アップ（特技）が切れた。`);
+      log.fx({ kind: "buffend", target: f.key, stat });
+    }
     if (!f.ups) continue;
     for (const stat of DOWN_STATS) {
       const up = f.ups[stat];
@@ -634,6 +666,43 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
       );
     });
   }
+
+  // ステータスアップ・デバフ解除
+  applyBuffs(target, skill, log, random);
+}
+
+/** 特技のステータスアップ・デバフ解除を 1 体に（耐性・反射はなし。chance の確率でかかる） */
+function applyBuffs(target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
+  for (const b of skill.buffs ?? []) {
+    if (target.fainted) return;
+    if (random() * 100 >= b.chance) {
+      log.push(`${target.name} には効果がなかった。`);
+      log.fx({ kind: "resist", target: target.key });
+      continue;
+    }
+    if (b.kind === "stat_up") {
+      const buffs = (target.buffs ??= {});
+      const cur = buffs[b.stat];
+      const turns = b.turnsMin + Math.floor(random() * (Math.max(b.turnsMin, b.turnsMax) - b.turnsMin + 1));
+      const percent = Math.min(BATTLE.maxBuffPercent, (cur?.percent ?? 0) + b.percent);
+      buffs[b.stat] = { percent, turns: Math.max(cur?.turns ?? 0, turns) };
+      log.push(
+        cur && cur.percent >= BATTLE.maxBuffPercent
+          ? `${target.name} の${STAT_NAMES[b.stat]}はこれ以上上がらない。`
+          : `${target.name} の${STAT_NAMES[b.stat]}が上がった！（+${percent}%・あと ${buffs[b.stat]!.turns} ターン）`,
+      );
+      log.fx({ kind: "buff", target: target.key, stat: b.stat, percent, turns: buffs[b.stat]!.turns });
+    } else {
+      const cured = b.stats.filter((k) => target.downs[k] > 0);
+      for (const k of b.stats) target.downs[k] = 0;
+      log.push(
+        cured.length
+          ? `${target.name} の${cured.map((k) => STAT_NAMES[k]).join("・")}ダウンが治った！`
+          : `${target.name} には治すものがなかった。`,
+      );
+      log.fx({ kind: "cure", target: target.key, stats: b.stats });
+    }
+  }
 }
 
 /** 耐性（反射・とばっちりを含む）を判定して、最終的に効果を受けたモンスターに apply を呼ぶ */
@@ -765,7 +834,37 @@ function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: Skil
       v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
   }
+  if (!foe) v += buffValue(s, target, skill) * hits;
   return (v * skill.accuracy) / 100;
+}
+
+/**
+ * 味方にかけるステータスアップ・デバフ解除の価値（自動の行動用）。
+ * 目安は「その味方の通常攻撃 1 回ぶんのダメージ」× 上がる割合 × 続くターン（3 ターンまで）
+ */
+function buffValue(s: BattleState, target: Fighter, skill: SkillDef): number {
+  const foe = fieldOf(s, target.side === "ally" ? "enemy" : "ally")[0];
+  if (!foe || !skill.buffs?.length) return 0;
+  const ref = Math.max(1, estimateDamage(s, target, foe, FIGHT));
+  // 攻撃・賢さは与えるダメージ、防御は受けるダメージ、素早さは少しだけ
+  const weight: Record<DownStat, number> = {
+    atk: 1,
+    int: 0.8,
+    def: Math.max(1, estimateDamage(s, foe, target, FIGHT)) / ref,
+    spd: 0.3,
+  };
+  let v = 0;
+  for (const b of skill.buffs) {
+    if (b.kind === "stat_up") {
+      const room = Math.max(0, BATTLE.maxBuffPercent - (target.buffs?.[b.stat]?.percent ?? 0));
+      const turns = Math.min(3, (b.turnsMin + b.turnsMax) / 2);
+      v += (Math.min(b.percent, room) / 100) * ref * weight[b.stat] * turns * (b.chance / 100);
+    } else {
+      const stages = b.stats.reduce((sum, k) => sum + target.downs[k] * weight[k], 0);
+      v += stages * (BATTLE.downPercentPerStage / 100) * ref * 3 * (b.chance / 100);
+    }
+  }
+  return v;
 }
 
 /**

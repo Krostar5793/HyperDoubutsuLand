@@ -86,5 +86,9 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑ 切れた`, "miss"]] };
     case "cure":
       return { popups: [[e.target, "すっきり！", "heal"]], flash: [e.target, "heal"] };
+    case "buff":
+      return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑ +${e.percent}%`, "good"]], flash: [e.target, "info"] };
+    case "buffend":
+      return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑ 切れた`, "miss"]] };
   }
 }

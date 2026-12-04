@@ -25,6 +25,8 @@ export type CardData = {
   ups?: Record<string, number>;
   /** ステータスアップの残りターン */
   upTurns?: Record<string, number>;
+  /** 特技のステータスアップ（%）と残りのターン数 */
+  buffs?: Record<string, { percent: number; turns: number }>;
 };
 
 function Bar({ label, value, max, color, showNumbers }: { label: string; value: number; max: number; color: string; showNumbers?: boolean }) {
@@ -72,7 +74,7 @@ function part(e: UiElement, d: CardData): React.ReactNode {
       ) : null;
     case "card_downs":
       // アイコンの大きさは、UI エディタで置いた枠の高さに合わせる
-      return <StatusBadges downs={d.downs} ups={d.ups} upTurns={d.upTurns} size={Math.max(12, Math.min(e.height - 2, 40))} />;
+      return <StatusBadges downs={d.downs} ups={d.ups} upTurns={d.upTurns} buffs={d.buffs} size={Math.max(12, Math.min(e.height - 2, 40))} />;
     default:
       return null;
   }
