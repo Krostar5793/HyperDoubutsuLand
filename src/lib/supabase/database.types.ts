@@ -295,6 +295,70 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Equipment_Effects": {
+                  Row: {
+                    "effect_type": string,"element_id": number | null,"equipment_id": number,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "effect_type": string,"element_id"?: number | null,"equipment_id": number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Update: {
+                    "effect_type"?: string,"element_id"?: number | null,"equipment_id"?: number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Equipment_Effects_element_id_fkey"
+      columns: ["element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Equipment_Effects_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Equipment_Effects_level_fkey"
+      columns: ["level"]
+isOneToOne: false
+      referencedRelation: "Resistance_Levels"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Equipment_Effects_status_effect_id_fkey"
+      columns: ["status_effect_id"]
+isOneToOne: false
+      referencedRelation: "Status_Effects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Equipment_Effects_target_element_id_fkey"
+      columns: ["target_element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Equipment_Effects_target_skill_id_fkey"
+      columns: ["target_skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Equipments": {
+                  Row: {
+                    "description": string | null,"growth_per_level": number,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"slot": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"slot"?: string
+                  }
+                  Update: {
+                    "description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"slot"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Expedition_Loot": {
                   Row: {
                     "currency_code": string | null,"expedition_id": string,"id": number,"item_id": number | null,"quantity": number
@@ -497,6 +561,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "Currencies"
       referencedColumns: ["code"]
+    }
+                  ]
+                },"Player_Equipments": {
+                  Row: {
+                    "equipment_id": number,"id": string,"monster_id": string | null,"obtained_at": string,"owner_id": string,"plus": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "equipment_id": number,"id"?: string,"monster_id"?: string | null,"obtained_at"?: string,"owner_id": string,"plus"?: number
+                  }
+                  Update: {
+                    "equipment_id"?: number,"id"?: string,"monster_id"?: string | null,"obtained_at"?: string,"owner_id"?: string,"plus"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Equipments_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Equipments_monster_id_fkey"
+      columns: ["monster_id"]
+isOneToOne: false
+      referencedRelation: "Player_Monsters"
+      referencedColumns: ["id"]
     }
                   ]
                 },"Player_Items": {
@@ -960,6 +1050,9 @@ isOneToOne: false
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
+"delete_equipment":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
 "delete_item":
 { Args: { "p_id": number }; Returns: undefined
                            },
@@ -971,6 +1064,14 @@ isOneToOne: false
                            },
 "element_resistance":
 { Args: { "p_attack_element_id": number,"p_species_id": number }; Returns: string
+                           },
+"equip_equipment":
+{ Args: { "p_equipment_id": string,"p_monster_id": string }; Returns: undefined
+                           },
+"equipment_holder_stats":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "equipment_id": number,"holders": number,"total": number
+            }[]
                            },
 "exp_to_next":
 { Args: { "p_level": number,"p_rank": string }; Returns: number
@@ -985,6 +1086,9 @@ isOneToOne: false
                            },
 "grant_currency":
 { Args: { "p_amount": number,"p_currency_code": string,"p_owner_id": string }; Returns: number
+                           },
+"grant_equipment":
+{ Args: { "p_equipment_id": number,"p_owner_id": string,"p_plus"?: number }; Returns: string
                            },
 "grant_exp":
 { Args: { "p_amount": number,"p_monster_id": string }; Returns: number
@@ -1027,6 +1131,9 @@ isOneToOne: false
                            },
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
+                           },
+"save_equipment":
+{ Args: { "p_effects": Json,"p_equipment": Json,"p_id": number }; Returns: number
                            },
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined

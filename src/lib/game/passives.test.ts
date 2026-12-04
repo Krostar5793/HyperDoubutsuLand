@@ -13,6 +13,7 @@ import {
   multiActionOf,
   resolveStatusResist,
   rollCount,
+  scaleEquipmentEffect,
   stepResist,
   stepResistDetail,
   type PassiveRow,
@@ -183,5 +184,14 @@ describe("「戦う」（通常攻撃）を対象にする", () => {
     const mods = skillModsOf([row({ effect_type: "multi_hit", min_count: 2, max_count: 2, value: 0, target_category: "fight" })]);
     expect(hitSpecOf(mods, fight)).toEqual({ min: 2, max: 2, chance: 0 });
     expect(hitSpecOf(mods, fire)).toBeNull();
+  });
+});
+
+describe("装備の強化値", () => {
+  it("数値の効果だけ、強化値 1 ごとに growth % 伸びる", () => {
+    expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", mode: "fixed", value: 10 }), 3, 10).value).toBe(13);
+    expect(scaleEquipmentEffect(row({ effect_type: "skill_power", value: 20 }), 10, 5).value).toBe(30);
+    expect(scaleEquipmentEffect(row({ effect_type: "status_resist_step", value: 1 }), 5, 10).value).toBe(1);
+    expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", value: 10 }), 0, 10).value).toBe(10);
   });
 });

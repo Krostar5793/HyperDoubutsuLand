@@ -119,6 +119,8 @@ export function PassiveEffectsEditor({
   elements,
   statusEffects,
   levels,
+  title = "パッシブの効果",
+  note = "（持っているだけで効く。戦闘のコマンドには出ない）",
 }: {
   value: PassivePayload[];
   onChange: (v: PassivePayload[]) => void;
@@ -127,6 +129,9 @@ export function PassiveEffectsEditor({
   elements: Named[];
   statusEffects: Named[];
   levels: { code: string; name: string }[];
+  /** 見出し（装備エディタでも使う） */
+  title?: string;
+  note?: string;
 }) {
   const update = (i: number, p: PassivePayload) => onChange(value.map((x, j) => (j === i ? p : x)));
   const names = {
@@ -140,7 +145,7 @@ export function PassiveEffectsEditor({
   return (
     <section className="space-y-2 text-sm">
       <h3 className="font-semibold">
-        パッシブの効果 <span className="text-xs font-normal opacity-60">（持っているだけで効く。戦闘のコマンドには出ない）</span>
+        {title} <span className="text-xs font-normal opacity-60">{note}</span>
       </h3>
       {value.length === 0 && <p className="text-xs opacity-60">まだ効果がありません</p>}
       {value.map((p, i) => (

@@ -22,6 +22,9 @@ import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
 import { AutoSettings } from "./AutoSettings";
+import { EquipmentSection, type OwnedEquipment } from "./EquipmentSection";
+import type { EquipmentSlot } from "@/lib/game/equipment";
+import type { PassiveRow } from "@/lib/game/passives";
 import type { Tactic } from "@/lib/game/battle";
 
 /** 耐性の段階ごとの色 */
@@ -87,12 +90,35 @@ function MonsterDetailContent() {
           }));
         })(),
       };
-      const [allSkills, sizeRules] = await Promise.all([supabase.from("Skills").select("id, name"), loadSizeRules(supabase)]);
+      const [allSkills, sizeRules, equipments] = await Promise.all([
+        supabase.from("Skills").select("id, name"),
+        loadSizeRules(supabase),
+        supabase
+          .from("Player_Equipments")
+          .select("id, plus, monster_id, equipment:Equipments(name, slot, growth_per_level, image_path, effects:Equipment_Effects(*))")
+          .eq("owner_id", user.id)
+          .order("obtained_at"),
+      ]);
+      const owned: OwnedEquipment[] = (equipments.data ?? [])
+        .filter((e) => e.equipment)
+        .map((e) => ({
+          id: e.id,
+          name: e.equipment!.name,
+          slot: e.equipment!.slot as EquipmentSlot,
+          plus: e.plus,
+          growth: Number(e.equipment!.growth_per_level),
+          imagePath: e.equipment!.image_path,
+          monsterId: e.monster_id,
+          effects: [...(e.equipment!.effects ?? [])]
+            .sort((a, b) => a.sort_order - b.sort_order)
+            .map((x) => ({ ...x, skill_id: 0 }) as PassiveRow),
+        }));
       return {
         m: { ...m, species: m.species },
         ranks: ranks ?? [],
         unit,
         resist,
+        owned,
         sizeRule: sizeRules.get(sizeOf(m.species)) ?? null,
         skills: ids.map((id) => (skills ?? []).find((k) => k.id === id)).filter((k) => !!k),
         names: {
@@ -112,7 +138,7 @@ function MonsterDetailContent() {
         ← モンスター一覧
       </Link>
       <Loaded state={state}>
-        {({ m, ranks, unit, resist, sizeRule, skills, names }) => {
+        {({ m, ranks, unit, resist, owned, sizeRule, skills, names }) => {
           const species = m.species;
           // サイズの倍率 → パッシブ特技のステータスの変化（戦闘と同じ）
           const size = sizeOf(species);
@@ -219,6 +245,7 @@ function MonsterDetailContent() {
                   <p className="text-xs opacity-60">★ はパッシブ特技で変わった耐性です。「無効+1」は無効を超えたぶんで、耐性が下がるのをそのぶん防ぎます。</p>
                 )}
               </section>
+              <EquipmentSection monsterId={m.id} owned={owned} names={names} />
               <AutoSettings
                 monsterId={m.id}
                 initialTactic={(m.tactic ?? "balanced") as Tactic}
@@ -234,7 +261,7 @@ function MonsterDetailContent() {
                     sizeRule && ["hp", "mp", "atk", "def", "int", "spd"].some((k) => Number(sizeRule[`${k}_rate` as "hp_rate"]) !== 1)
                       ? `サイズ ${size} の倍率を含みます。`
                       : "",
-                    unit.passives.some((p) => p.effect_type === "stat") ? "パッシブ特技のステータスの変化を含みます。" : "",
+                    unit.passives.some((p) => p.effect_type === "stat") ? "パッシブ特技・装備のステータスの変化を含みます。" : "",
                   ].join("") || undefined
                 }
               />

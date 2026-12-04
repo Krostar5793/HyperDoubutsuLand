@@ -171,6 +171,10 @@ async function devAction(admin: Admin, userId: string, action: "dev_grant_monste
     return {};
   }
   if (action === "dev_grant_items") {
+    // 装備も 1 つずつ
+    for (const eq of rows(await admin.from("Equipments").select("id"))) {
+      check(await admin.rpc("grant_equipment", { p_owner_id: userId, p_equipment_id: eq.id, p_plus: 0 }));
+    }
     for (const item of rows(await admin.from("Items").select("id"))) {
       check(await admin.rpc("grant_item", { p_owner_id: userId, p_item_id: item.id, p_quantity: 5 }));
     }

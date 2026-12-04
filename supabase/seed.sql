@@ -129,3 +129,16 @@ insert into public."Starter_Options" (species_id, level, message, sort_order) va
   (3, 3, '風を操る草属性。仲間の回復もできる。', 2),
   (4, 3, 'とても打たれ強い。のんびり屋だが頼れる守りの要。', 3)
   on conflict do nothing;
+
+-- 装備のサンプル（ローカルだけ）
+insert into public."Equipments" (id, name, description, slot, growth_per_level, sell_price) values
+  (1, '木の剣', '手になじむ木の剣。', 'weapon', 10, 30),
+  (2, '革のよろい', 'じょうぶな革のよろい。', 'armor', 10, 40),
+  (3, 'まもりのお守り', '状態異常から身を守るお守り。', 'accessory', 0, 50)
+  on conflict do nothing;
+select setval(pg_get_serial_sequence('public."Equipments"', 'id'), (select max(id) from public."Equipments"));
+insert into public."Equipment_Effects" (equipment_id, sort_order, effect_type, stat, mode, value, status_effect_id) values
+  (1, 0, 'stat', 'atk', 'fixed', 10, null),
+  (2, 0, 'stat', 'def', 'percent', 20, null),
+  (2, 1, 'stat', 'spd', 'percent', -5, null),
+  (3, 0, 'status_resist_step', null, 'percent', 1, null);

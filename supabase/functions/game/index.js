@@ -21102,12 +21102,20 @@ async function loadUnitSkills(supabase, units) {
     return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
   };
   const allIds = [...new Set(units.flatMap(idsOf))];
-  const [skills, passives] = await Promise.all([
+  const [skills, passives, equipped] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
-    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null })
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
+    // 身に着けている装備の効果（パッシブ特技の効果と同じように扱う）
+    monsterIds.length ? supabase.from("Player_Equipments").select(
+      "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, sort_order))"
+    ).in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null })
   ]);
   if (skills.error) throw new Error(skills.error.message);
   if (passives.error) throw new Error(passives.error.message);
+  if (equipped.error) throw new Error(equipped.error.message);
+  const equipmentOf = (monsterId) => (equipped.data ?? []).filter((e) => monsterId && e.monster_id === monsterId && e.equipment).flatMap(
+    (e) => [...e.equipment.effects ?? []].sort((a, b) => a.sort_order - b.sort_order).map((x) => scaleEquipmentEffect({ ...x, skill_id: 0 }, e.plus, Number(e.equipment.growth_per_level)))
+  );
   const isPassive = new Set((skills.data ?? []).filter((s) => s.category === "passive").map((s) => s.id));
   return new Map(
     units.map((u) => {
@@ -21118,11 +21126,17 @@ async function loadUnitSkills(supabase, units) {
         {
           active: ids.filter((id) => !isPassive.has(id)),
           passive,
-          passives: (passives.data ?? []).filter((p) => passive.includes(p.skill_id))
+          passives: [...(passives.data ?? []).filter((p) => passive.includes(p.skill_id)), ...equipmentOf(u.monsterId)]
         }
       ];
     })
   );
+}
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate"]);
+function scaleEquipmentEffect(row, plus, growth) {
+  if (!plus || !SCALABLE.has(row.effect_type) || row.value === null) return row;
+  const value = num(row.value) * (1 + plus * growth / 100);
+  return { ...row, value: Math.round(value * 100) / 100 };
 }
 async function partyPericaRate(supabase, userId) {
   const { data: party, error } = await supabase.from("Player_Monsters").select("id, species_id, party_slot").eq("owner_id", userId).not("party_slot", "is", null);
@@ -23361,6 +23375,9 @@ async function devAction(admin, userId, action) {
     return {};
   }
   if (action === "dev_grant_items") {
+    for (const eq of rows(await admin.from("Equipments").select("id"))) {
+      check(await admin.rpc("grant_equipment", { p_owner_id: userId, p_equipment_id: eq.id, p_plus: 0 }));
+    }
     for (const item of rows(await admin.from("Items").select("id"))) {
       check(await admin.rpc("grant_item", { p_owner_id: userId, p_item_id: item.id, p_quantity: 5 }));
     }
