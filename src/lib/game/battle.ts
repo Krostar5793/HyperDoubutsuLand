@@ -1,4 +1,4 @@
-import { chanceBonus, modifiedMpCost, modifiedPower, type SkillMod } from "./passives";
+import { chanceBonus, hitSpecOf, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -112,6 +112,8 @@ export type Fighter = {
   skillMods?: SkillMod[];
   /** パッシブ特技による経験値の倍率（本人） */
   expRate?: number;
+  /** パッシブ特技による複数回行動（2 回目からは自動で行動する） */
+  multiAction?: CountSpec | null;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -377,6 +379,15 @@ export function runTurn(
     if (!actor || actor.fainted || !actor.onField) continue;
     act(s, actor, c, log, random);
     s.result = judge(s);
+    // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ
+    const extra = rollCount(actor.multiAction, random) - 1;
+    for (let i = 0; i < extra; i++) {
+      if (s.result || actor.fainted || !actor.onField) break;
+      const auto = autoCommand(s, actor);
+      if (!auto) break;
+      act(s, actor, auto, log, random, true);
+      s.result = judge(s);
+    }
   }
 
   for (const f of s.fighters) f.defending = false;
@@ -486,7 +497,7 @@ function pickTargets(s: BattleState, actor: Fighter, target: SkillTarget, chosen
   }
 }
 
-function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: () => number) {
+function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: () => number, extra = false) {
   switch (c.type) {
     case "defend":
       actor.defending = true;
@@ -541,10 +552,16 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       }
       actor.mp -= mpCost;
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
+      if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
+      // 複数回ヒット: 回数は使うたびに 1 回決める。同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）
+      const hits = rollCount(hitSpecOf(actor.skillMods, skill), random);
+      if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
-        if (t.fainted) continue;
-        applySkillTo(s, actor, t, skill, log, random);
+        for (let i = 0; i < hits; i++) {
+          if (t.fainted) break;
+          applySkillTo(s, actor, t, skill, log, random);
+        }
       }
     }
   }
@@ -686,6 +703,100 @@ function damage(
     log.fx({ kind: "faint", target: f.key });
     if (f.side === "ally") bringReserve(s, log);
   }
+}
+
+// ---------------------------------------------------------------- 自動の行動（複数回行動の 2 回目から）
+
+/** 回数の期待値（最小回数 + 追加が続く確率の合計） */
+function expectedCount(spec: CountSpec | null): number {
+  if (!spec) return 1;
+  let e = spec.min;
+  let p = 1;
+  for (let n = spec.min; n < spec.max; n++) {
+    p *= spec.chance / 100;
+    e += p;
+  }
+  return e;
+}
+
+/** 耐性による倍率の目安（吸収・反射はマイナス＝やめておく） */
+function resistFactor(s: BattleState, level: ResistanceLevelCode): number {
+  const r = s.resistance[level];
+  if (!r) return 1;
+  if (r.effect === "absorb") return -r.multiplier;
+  if (r.effect === "reflect") return -0.5;
+  return r.multiplier;
+}
+
+/** ダメージの目安（揺れ・会心なし） */
+function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
+  let base = (effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill)) / 100 - effectiveStat(target, skill.defense_stat) / 2;
+  base = Math.max(1, base);
+  if (target.defending) base *= BATTLE.defendMultiplier;
+  const level = skill.element_id === null ? "normal" : (target.elementResist[String(skill.element_id)] ?? "normal");
+  return base * resistFactor(s, level);
+}
+
+/** 特技を 1 体に使ったときの価値（与えるダメージ・回復量・ステータスダウンの見込み） */
+function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
+  const foe = target.side !== actor.side;
+  const hits = expectedCount(hitSpecOf(actor.skillMods, skill));
+  let v = 0;
+  if (skill.category === "attack" && foe) {
+    // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る
+    const dmg = estimateDamage(s, actor, target, skill) * hits;
+    v += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+  }
+  if (skill.category === "heal" && !foe) {
+    const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
+    v += Math.min(amount, target.stats.hp - target.hp);
+  }
+  // ステータスダウンの価値は、相手があと何回もちそうかで決める（1 段階は通常攻撃 2 割ぶん × 残りの回数。最大 5 回ぶん）。
+  // 通常攻撃 1 回で倒せそうな相手にかける価値はない
+  const fight = Math.max(1, estimateDamage(s, actor, target, FIGHT));
+  const turnsLeft = Math.min(5, Math.max(0, target.hp / fight - 1));
+  if (foe && turnsLeft > 0) {
+    for (const eff of skill.effects) {
+      const def = s.statusEffects[eff.status_effect_id];
+      if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
+      const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill)) / 100;
+      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
+      const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
+      v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
+    }
+  }
+  return (v * skill.accuracy) / 100;
+}
+
+/**
+ * 自動の行動: 使える特技（MP が足りるもの）と「戦う」から、いちばん効果的なものと相手を選ぶ。
+ * 同じくらいなら MP を使わない方を選ぶ
+ */
+export function autoCommand(s: BattleState, actor: Fighter): Command | null {
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  if (foes.length === 0) return null;
+  const usable = [FIGHT, ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(actor, sk) <= actor.mp)];
+  let best: { score: number; skill: SkillDef; target?: string } | null = null;
+  for (const skill of usable) {
+    const pool = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
+    if (pool.length === 0) continue;
+    let score: number;
+    let target: string | undefined;
+    if (skill.target === "enemy" || skill.target === "ally") {
+      const scored = pool.map((t) => ({ t, v: skillValue(s, actor, t, skill) })).sort((a, b) => b.v - a.v);
+      score = scored[0].v;
+      target = scored[0].t.key;
+    } else {
+      score = pool.reduce((sum, t) => sum + skillValue(s, actor, t, skill), 0);
+    }
+    score -= mpCostOf(actor, skill) * 0.01;
+    if (!best || score > best.score) best = { score, skill, target };
+  }
+  if (!best) return null;
+  return best.skill.id === 0
+    ? { actor: actor.key, type: "fight", target: best.target }
+    : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
 
 // ---------------------------------------------------------------- 戦闘後

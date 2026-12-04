@@ -18,6 +18,8 @@ const EMPTY: PassivePayload = {
   target_skill_id: null,
   target_element_id: null,
   target_category: null,
+  min_count: null,
+  max_count: null,
 };
 
 /** 種類を変えたときの初期値 */
@@ -33,6 +35,10 @@ function reset(type: string, elements: Named[], statusEffects: Named[]): Passive
       return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: statusEffects[0]?.id ?? null };
     case "skill_mp":
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
+    case "multi_action":
+      return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 1, max_count: 2 };
+    case "multi_hit":
+      return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 2, max_count: 3, target_category: "attack" };
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
     default:
@@ -218,6 +224,49 @@ export function PassiveEffectsEditor({
                 <span>%</span>
               </>
             )}
+            {(p.effect_type === "multi_action" || p.effect_type === "multi_hit") && (
+              <>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={Number(p.min_count ?? 1)}
+                  onChange={(e) => {
+                    const min = Math.min(10, Math.max(1, Math.trunc(num(e.target.value))));
+                    update(i, { ...p, min_count: min, max_count: Math.max(min, Number(p.max_count ?? min)) });
+                  }}
+                  className={`${box} w-16`}
+                />
+                <span>〜</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={Number(p.max_count ?? 1)}
+                  onChange={(e) => {
+                    const max = Math.min(10, Math.max(1, Math.trunc(num(e.target.value))));
+                    update(i, { ...p, max_count: max, min_count: Math.min(max, Number(p.min_count ?? max)) });
+                  }}
+                  className={`${box} w-16`}
+                />
+                <span>回。追加の確率</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={Number(p.value ?? 0)}
+                  onChange={(e) => update(i, { ...p, value: Math.min(100, Math.max(0, num(e.target.value))) })}
+                  className={`${box} w-20`}
+                />
+                <span>%</span>
+                <span className="w-full text-xs opacity-60">
+                  最小回数のあと、確率で 1 回ずつ追加（失敗したらそこで終わり。最大回数まで）。
+                  {p.effect_type === "multi_action"
+                    ? "コマンドは 1 回目の行動だけ。2 回目からは使える特技から効果的なものを自動で選ぶ"
+                    : "同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"}
+                </span>
+              </>
+            )}
             {p.effect_type === "skill_chance" && (
               <>
                 <span className="text-xs opacity-70">付与率に</span>
@@ -230,7 +279,7 @@ export function PassiveEffectsEditor({
               外す
             </button>
           </div>
-          {(p.effect_type === "skill_mp" || p.effect_type === "skill_power" || p.effect_type === "skill_chance") && (
+          {(p.effect_type === "skill_mp" || p.effect_type === "skill_power" || p.effect_type === "skill_chance" || p.effect_type === "multi_hit") && (
             <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} />
           )}
           <p className="text-xs opacity-70">→ {describePassive({ ...p, skill_id: 0 }, names)}</p>

@@ -48,6 +48,8 @@ export default function SkillsPage() {
           target_skill_id: p.target_skill_id,
           target_element_id: p.target_element_id,
           target_category: p.target_category,
+          min_count: p.min_count,
+          max_count: p.max_count,
         })),
       usedBy: (speciesSkills ?? [])
         .filter((x) => x.skill_id === s.id)

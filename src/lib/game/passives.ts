@@ -20,17 +20,60 @@ export type PassiveRow = {
   target_skill_id: number | null;
   target_element_id: number | null;
   target_category: string | null;
+  /** 複数回行動・複数回ヒット: 最小・最大回数（value は追加の確率 %） */
+  min_count?: number | null;
+  max_count?: number | null;
 };
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
 export type SkillMod = {
-  kind: "mp" | "power" | "chance";
+  kind: "mp" | "power" | "chance" | "hits";
   mode: "percent" | "fixed";
   value: number;
   skillId?: number;
   elementId?: number;
   category?: string;
+  /** hits のみ: 最小・最大回数（value は追加の確率 %） */
+  min?: number;
+  max?: number;
 };
+
+/** 回数の決め方: 最小回数のあと、chance（%）の確率で 1 回ずつ追加（失敗したらそこで終わり。最大回数まで） */
+export type CountSpec = { min: number; max: number; chance: number };
+
+export function rollCount(spec: CountSpec | null | undefined, random: () => number): number {
+  if (!spec) return 1;
+  let n = Math.max(1, spec.min);
+  while (n < spec.max && random() * 100 < spec.chance) n++;
+  return n;
+}
+
+/** 複数の指定があるときは、それぞれ大きい方（最小回数・最大回数・確率）を使う */
+function mergeSpecs(specs: CountSpec[]): CountSpec | null {
+  if (specs.length === 0) return null;
+  const min = Math.max(...specs.map((x) => x.min));
+  return { min, max: Math.max(min, ...specs.map((x) => x.max)), chance: Math.max(...specs.map((x) => x.chance)) };
+}
+
+const specOf = (p: PassiveRow): CountSpec => {
+  const min = Math.max(1, Number(p.min_count ?? 1));
+  return { min, max: Math.max(min, Number(p.max_count ?? min)), chance: num(p.value) };
+};
+
+/** 複数回行動（multi_action）の回数の決め方。なければ null（1 回） */
+export function multiActionOf(passives: PassiveRow[]): CountSpec | null {
+  return mergeSpecs(passives.filter((p) => p.effect_type === "multi_action").map(specOf));
+}
+
+/** その特技のヒット数の決め方（multi_hit）。「戦う」は対象が すべて・攻撃 のときに含む。なければ null（1 回） */
+export function hitSpecOf(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }): CountSpec | null {
+  const list = (mods ?? []).filter(
+    (m) =>
+      m.kind === "hits" &&
+      (skill.id === 0 ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack") : modMatches(m, skill)),
+  );
+  return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
+}
 
 const num = (v: number | string | null) => Number(v ?? 0);
 const STATS: Stat[] = ["hp", "mp", "atk", "def", "int", "spd"];
@@ -120,7 +163,7 @@ export function stepResist(level: ResistanceLevelCode, n: number): ResistanceLev
 }
 
 export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
-  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance" };
+  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits" };
   return passives
     .filter((p) => p.effect_type in kinds)
     .map((p) => ({
@@ -130,6 +173,7 @@ export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
       ...(p.target_skill_id !== null ? { skillId: p.target_skill_id } : {}),
       ...(p.target_element_id !== null ? { elementId: p.target_element_id } : {}),
       ...(p.target_category !== null ? { category: p.target_category } : {}),
+      ...(p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}),
     }));
 }
 
@@ -204,7 +248,7 @@ export async function loadUnitSkills(
     allIds.length
       ? supabase
           .from("Skill_Passives")
-          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category")
+          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count")
           .in("skill_id", allIds)
           .order("sort_order")
       : Promise.resolve({ data: [], error: null }),
@@ -255,6 +299,8 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   skill_chance: "特技の追加効果が付きやすくなる",
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
+  multi_action: "複数回行動",
+  multi_hit: "複数回ヒット",
 };
 
 const STAT_NAMES: Record<string, string> = { hp: "HP", mp: "MP", atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
@@ -295,6 +341,14 @@ export function describePassive(
       return `得る経験値 ${sign(v)}%`;
     case "perica_rate":
       return `パーティが得るペリーカ ${sign(v)}%`;
+    case "multi_action":
+    case "multi_hit": {
+      const { min, max, chance } = specOf(p);
+      const count = min === max ? `${min} 回` : `${min}〜${max} 回（${chance}% で 1 回ずつ追加）`;
+      if (p.effect_type === "multi_action") return `1 ターンに ${count}行動`;
+      const who = p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
+      return `${who}が ${count}当たる`;
+    }
     default:
       return p.effect_type;
   }

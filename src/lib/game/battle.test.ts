@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { expToNext } from "./growth";
 import {
+  autoCommand,
   battleExp,
   enemyExp,
   createBattle,
@@ -230,6 +231,54 @@ describe("runTurn", () => {
 
     it("パッシブ特技は使えない（場の特技の一覧に入っていない）", () => {
       expect(() => runTurn(battle([ally(1, { passiveSkillIds: [2] })], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }], mid)).toThrow();
+    });
+
+    it("複数回行動: 最小回数のあと確率で追加。2 回目からは自動で行動する", () => {
+      const twice = runTurn(
+        battle([ally(1, { multiAction: { min: 2, max: 2, chance: 0 } })], [enemy(1)]),
+        [{ actor: "a1", type: "fight", target: "e1" }],
+        mid,
+      );
+      expect(twice.fighters.find((f) => f.key === "e1")!.hp).toBe(20); // 40 × 2
+      expect(twice.log[0].join()).toContain("追加行動");
+      const chain = (chance: number) =>
+        runTurn(battle([ally(1, { multiAction: { min: 1, max: 3, chance } })], [enemy(1, { stats: stats({ hp: 500, spd: 1 }) })]), [], mid)
+          .fighters.find((f) => f.key === "e1")!.hp;
+      expect(chain(100)).toBe(500 - 40 * 3);
+      expect(chain(0)).toBe(500 - 40);
+    });
+
+    it("複数回ヒット: 同じ相手に何回も当たり、倒れたら止まる", () => {
+      const hits = (min: number) => [{ kind: "hits" as const, mode: "percent" as const, value: 0, min, max: min }];
+      const two = runTurn(battle([ally(1, { skillMods: hits(2) })], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+      expect(two.fighters.find((f) => f.key === "e1")!.hp).toBe(20);
+      expect(two.log[0].join()).toContain("2 回連続");
+      const five = runTurn(battle([ally(1, { skillMods: hits(5) })], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+      expect(five.events![0][0].effects.filter((e) => e.kind === "damage")).toHaveLength(3);
+      // 対象が別の特技なら「戦う」は 1 回
+      const other = runTurn(
+        battle([ally(1, { skillMods: [{ ...hits(2)[0], skillId: 1 }] })], [enemy(1)]),
+        [{ actor: "a1", type: "fight", target: "e1" }],
+        mid,
+      );
+      expect(other.fighters.find((f) => f.key === "e1")!.hp).toBe(60);
+    });
+
+    it("自動の行動は、効果的な特技と相手を選ぶ", () => {
+      // 弱点を突ける ひのこ（35 × 2 = 70）を、戦う（40）より選ぶ
+      const s1 = battle([ally(1, { skillIds: [1] })], [enemy(1), enemy(2, { elementResist: { "1": "weak" } })]);
+      expect(autoCommand(s1, s1.fighters[0])).toMatchObject({ type: "skill", skillId: 1, target: "e2" });
+      // 攻撃が通らない相手なら、傷ついた味方を回復する
+      const s2 = battle([ally(1, { skillIds: [3] }), ally(2, { hp: 20 })], [enemy(1, { stats: stats({ def: 200 }) })]);
+      expect(autoCommand(s2, s2.fighters[0])).toMatchObject({ type: "skill", skillId: 3, target: "a2" });
+      // 倒せそうな相手には、ステータスダウンより攻撃でとどめを刺す
+      const s4 = battle([ally(1, { skillIds: [2] })], [enemy(1, { hp: 10 })]);
+      expect(autoCommand(s4, s4.fighters[0])).toMatchObject({ type: "fight", target: "e1" });
+      const s5 = battle([ally(1, { skillIds: [2] })], [enemy(1, { stats: stats({ hp: 1000 }) })]);
+      expect(autoCommand(s5, s5.fighters[0])).toMatchObject({ type: "skill", skillId: 2 });
+      // MP が足りない特技は選ばない
+      const s3 = battle([ally(1, { skillIds: [1], mp: 0 })], [enemy(1, { elementResist: { "1": "weak" } })]);
+      expect(autoCommand(s3, s3.fighters[0])).toMatchObject({ type: "fight" });
     });
 
     it("経験値の倍率は本人だけ", () => {

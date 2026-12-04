@@ -14,7 +14,7 @@ import {
   type StatusEffectDef,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, partyPericaRate, skillModsOf } from "./passives";
+import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { statsAt } from "./growth";
@@ -133,6 +133,7 @@ export async function buildBattle(
       statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist", allStatusIds),
       skillMods: skillModsOf(u.passives),
       expRate: expRateOf(u.passives),
+      multiAction: multiActionOf(u.passives),
       passiveSkillIds: u.passive,
     };
   };

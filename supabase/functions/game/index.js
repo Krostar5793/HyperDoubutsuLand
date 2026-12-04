@@ -20974,6 +20974,30 @@ function shouldShowDeprecationWarning() {
 if (shouldShowDeprecationWarning()) console.warn("⚠️  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715");
 
 // src/lib/game/passives.ts
+function rollCount(spec, random) {
+  if (!spec) return 1;
+  let n = Math.max(1, spec.min);
+  while (n < spec.max && random() * 100 < spec.chance) n++;
+  return n;
+}
+function mergeSpecs(specs) {
+  if (specs.length === 0) return null;
+  const min = Math.max(...specs.map((x) => x.min));
+  return { min, max: Math.max(min, ...specs.map((x) => x.max)), chance: Math.max(...specs.map((x) => x.chance)) };
+}
+var specOf = (p) => {
+  const min = Math.max(1, Number(p.min_count ?? 1));
+  return { min, max: Math.max(min, Number(p.max_count ?? min)), chance: num(p.value) };
+};
+function multiActionOf(passives) {
+  return mergeSpecs(passives.filter((p) => p.effect_type === "multi_action").map(specOf));
+}
+function hitSpecOf(mods, skill) {
+  const list = (mods ?? []).filter(
+    (m) => m.kind === "hits" && (skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack") : modMatches(m, skill))
+  );
+  return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
+}
 var num = (v) => Number(v ?? 0);
 var STATS = ["hp", "mp", "atk", "def", "int", "spd"];
 function applyPassiveStats(stats, passives) {
@@ -21025,14 +21049,15 @@ function stepResistDetail(level, n) {
   return { level: LADDER[Math.max(0, i)], over: 0 };
 }
 function skillModsOf(passives) {
-  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance" };
+  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits" };
   return passives.filter((p) => p.effect_type in kinds).map((p) => ({
     kind: kinds[p.effect_type],
     mode: p.mode === "fixed" ? "fixed" : "percent",
     value: num(p.value),
     ...p.target_skill_id !== null ? { skillId: p.target_skill_id } : {},
     ...p.target_element_id !== null ? { elementId: p.target_element_id } : {},
-    ...p.target_category !== null ? { category: p.target_category } : {}
+    ...p.target_category !== null ? { category: p.target_category } : {},
+    ...p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}
   }));
 }
 function modMatches(mod, skill) {
@@ -21078,7 +21103,7 @@ async function loadUnitSkills(supabase, units) {
   const allIds = [...new Set(units.flatMap(idsOf))];
   const [skills, passives] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
-    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null })
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null })
   ]);
   if (skills.error) throw new Error(skills.error.message);
   if (passives.error) throw new Error(passives.error.message);
@@ -21407,6 +21432,14 @@ function runTurn(prev, playerCommands, random = Math.random) {
     if (!actor || actor.fainted || !actor.onField) continue;
     act(s, actor, c, log, random);
     s.result = judge(s);
+    const extra = rollCount(actor.multiAction, random) - 1;
+    for (let i = 0; i < extra; i++) {
+      if (s.result || actor.fainted || !actor.onField) break;
+      const auto = autoCommand(s, actor);
+      if (!auto) break;
+      act(s, actor, auto, log, random, true);
+      s.result = judge(s);
+    }
   }
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
@@ -21502,7 +21535,7 @@ function pickTargets(s, actor, target, chosen, random) {
     }
   }
 }
-function act(s, actor, c, log, random) {
+function act(s, actor, c, log, random, extra = false) {
   switch (c.type) {
     case "defend":
       actor.defending = true;
@@ -21556,10 +21589,15 @@ function act(s, actor, c, log, random) {
       }
       actor.mp -= mpCost;
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
+      if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
+      const hits = rollCount(hitSpecOf(actor.skillMods, skill), random);
+      if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
-        if (t.fainted) continue;
-        applySkillTo(s, actor, t, skill, log, random);
+        for (let i = 0; i < hits; i++) {
+          if (t.fainted) break;
+          applySkillTo(s, actor, t, skill, log, random);
+        }
       }
     }
   }
@@ -21668,6 +21706,76 @@ function damage(s, f, amount, log, extra = {}) {
     log.fx({ kind: "faint", target: f.key });
     if (f.side === "ally") bringReserve(s, log);
   }
+}
+function expectedCount(spec) {
+  if (!spec) return 1;
+  let e = spec.min;
+  let p = 1;
+  for (let n = spec.min; n < spec.max; n++) {
+    p *= spec.chance / 100;
+    e += p;
+  }
+  return e;
+}
+function resistFactor(s, level) {
+  const r = s.resistance[level];
+  if (!r) return 1;
+  if (r.effect === "absorb") return -r.multiplier;
+  if (r.effect === "reflect") return -0.5;
+  return r.multiplier;
+}
+function estimateDamage(s, actor, target, skill) {
+  let base = effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill) / 100 - effectiveStat(target, skill.defense_stat) / 2;
+  base = Math.max(1, base);
+  if (target.defending) base *= BATTLE.defendMultiplier;
+  const level = skill.element_id === null ? "normal" : target.elementResist[String(skill.element_id)] ?? "normal";
+  return base * resistFactor(s, level);
+}
+function skillValue(s, actor, target, skill) {
+  const foe = target.side !== actor.side;
+  const hits = expectedCount(hitSpecOf(actor.skillMods, skill));
+  let v = 0;
+  if (skill.category === "attack" && foe) {
+    v += Math.min(estimateDamage(s, actor, target, skill) * hits, target.hp);
+  }
+  if (skill.category === "heal" && !foe) {
+    const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
+    v += Math.min(amount, target.stats.hp - target.hp);
+  }
+  if (foe) {
+    for (const eff of skill.effects) {
+      const def = s.statusEffects[eff.status_effect_id];
+      if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
+      const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill)) / 100;
+      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
+      v += chance * factor * Math.min(hits, BATTLE.maxDownStages) * def.stages * 0.2 * Math.max(1, estimateDamage(s, actor, target, FIGHT));
+    }
+  }
+  return v * skill.accuracy / 100;
+}
+function autoCommand(s, actor) {
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  if (foes.length === 0) return null;
+  const usable = [FIGHT, ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(actor, sk) <= actor.mp)];
+  let best = null;
+  for (const skill of usable) {
+    const pool = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
+    if (pool.length === 0) continue;
+    let score;
+    let target;
+    if (skill.target === "enemy" || skill.target === "ally") {
+      const scored = pool.map((t) => ({ t, v: skillValue(s, actor, t, skill) })).sort((a, b) => b.v - a.v);
+      score = scored[0].v;
+      target = scored[0].t.key;
+    } else {
+      score = pool.reduce((sum, t) => sum + skillValue(s, actor, t, skill), 0);
+    }
+    score -= mpCostOf(actor, skill) * 0.01;
+    if (!best || score > best.score) best = { score, skill, target };
+  }
+  if (!best) return null;
+  return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
 function enemyExp(e, ranks = DEFAULT_RANK_TABLE) {
   return BATTLE.baseExp * Math.pow(BATTLE.expGrowth, e.level - 1) * getRank(e.rank, ranks).exp_rate * e.expMultiplier;
@@ -21909,6 +22017,7 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist", allStatusIds),
       skillMods: skillModsOf(u.passives),
       expRate: expRateOf(u.passives),
+      multiAction: multiActionOf(u.passives),
       passiveSkillIds: u.passive
     };
   };

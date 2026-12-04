@@ -8,7 +8,10 @@ import {
   modifiedPower,
   pericaRateOf,
   skillModsOf,
+  hitSpecOf,
+  multiActionOf,
   resolveStatusResist,
+  rollCount,
   stepResist,
   stepResistDetail,
   type PassiveRow,
@@ -118,5 +121,33 @@ describe("状態異常の耐性の段階変化", () => {
     expect(resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -2)])["1"].level).toBe("adapt");
     expect(resolveStatusResist({ "1": "immune" }, [step(1, 3)])["1"]).toEqual({ level: "immune", over: 3 });
     expect(applyPassiveResist({ "1": "normal" }, [step(1, 2)], "element_resist")["1"]).toBe("normal");
+  });
+});
+
+describe("複数回行動・複数回ヒット", () => {
+  it("回数: 最小回数のあと、確率で 1 回ずつ追加（失敗したら終わり）", () => {
+    const seq = (xs: number[]) => () => xs.shift() ?? 0.99;
+    expect(rollCount({ min: 1, max: 3, chance: 50 }, seq([0.1, 0.1]))).toBe(3);
+    expect(rollCount({ min: 1, max: 3, chance: 50 }, seq([0.1, 0.9, 0.1]))).toBe(2);
+    expect(rollCount({ min: 2, max: 4, chance: 50 }, seq([0.9]))).toBe(2);
+    expect(rollCount(null, () => 0)).toBe(1);
+  });
+
+  it("複数あれば大きい方を使う", () => {
+    const r = multiActionOf([
+      row({ effect_type: "multi_action", min_count: 1, max_count: 2, value: 80 }),
+      row({ effect_type: "multi_action", min_count: 2, max_count: 3, value: 30 }),
+    ]);
+    expect(r).toEqual({ min: 2, max: 3, chance: 80 });
+    expect(multiActionOf([])).toBeNull();
+  });
+
+  it("複数回ヒットの対象（「戦う」は すべて・攻撃 のときだけ）", () => {
+    const mods = skillModsOf([row({ effect_type: "multi_hit", min_count: 2, max_count: 4, value: 50, target_category: "attack" })]);
+    expect(hitSpecOf(mods, { id: 0, element_id: null, category: "attack" })).toEqual({ min: 2, max: 4, chance: 50 });
+    expect(hitSpecOf(mods, fire)).toEqual({ min: 2, max: 4, chance: 50 });
+    expect(hitSpecOf(mods, heal)).toBeNull();
+    const fireOnly = skillModsOf([row({ effect_type: "multi_hit", min_count: 2, max_count: 2, value: 0, target_element_id: 1 })]);
+    expect(hitSpecOf(fireOnly, { id: 0, element_id: null, category: "attack" })).toBeNull();
   });
 });
