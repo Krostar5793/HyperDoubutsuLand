@@ -5,6 +5,16 @@ import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
 import { setSpeciesImageAction, setSpeciesSizeAction } from "./actions";
 import { PARTY_SIZE_LIMIT } from "@/lib/game/size";
+import type { Stats } from "@/lib/game/growth";
+
+const STAT_HEAD = [
+  ["hp", "HP"],
+  ["mp", "MP"],
+  ["atk", "攻"],
+  ["def", "防"],
+  ["int", "賢"],
+  ["spd", "速"],
+] as const;
 import { SpeciesSkills, type SkillOption } from "./SpeciesSkills";
 
 type Species = {
@@ -14,6 +24,10 @@ type Species = {
   image_path: string | null;
   size: number | null;
   skillSlots: number;
+  /** 初期値（Lv1） */
+  baseStats: Stats;
+  /** Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率込み） */
+  lv50Stats: Stats;
   skillIds: number[];
 };
 
@@ -140,6 +154,33 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
                 画像を外す
               </button>
             )}
+            <table className="w-full table-fixed text-center text-[11px] tabular-nums [&_td]:px-px [&_th]:px-px" title="Lv50 は LP・合成のボーナスなし（ランクの成長倍率・サイズの倍率込み）。計は攻撃〜素早さの合計">
+              <thead>
+                <tr className="opacity-60">
+                  <th className="w-8" />
+                  {STAT_HEAD.map(([k, l]) => (
+                    <th key={k} className="font-normal">{l}</th>
+                  ))}
+                  <th className="w-9 font-normal">計</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(
+                  [
+                    ["初期", s.baseStats],
+                    ["Lv50", s.lv50Stats],
+                  ] as const
+                ).map(([label, st]) => (
+                  <tr key={label} className={label === "Lv50" ? "text-emerald-700 dark:text-emerald-400" : "opacity-60"}>
+                    <td className="text-left">{label}</td>
+                    {STAT_HEAD.map(([k]) => (
+                      <td key={k}>{st[k]}</td>
+                    ))}
+                    <td>{st.atk + st.def + st.int + st.spd}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
             <div className="w-full border-t border-black/10 pt-2 text-xs dark:border-white/10">
               <div className="mb-1 flex items-center justify-between">
                 <span className="font-semibold">初期の特技</span>

@@ -1,6 +1,9 @@
 "use client";
 
 import { AdminNav } from "@/components/admin/AdminNav";
+import { statsAt } from "@/lib/game/growth";
+import { toRankTable, type RankData } from "@/lib/game/ranks";
+import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { Loaded, useLoad } from "@/lib/session";
 import { SpeciesImages } from "./SpeciesImages";
 
@@ -8,17 +11,22 @@ import { SpeciesImages } from "./SpeciesImages";
 export default function SpeciesImagesPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: species }, { data: skills }, { data: speciesSkills }, { data: sizeRules }] = await Promise.all([
-      supabase.from("Monster_Species").select("id, name, rank, image_path, size").order("id"),
+    const [{ data: species }, { data: skills }, { data: speciesSkills }, sizeRules, { data: ranks }] = await Promise.all([
+      supabase.from("Monster_Species").select("id, name, rank, image_path, size, hp, mp, atk, def, int, spd").order("id"),
       supabase.from("Skills").select("id, name, slot_cost, mp_cost").order("id"),
       supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
-      supabase.from("Size_Rules").select("size, skill_slots"),
+      loadSizeRules(supabase),
+      supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
     ]);
-    const slotsBySize = new Map((sizeRules ?? []).map((r) => [r.size, r.skill_slots]));
+    const rankTable = toRankTable((ranks ?? []) as RankData[]);
+    const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
     const list = (species ?? []).map((s) => ({
       ...s,
+      // Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率は入れる）
+      baseStats: statsAt(s, { level: 1, ...noAlloc }, rankTable),
+      lv50Stats: applySizeRates(statsAt(s, { level: 50, ...noAlloc }, rankTable), sizeOf(s), sizeRules),
       // 枠の数はサイズの決まり（Size_Rules）から。決まりがなければ 5（DB の skill_slots_for_species と同じ）
-      skillSlots: (s.size !== null && slotsBySize.get(s.size)) || 5,
+      skillSlots: sizeRules.get(sizeOf(s))?.skill_slots ?? 5,
       skillIds: (speciesSkills ?? []).filter((x) => x.species_id === s.id).map((x) => x.skill_id),
     }));
 

@@ -1034,6 +1034,9 @@ isOneToOne: false
 "save_item":
 { Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
                            },
+"save_rank_growth_rates":
+{ Args: { "p_rates": Json }; Returns: undefined
+                           },
 "save_size_rules":
 { Args: { "p_rules": Json }; Returns: undefined
                            },
