@@ -23,6 +23,13 @@ type Results = {
   tutorial_start: { expeditionId: string | null };
   tutorial_skip: Record<string, never>;
   choose_starter: { monsterId: string | undefined };
+  arena_current: { match: { id: string; status: string; code: string } | null };
+  arena_create: { matchId: string; code: string };
+  arena_cancel: Record<string, never>;
+  arena_join: { matchId: string };
+  arena_command: Record<string, never>;
+  arena_tick: Record<string, never>;
+  arena_surrender: Record<string, never>;
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;

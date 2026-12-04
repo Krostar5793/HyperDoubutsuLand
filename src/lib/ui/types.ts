@@ -16,6 +16,7 @@ export const WIDGETS = {
   item_list: "所持品",
   help: "ヘルプ",
   fusion_lab: "合成",
+  arena_lobby: "闘技場",
   account: "アカウント",
   battle_enemies: "戦闘: 敵",
   battle_log: "戦闘: ログ",
@@ -49,6 +50,7 @@ export const SCREENS = {
   explore_run: { name: "探索中", path: null, kind: "page", widgets: ["status_bar", "expedition_runner"] },
   items: { name: "アイテム", path: "/items", kind: "page", widgets: ["status_bar", "item_list"] },
   fusion: { name: "合成", path: "/fusion", kind: "page", widgets: ["status_bar", "fusion_lab"] },
+  arena: { name: "闘技場", path: "/arena", kind: "page", widgets: ["status_bar", "arena_lobby"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
   account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
@@ -138,6 +140,7 @@ const NAV: { label: string; to: string }[] = [
   { label: "探索", to: "/explore" },
   { label: "アイテム", to: "/items" },
   { label: "合成", to: "/fusion" },
+  { label: "闘技場", to: "/arena" },
   { label: "ヘルプ", to: "/help" },
 ];
 

@@ -1,0 +1,40 @@
+import { sizeOf } from "@/lib/game/size";
+import { currentUserId, notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
+import type { BoardMonster } from "../monsters/MonsterBoard";
+
+/** 対戦用パーティの編成画面に出すモンスターの一覧（slot は対戦用パーティの枠） */
+export async function loadArenaBoard(): Promise<BoardMonster[]> {
+  const supabase = createClient();
+  const userId = await currentUserId();
+  const [{ data: monsters, error }, { data: party, error: partyError }] = await Promise.all([
+    supabase
+      .from("Player_Monsters")
+      .select("id, nickname, level, in_storage, species:Monster_Species(name, rank, image_path, size)")
+      .eq("owner_id", userId)
+      .order("obtained_at"),
+    supabase.from("Arena_Party").select("slot, monster_id").eq("owner_id", userId),
+  ]);
+  if (error) throw new Error(error.message);
+  if (partyError) throw new Error(partyError.message);
+  const slotOf = new Map((party ?? []).map((p) => [p.monster_id, p.slot]));
+  return (monsters ?? []).map((m) => ({
+    id: m.id,
+    name: m.nickname ?? m.species?.name ?? "？",
+    speciesName: m.species?.name ?? "？",
+    rank: m.species?.rank ?? null,
+    imagePath: m.species?.image_path ?? null,
+    level: m.level,
+    slot: slotOf.get(m.id) ?? null,
+    inStorage: m.in_storage,
+    size: sizeOf(m.species ?? {}),
+  }));
+}
+
+/** 対戦用パーティの枠へ移す（null なら外す） */
+export async function setArenaSlotAction(monsterId: string, slot: number | null): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("set_arena_slot", { p_monster_id: monsterId, p_slot: slot as number });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}

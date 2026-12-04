@@ -30,6 +30,7 @@ export function MonsterBoard({
   boxCapacity,
   embedded = false,
   onChanged,
+  arena,
 }: {
   monsters: BoardMonster[];
   boxCapacity: number;
@@ -37,6 +38,11 @@ export function MonsterBoard({
   embedded?: boolean;
   /** 変更があったとき（埋め込み時に一覧を読み直すため） */
   onChanged?: () => void;
+  /**
+   * 闘技場の対戦用パーティを編成する（slot は対戦用パーティの枠）。move で枠へ移す。
+   * 控えの欄は「登録していないモンスター」（探索の編成のモンスターも含む）になり、預り所は出さない
+   */
+  arena?: { move: (monsterId: string, slot: number | null) => Promise<{ error?: string }> };
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +66,7 @@ export function MonsterBoard({
 
   const bySlot = new Map(monsters.filter((m) => m.slot !== null).map((m) => [m.slot!, m]));
   const box = monsters.filter((m) => m.slot === null && !m.inStorage);
-  const storage = monsters.filter((m) => m.inStorage);
+  const storage = arena ? [] : monsters.filter((m) => m.inStorage);
   const selectedMonster = monsters.find((m) => m.id === selected) ?? null;
 
   const run = (fn: () => Promise<{ error?: string }>) => {
@@ -77,7 +83,7 @@ export function MonsterBoard({
 
   const moveTo = (slot: number | null) => {
     if (!selected) return;
-    run(() => moveMonsterAction(selected, slot));
+    run(() => (arena ? arena.move(selected, slot) : moveMonsterAction(selected, slot)));
   };
 
   const party = monsters.map((m) => ({ slot: m.slot, size: m.size }));
@@ -105,10 +111,10 @@ export function MonsterBoard({
           <span className="font-semibold">{selectedMonster.name}</span> を選択中。移動先の枠を押してください。
           {selectedMonster.slot !== null && (
             <button onClick={() => moveTo(null)} className="rounded bg-white/20 px-2 py-1">
-              控えへ戻す
+              {arena ? "対戦用パーティから外す" : "控えへ戻す"}
             </button>
           )}
-          {embedded ? (
+          {arena ? null : embedded ? (
             <button
               onClick={() => {
                 if (confirm(`${selectedMonster.name} をリリースします。元に戻せません。よろしいですか？`)) {
@@ -183,13 +189,13 @@ export function MonsterBoard({
 
       <section>
         <h2 className="mb-2 font-bold">
-          控え{" "}
+          {arena ? "登録していないモンスター" : "控え"}{" "}
           <span className="text-sm font-normal opacity-70">
-            {box.length} / {boxCapacity}
+            {arena ? `${box.length} 体` : `${box.length} / ${boxCapacity}`}
           </span>
         </h2>
         {box.length === 0 ? (
-          <p className="text-sm opacity-60">控えにモンスターはいません</p>
+          <p className="text-sm opacity-60">{arena ? "ほかにモンスターはいません" : "控えにモンスターはいません"}</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {box.map((m) => (

@@ -147,6 +147,60 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"Arena_Commands": {
+                  Row: {
+                    "commands": NonNullable<Json>,"match_id": string,"side": string,"turn": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "commands"?: NonNullable<Json>,"match_id": string,"side": string,"turn": number
+                  }
+                  Update: {
+                    "commands"?: NonNullable<Json>,"match_id"?: string,"side"?: string,"turn"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Arena_Commands_match_id_fkey"
+      columns: ["match_id"]
+isOneToOne: false
+      referencedRelation: "Arena_Matches"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Arena_Matches": {
+                  Row: {
+                    "code": string,"created_at": string,"end_reason": string | null,"guest_id": string | null,"guest_name": string | null,"guest_ready": boolean,"guest_timeouts": number,"host_id": string,"host_name": string,"host_ready": boolean,"host_timeouts": number,"id": string,"state": Json | null,"status": string,"turn": number,"turn_deadline": string | null,"updated_at": string,"winner_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id": string,"host_name": string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                  }
+                  Update: {
+                    "code"?: string,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id"?: string,"host_name"?: string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"Arena_Party": {
+                  Row: {
+                    "monster_id": string,"owner_id": string,"slot": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "monster_id": string,"owner_id": string,"slot": number
+                  }
+                  Update: {
+                    "monster_id"?: string,"owner_id"?: string,"slot"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Arena_Party_monster_id_fkey"
+      columns: ["monster_id"]
+isOneToOne: true
+      referencedRelation: "Player_Monsters"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Battles": {
                   Row: {
                     "created_at": string,"expedition_id": string,"id": string,"owner_id": string,"state": NonNullable<Json>,"status": string,"turn": number,"updated_at": string
@@ -871,6 +925,9 @@ isOneToOne: false
 "apply_expedition_item":
 { Args: { "p_exp_multiplier"?: number,"p_expedition_id": string,"p_item_id": number,"p_owner_id": string,"p_party_state"?: Json }; Returns: undefined
                            },
+"arena_party_size_ok":
+{ Args: { "p_owner_id": string }; Returns: boolean
+                           },
 "assert_not_exploring":
 { Args: { "p_owner_id": string }; Returns: undefined
                            },
@@ -977,6 +1034,9 @@ isOneToOne: false
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined
+                           },
+"set_arena_slot":
+{ Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined
                            },
 "set_species_image":
 { Args: { "p_path": string,"p_species_id": number }; Returns: undefined

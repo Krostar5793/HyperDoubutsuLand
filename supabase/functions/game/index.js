@@ -17942,7 +17942,7 @@ var GoTrueClient = class _GoTrueClient {
       }
       const accessToken = (_a = data.session) === null || _a === void 0 ? void 0 : _a.access_token;
       let removeError = null;
-      const finish = (value) => {
+      const finish2 = (value) => {
         if (removeError) {
           throw removeError.thrown;
         }
@@ -17958,13 +17958,13 @@ var GoTrueClient = class _GoTrueClient {
       if (accessToken) {
         const { error } = await this.admin.signOut(accessToken, scope);
         if (error && !(isAuthApiError(error) && (error.status === 404 || error.status === 401 || error.status === 403) || isAuthSessionMissingError(error))) {
-          return finish(this._returnResult({ error }));
+          return finish2(this._returnResult({ error }));
         }
       }
       if (scope === "global") {
         await removeCurrentSession();
       }
-      return finish(this._returnResult({ error: null }));
+      return finish2(this._returnResult({ error: null }));
     });
   }
   /**  *
@@ -21340,27 +21340,30 @@ function createBattle(input) {
     itemBoosts: {},
     result: null,
     log: [],
-    events: []
+    events: [],
+    ...input.pvp ? { pvp: true } : {}
   };
-  let load = 0;
-  for (const f of [...state.fighters].sort((a, b) => a.slot - b.slot)) {
-    if (f.side === "enemy") {
-      f.onField = !f.fainted;
-      continue;
+  const sides = input.pvp ? ["ally", "enemy"] : ["ally"];
+  for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
+  for (const side of sides) {
+    let load = 0;
+    for (const f of state.fighters.filter((x) => x.side === side).sort((a, b) => a.slot - b.slot)) {
+      f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
+      if (f.onField) load += sizeOfFighter(f);
     }
-    f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
-    if (f.onField) load += sizeOfFighter(f);
+    const capacity = Math.min(
+      BATTLE.fieldCapacity,
+      state.fighters.filter((f) => f.side === side && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0)
+    );
+    if (side === "ally") state.allyCapacity = capacity;
+    else state.enemyCapacity = capacity;
+    bringReserve(state, new Recorder(), side);
   }
-  state.allyCapacity = Math.min(
-    BATTLE.fieldCapacity,
-    state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0)
-  );
-  bringReserve(state, new Recorder());
   state.result = judge(state);
   return state;
 }
 var fieldOf = (s, side) => s.fighters.filter((f) => f.side === side && f.onField && !f.fainted);
-var reservesOf = (s) => s.fighters.filter((f) => f.side === "ally" && !f.onField && !f.fainted).sort((a, b) => a.slot - b.slot);
+var reservesOf = (s, side = "ally") => side === "enemy" && !s.pvp ? [] : s.fighters.filter((f) => f.side === side && !f.onField && !f.fainted).sort((a, b) => a.slot - b.slot);
 var get2 = (s, key) => s.fighters.find((f) => f.key === key);
 function effectiveStat(f, stat) {
   if (stat === "hp") return f.hp;
@@ -21384,13 +21387,14 @@ function judge(s) {
   return null;
 }
 var sizeOfFighter = (f) => Math.max(1, f.size ?? 1);
-function fieldRoom(s, capacity = BATTLE.fieldCapacity) {
-  return capacity - fieldOf(s, "ally").reduce((sum, f) => sum + sizeOfFighter(f), 0);
+function fieldRoom(s, capacity = BATTLE.fieldCapacity, side = "ally") {
+  return capacity - fieldOf(s, side).reduce((sum, f) => sum + sizeOfFighter(f), 0);
 }
-function bringReserve(s, log) {
+function bringReserve(s, log, side = "ally") {
+  const capacity = (side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity;
   for (; ; ) {
-    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, s.allyCapacity ?? BATTLE.fieldCapacity));
-    const next = reservesOf(s).find((f) => sizeOfFighter(f) <= room);
+    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, capacity), side);
+    const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
     if (!next) return;
     next.onField = true;
     log.push(`${next.name} が戦いに加わった！`);
@@ -21404,12 +21408,12 @@ function enemyCommands(s, random) {
     return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id };
   });
 }
-function normalizeCommands(s, commands) {
+function normalizeCommands(s, commands, side = "ally") {
   const result = [];
   let itemUsed = false;
   const switching = /* @__PURE__ */ new Set();
-  let room = fieldRoom(s);
-  for (const ally of fieldOf(s, "ally")) {
+  let room = fieldRoom(s, BATTLE.fieldCapacity, side);
+  for (const ally of fieldOf(s, side)) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
       result.push({ actor: ally.key, type: "fight" });
@@ -21419,17 +21423,18 @@ function normalizeCommands(s, commands) {
       const sk = s.skills[c.skillId];
       if (!sk || !ally.skillIds.includes(c.skillId)) throw new Error("その特技は使えません");
     } else if (c.type === "item") {
+      if (s.pvp) throw new Error("対戦ではアイテムを使えません");
       if (itemUsed) throw new Error("アイテムは 1 ターンに 1 回までです");
       if (!c.effect) throw new Error("アイテムの効果がわかりません");
-      const side = itemTargetSide(c.effect);
-      if (side !== "none") {
+      const side2 = itemTargetSide(c.effect);
+      if (side2 !== "none") {
         const target = c.target ? get2(s, c.target) : void 0;
-        if (!target || target.side !== side || target.fainted || !target.onField) throw new Error("アイテムの対象が不正です");
+        if (!target || target.side !== side2 || target.fainted || !target.onField) throw new Error("アイテムの対象が不正です");
       }
       itemUsed = true;
     } else if (c.type === "switch") {
       const w = get2(s, c.with);
-      if (!w || w.side !== "ally" || w.onField || w.fainted || switching.has(w.key)) {
+      if (!w || w.side !== side || w.onField || w.fainted || switching.has(w.key)) {
         throw new Error("交代できる相手ではありません");
       }
       if (sizeOfFighter(w) > room + sizeOfFighter(ally)) throw new Error(`${w.name} は大きくて場に入りきりません`);
@@ -21441,11 +21446,14 @@ function normalizeCommands(s, commands) {
   return result;
 }
 var priority = (c) => c.type === "switch" || c.type === "defend" ? 0 : c.type === "item" ? 1 : 2;
-function runTurn(prev, playerCommands, random = Math.random) {
+function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   if (prev.result) throw new Error("この戦闘は終わっています");
   const s = structuredClone(prev);
   const log = new Recorder();
-  const commands = [...normalizeCommands(s, playerCommands), ...enemyCommands(s, random)];
+  const commands = [
+    ...normalizeCommands(s, playerCommands, "ally"),
+    ...s.pvp ? normalizeCommands(s, opponentCommands ?? [], "enemy") : enemyCommands(s, random)
+  ];
   const speedRoll = new Map(
     commands.map((c) => [c.actor, effectiveStat(get2(s, c.actor), "spd") * (1 - BATTLE.variance + random() * BATTLE.variance * 2)])
   );
@@ -21546,6 +21554,15 @@ function applyItemTo(f, e, log) {
     }
   }
 }
+function surrenderBattle(state, side, name) {
+  if (state.result) throw new Error("この戦闘はすでに終わっています");
+  const s = structuredClone(state);
+  s.result = side === "ally" ? "lost" : "won";
+  s.log.push([`${name} は降参した…`]);
+  (s.events ??= []).push([]);
+  s.turn += 1;
+  return s;
+}
 function fleeBattle(state) {
   if (state.result) throw new Error("この戦闘はすでに終わっています");
   const s = structuredClone(state);
@@ -21583,7 +21600,7 @@ function act(s, actor, c, log, random, extra = false) {
       return;
     case "switch": {
       const w = get2(s, c.with);
-      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s) + sizeOfFighter(actor)) return;
+      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s, BATTLE.fieldCapacity, actor.side) + sizeOfFighter(actor)) return;
       actor.onField = false;
       w.onField = true;
       log.begin(actor.key, "交代");
@@ -21771,7 +21788,7 @@ function damage(s, f, amount, log, extra = {}) {
     f.onField = false;
     log.push(`${f.name} は倒れた！`);
     log.fx({ kind: "faint", target: f.key });
-    if (f.side === "ally") bringReserve(s, log);
+    bringReserve(s, log, f.side);
   }
 }
 function expectedCount(spec) {
@@ -22128,86 +22145,57 @@ function distinguishNames(fighters) {
     }
   }
 }
-async function buildBattle(supabase, userId, enemies, boss, carried) {
-  const party = rows(
-    await supabase.from("Player_Monsters").select("*").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
-  );
-  if (!party.some((m) => (m.party_slot ?? 99) <= 4)) {
-    throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
-  }
-  const speciesIds = [.../* @__PURE__ */ new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
+async function buildFighters(supabase, units) {
+  const speciesIds = [...new Set(units.map((u) => u.speciesId))];
   const [data, statusIdRows, sizeRules] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
     loadSizeRules(supabase)
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
-  const unitSkills = await loadUnitSkills(supabase, [
-    ...party.map((m) => ({ key: `a${m.party_slot}`, monsterId: m.id, speciesId: m.species_id })),
-    ...enemies.map((e) => ({ key: e.id, monsterId: null, speciesId: e.species_id }))
-  ]);
-  const withPassives = (f) => {
-    const u = unitSkills.get(f.key);
-    if (!u) return f;
+  const unitSkills = await loadUnitSkills(
+    supabase,
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId }))
+  );
+  return units.map((u) => {
+    const s = data.byId.get(u.speciesId);
+    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC });
+    const f = {
+      key: u.key,
+      side: u.side,
+      name: u.monster?.nickname ?? s.name,
+      speciesId: s.id,
+      monsterId: u.monster?.id ?? null,
+      imagePath: s.image_path,
+      level: u.level,
+      rank: s.rank,
+      expMultiplier: Number(s.exp_multiplier),
+      isBoss: u.isBoss ?? false,
+      slot: u.slot,
+      size: sizeOf(s),
+      stats: applySizeRates(base, sizeOf(s), sizeRules),
+      hp: u.hp,
+      mp: u.mp,
+      skillIds: [],
+      elementResist: data.elementResist(s),
+      statusResist: data.statusResist(s.id)
+    };
+    const k = unitSkills.get(u.key);
+    if (!k) return f;
     return {
       ...f,
-      skillIds: u.active,
-      stats: applyPassiveStats(f.stats, u.passives),
-      elementResist: applyPassiveResist(f.elementResist, u.passives, "element_resist"),
-      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist", allStatusIds),
-      skillMods: skillModsOf(u.passives),
-      expRate: expRateOf(u.passives),
-      multiAction: multiActionOf(u.passives),
-      passiveSkillIds: u.passive
+      skillIds: k.active,
+      stats: applyPassiveStats(f.stats, k.passives),
+      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
+      statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
+      skillMods: skillModsOf(k.passives),
+      expRate: expRateOf(k.passives),
+      multiAction: multiActionOf(k.passives),
+      passiveSkillIds: k.passive
     };
-  };
-  const allies = party.map((m) => {
-    const s = data.byId.get(m.species_id);
-    return withPassives({
-      key: `a${m.party_slot}`,
-      side: "ally",
-      name: m.nickname ?? s.name,
-      speciesId: s.id,
-      monsterId: m.id,
-      imagePath: s.image_path,
-      level: m.level,
-      rank: s.rank,
-      expMultiplier: Number(s.exp_multiplier),
-      isBoss: false,
-      slot: m.party_slot,
-      size: sizeOf(s),
-      stats: applySizeRates(statsAt(s, m), sizeOf(s), sizeRules),
-      hp: carried[m.id]?.hp,
-      mp: carried[m.id]?.mp,
-      skillIds: [],
-      elementResist: data.elementResist(s),
-      statusResist: data.statusResist(s.id)
-    });
   });
-  const foes = enemies.map((e, i) => {
-    const s = data.byId.get(e.species_id);
-    return withPassives({
-      key: e.id,
-      side: "enemy",
-      name: s.name,
-      speciesId: s.id,
-      monsterId: null,
-      imagePath: s.image_path,
-      level: e.level,
-      rank: s.rank,
-      expMultiplier: Number(s.exp_multiplier),
-      isBoss: e.isBoss,
-      slot: i + 1,
-      size: sizeOf(s),
-      stats: applySizeRates(statsAt(s, { level: e.level, ...NO_ALLOC }), sizeOf(s), sizeRules),
-      skillIds: [],
-      elementResist: data.elementResist(s),
-      statusResist: data.statusResist(s.id)
-    });
-  });
-  for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
-  distinguishNames(foes);
-  distinguishNames(allies);
+}
+async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
@@ -22220,8 +22208,71 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
     skills,
     statusEffects: rows(effects).filter((e) => e.stat).map((e) => ({ id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages })),
     resistance: toResistanceTable(rows(levels)),
-    boss
+    boss: opts.boss,
+    pvp: opts.pvp
   });
+}
+async function buildBattle(supabase, userId, enemies, boss, carried) {
+  const party = rows(
+    await supabase.from("Player_Monsters").select("*").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
+  );
+  if (!party.some((m) => (m.party_slot ?? 99) <= 4)) {
+    throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
+  }
+  const fighters = await buildFighters(supabase, [
+    ...party.map((m) => ({
+      key: `a${m.party_slot}`,
+      side: "ally",
+      slot: m.party_slot,
+      speciesId: m.species_id,
+      level: m.level,
+      monster: m,
+      hp: carried[m.id]?.hp,
+      mp: carried[m.id]?.mp
+    })),
+    ...enemies.map((e, i) => ({
+      key: e.id,
+      side: "enemy",
+      slot: i + 1,
+      speciesId: e.species_id,
+      level: e.level,
+      monster: null,
+      isBoss: e.isBoss
+    }))
+  ]);
+  const allies = fighters.filter((f) => f.side === "ally");
+  const foes = fighters.filter((f) => f.side === "enemy");
+  for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
+  distinguishNames(foes);
+  distinguishNames(allies);
+  return assembleBattle(supabase, allies, foes, { boss });
+}
+var ARENA_LEVEL = 50;
+async function buildArenaBattle(supabase, hostId, guestId) {
+  const load = async (ownerId) => {
+    const party = rows(
+      await supabase.from("Arena_Party").select("slot, monster:Player_Monsters(*)").eq("owner_id", ownerId).order("slot")
+    ).filter((r) => r.monster);
+    if (!party.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーが 1 体もいません");
+    return party;
+  };
+  const [host, guest] = await Promise.all([load(hostId), load(guestId)]);
+  const unit = (side, prefix) => (r) => ({
+    key: `${prefix}${r.slot}`,
+    side,
+    slot: r.slot,
+    speciesId: r.monster.species_id,
+    level: ARENA_LEVEL,
+    monster: r.monster
+  });
+  const fighters = await buildFighters(supabase, [...host.map(unit("ally", "a")), ...guest.map(unit("enemy", "b"))]);
+  distinguishNames(fighters);
+  return assembleBattle(
+    supabase,
+    fighters.filter((f) => f.side === "ally"),
+    fighters.filter((f) => f.side === "enemy"),
+    { boss: false, pvp: true }
+  );
 }
 async function submitBattleTurn(supabase, userId, battleId, commands, random = Math.random) {
   const battle = one(
@@ -22924,6 +22975,177 @@ async function completeTutorialIfEnded(supabase, userId, expeditionId) {
   if (status.state === "in_progress") await setState(supabase, userId, "completed");
 }
 
+// src/lib/game/arena-server.ts
+var ARENA = {
+  turnSeconds: 60,
+  maxTimeouts: 3,
+  /** 相手を待つ部屋の有効時間（分） */
+  waitMinutes: 30,
+  codeLength: 6
+};
+var CODE_CHARS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+var newCode = () => Array.from({ length: ARENA.codeLength }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+var deadline = () => new Date(Date.now() + ARENA.turnSeconds * 1e3).toISOString();
+async function displayName(supabase, userId) {
+  const { data } = await supabase.from("profiles").select("display_name").eq("id", userId).maybeSingle();
+  return data?.display_name || "名無しのトレーナー";
+}
+async function loadMatch(supabase, matchId, userId) {
+  const match = check(await supabase.from("Arena_Matches").select("*").eq("id", matchId).maybeSingle());
+  if (!match || match.host_id !== userId && match.guest_id !== userId) throw new Error("対戦が見つかりません");
+  return { match, side: match.host_id === userId ? "host" : "guest" };
+}
+async function arenaCurrent(supabase, userId) {
+  const list = rows(
+    await supabase.from("Arena_Matches").select("id, status, code").or(`host_id.eq.${userId},guest_id.eq.${userId}`).in("status", ["waiting", "active"]).order("created_at", { ascending: false })
+  );
+  return { match: list[0] ?? null };
+}
+async function arenaCreate(supabase, userId) {
+  const party = rows(await supabase.from("Arena_Party").select("slot").eq("owner_id", userId));
+  if (!party.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーを登録してください");
+  const active = rows(
+    await supabase.from("Arena_Matches").select("id").or(`host_id.eq.${userId},guest_id.eq.${userId}`).eq("status", "active")
+  );
+  if (active.length) throw new Error("対戦中の試合があります");
+  check(await supabase.from("Arena_Matches").update({ status: "cancelled", updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("host_id", userId).eq("status", "waiting"));
+  const name = await displayName(supabase, userId);
+  for (let i = 0; i < 5; i++) {
+    const res = await supabase.from("Arena_Matches").insert({ code: newCode(), host_id: userId, host_name: name }).select("id, code").single();
+    if (!res.error) return { matchId: res.data.id, code: res.data.code };
+    if (!res.error.message.includes("duplicate")) throw new Error(res.error.message);
+  }
+  throw new Error("対戦コードを作れませんでした。もう一度お試しください");
+}
+async function arenaCancel(supabase, userId, matchId) {
+  check(
+    await supabase.from("Arena_Matches").update({ status: "cancelled", updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", matchId).eq("host_id", userId).eq("status", "waiting")
+  );
+  return {};
+}
+async function arenaJoin(supabase, userId, code) {
+  const normalized = code.trim().toUpperCase();
+  const match = check(
+    await supabase.from("Arena_Matches").select("*").eq("code", normalized).eq("status", "waiting").maybeSingle()
+  );
+  if (!match) throw new Error("その対戦コードの部屋が見つかりません");
+  if (match.host_id === userId) throw new Error("自分の部屋には参加できません");
+  if (Date.now() - new Date(match.created_at).getTime() > ARENA.waitMinutes * 60 * 1e3) {
+    await arenaCancel(supabase, match.host_id, match.id);
+    throw new Error("その部屋は時間切れで閉じられました");
+  }
+  const active = rows(
+    await supabase.from("Arena_Matches").select("id").or(`host_id.eq.${userId},guest_id.eq.${userId}`).eq("status", "active")
+  );
+  if (active.length) throw new Error("対戦中の試合があります");
+  const state = await buildArenaBattle(supabase, match.host_id, userId);
+  const name = await displayName(supabase, userId);
+  const updated = rows(
+    await supabase.from("Arena_Matches").update({
+      guest_id: userId,
+      guest_name: name,
+      status: "active",
+      state,
+      turn: state.turn,
+      turn_deadline: deadline(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    }).eq("id", match.id).eq("status", "waiting").select("id")
+  );
+  if (!updated.length) throw new Error("その部屋はもう始まっています");
+  return { matchId: match.id };
+}
+async function arenaCommand(supabase, userId, matchId, turn, commands) {
+  const { match, side } = await loadMatch(supabase, matchId, userId);
+  if (match.status !== "active" || !match.state) throw new Error("この対戦は終わっています");
+  if (match.turn !== turn) throw new Error("ターンがずれています。画面を読み直してください");
+  const state = match.state;
+  normalizeCommands(state, commands, side === "host" ? "ally" : "enemy");
+  check(
+    await supabase.from("Arena_Commands").upsert({ match_id: matchId, side, turn, commands }, { onConflict: "match_id,side" })
+  );
+  check(
+    await supabase.from("Arena_Matches").update(side === "host" ? { host_ready: true, host_timeouts: 0 } : { guest_ready: true, guest_timeouts: 0 }).eq("id", matchId).eq("turn", turn)
+  );
+  await resolveIfReady(supabase, matchId, turn, false);
+  return {};
+}
+async function arenaTick(supabase, userId, matchId) {
+  const { match } = await loadMatch(supabase, matchId, userId);
+  if (match.status === "active" && match.turn_deadline && new Date(match.turn_deadline).getTime() <= Date.now()) {
+    await resolveIfReady(supabase, matchId, match.turn, true);
+  }
+  return {};
+}
+async function arenaSurrender(supabase, userId, matchId) {
+  const { match, side } = await loadMatch(supabase, matchId, userId);
+  if (match.status !== "active" || !match.state) throw new Error("この対戦は終わっています");
+  const name = (side === "host" ? match.host_name : match.guest_name) ?? "相手";
+  const next = surrenderBattle(match.state, side === "host" ? "ally" : "enemy", name);
+  await finish(supabase, match, next, side === "host" ? match.guest_id : match.host_id, "surrender");
+  return {};
+}
+async function finish(supabase, match, state, winnerId, reason) {
+  check(
+    await supabase.from("Arena_Matches").update({
+      status: "finished",
+      state,
+      turn: state.turn,
+      winner_id: winnerId,
+      end_reason: reason,
+      host_ready: false,
+      guest_ready: false,
+      turn_deadline: null,
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    }).eq("id", match.id).eq("status", "active")
+  );
+  check(await supabase.from("Arena_Commands").delete().eq("match_id", match.id));
+}
+async function resolveIfReady(supabase, matchId, turn, timeout) {
+  const match = one(await supabase.from("Arena_Matches").select("*").eq("id", matchId).single());
+  if (match.status !== "active" || match.turn !== turn || !match.state) return;
+  if (!timeout && !(match.host_ready && match.guest_ready)) return;
+  const cmds = rows(await supabase.from("Arena_Commands").select("side, turn, commands").eq("match_id", matchId).eq("turn", turn));
+  const of = (side) => cmds.find((c) => c.side === side)?.commands ?? [];
+  const state = match.state;
+  const hostTimeouts = !match.host_ready ? match.host_timeouts + 1 : 0;
+  const guestTimeouts = !match.guest_ready ? match.guest_timeouts + 1 : 0;
+  if (timeout && (hostTimeouts >= ARENA.maxTimeouts || guestTimeouts >= ARENA.maxTimeouts)) {
+    const loser = hostTimeouts >= ARENA.maxTimeouts ? "host" : "guest";
+    const name = (loser === "host" ? match.host_name : match.guest_name) ?? "相手";
+    const next2 = structuredClone(state);
+    next2.result = loser === "host" ? "lost" : "won";
+    next2.log.push([`${name} は時間切れが続いたため、負けになった。`]);
+    (next2.events ??= []).push([]);
+    next2.turn += 1;
+    await finish(supabase, match, next2, loser === "host" ? match.guest_id : match.host_id, "timeout");
+    return;
+  }
+  let next;
+  try {
+    next = runTurn(state, of("host"), Math.random, of("guest"));
+  } catch {
+    next = runTurn(state, [], Math.random, []);
+  }
+  if (next.result) {
+    const winner = next.result === "won" ? match.host_id : match.guest_id;
+    await finish(supabase, match, next, winner, "ko");
+    return;
+  }
+  const updated = rows(
+    await supabase.from("Arena_Matches").update({
+      state: next,
+      turn: next.turn,
+      host_ready: false,
+      guest_ready: false,
+      host_timeouts: timeout ? hostTimeouts : 0,
+      guest_timeouts: timeout ? guestTimeouts : 0,
+      turn_deadline: deadline(),
+      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    }).eq("id", matchId).eq("turn", turn).eq("status", "active").select("id")
+  );
+  if (updated.length) check(await supabase.from("Arena_Commands").delete().eq("match_id", matchId).lte("turn", turn));
+}
+
 // src/edge/handlers.ts
 var str = (v, name) => {
   if (typeof v !== "string" || !v) throw new Error(`${name} が不正です`);
@@ -22995,6 +23217,21 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
       return {};
     case "choose_starter":
       return { monsterId: await chooseStarter(admin, userId, int(args.speciesId, "speciesId")) };
+    case "arena_current":
+      return arenaCurrent(admin, userId);
+    case "arena_create":
+      return arenaCreate(admin, userId);
+    case "arena_cancel":
+      return arenaCancel(admin, userId, str(args.matchId, "matchId"));
+    case "arena_join":
+      return arenaJoin(admin, userId, str(args.code, "code"));
+    case "arena_command":
+      if (!Array.isArray(args.commands)) throw new Error("commands が不正です");
+      return arenaCommand(admin, userId, str(args.matchId, "matchId"), int(args.turn, "turn"), args.commands);
+    case "arena_tick":
+      return arenaTick(admin, userId, str(args.matchId, "matchId"));
+    case "arena_surrender":
+      return arenaSurrender(admin, userId, str(args.matchId, "matchId"));
     case "dev_grant_monster":
     case "dev_grant_perica":
     case "dev_grant_items":

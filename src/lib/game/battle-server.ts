@@ -108,6 +108,98 @@ function distinguishNames(fighters: FighterInput[]) {
   }
 }
 
+type MonsterRow = Database["public"]["Tables"]["Player_Monsters"]["Row"];
+
+/** 戦闘に出すモンスター 1 体ぶんの材料（味方の個体 or 探索の敵） */
+type Unit = {
+  key: string;
+  side: "ally" | "enemy";
+  slot: number;
+  speciesId: number;
+  level: number;
+  /** プレイヤーのモンスター（LP・合成のボーナス・個体の特技を使う）。探索の敵は null */
+  monster: MonsterRow | null;
+  isBoss?: boolean;
+  hp?: number;
+  mp?: number;
+};
+
+/** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
+async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInput[]> {
+  const speciesIds = [...new Set(units.map((u) => u.speciesId))];
+  const [data, statusIdRows, sizeRules] = await Promise.all([
+    loadSpeciesData(supabase, speciesIds),
+    supabase.from("Status_Effects").select("id"),
+    loadSizeRules(supabase),
+  ]);
+  const allStatusIds = rows(statusIdRows).map((r) => r.id);
+  // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
+  const unitSkills = await loadUnitSkills(
+    supabase,
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId })),
+  );
+  return units.map((u) => {
+    const s = data.byId.get(u.speciesId)!;
+    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC });
+    const f: FighterInput = {
+      key: u.key,
+      side: u.side,
+      name: u.monster?.nickname ?? s.name,
+      speciesId: s.id,
+      monsterId: u.monster?.id ?? null,
+      imagePath: s.image_path,
+      level: u.level,
+      rank: s.rank,
+      expMultiplier: Number(s.exp_multiplier),
+      isBoss: u.isBoss ?? false,
+      slot: u.slot,
+      size: sizeOf(s),
+      stats: applySizeRates(base, sizeOf(s), sizeRules),
+      hp: u.hp,
+      mp: u.mp,
+      skillIds: [],
+      elementResist: data.elementResist(s),
+      statusResist: data.statusResist(s.id),
+    };
+    // パッシブ特技の効果（ステータス・耐性・特技の強化・経験値・複数回行動）を反映する
+    const k = unitSkills.get(u.key);
+    if (!k) return f;
+    return {
+      ...f,
+      skillIds: k.active,
+      stats: applyPassiveStats(f.stats, k.passives),
+      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
+      statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
+      skillMods: skillModsOf(k.passives),
+      expRate: expRateOf(k.passives),
+      multiAction: multiActionOf(k.passives),
+      passiveSkillIds: k.passive,
+    };
+  });
+}
+
+/** 特技・状態異常・耐性の定義を読み込んで、戦闘の状態を作る */
+async function assembleBattle(supabase: Admin, allies: FighterInput[], foes: FighterInput[], opts: { boss: boolean; pvp?: boolean }) {
+  // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
+  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
+  const [skills, effects, levels] = await Promise.all([
+    loadSkillDefs(supabase, skillIds),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
+    supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
+  ]);
+  return createBattle({
+    allies,
+    enemies: foes,
+    skills,
+    statusEffects: rows(effects)
+      .filter((e) => e.stat)
+      .map((e) => ({ id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages })),
+    resistance: toResistanceTable(rows(levels) as ResistanceLevel[]),
+    boss: opts.boss,
+    pvp: opts.pvp,
+  });
+}
+
 /** 探索で出会った敵と、今のパーティ（枠 1〜8）で戦闘の状態を作る */
 export async function buildBattle(
   supabase: Admin,
@@ -128,104 +220,70 @@ export async function buildBattle(
     throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
   }
 
-  const speciesIds = [...new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
-  const [data, statusIdRows, sizeRules] = await Promise.all([
-    loadSpeciesData(supabase, speciesIds),
-    supabase.from("Status_Effects").select("id"),
-    loadSizeRules(supabase),
-  ]);
-  const allStatusIds = rows(statusIdRows).map((r) => r.id);
-  // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
-  const unitSkills = await loadUnitSkills(supabase, [
-    ...party.map((m) => ({ key: `a${m.party_slot}`, monsterId: m.id, speciesId: m.species_id })),
-    ...enemies.map((e) => ({ key: e.id, monsterId: null, speciesId: e.species_id })),
-  ]);
-  /** パッシブ特技の効果（ステータス・耐性・特技の強化・経験値）を反映する */
-  const withPassives = (f: FighterInput): FighterInput => {
-    const u = unitSkills.get(f.key);
-    if (!u) return f;
-    return {
-      ...f,
-      skillIds: u.active,
-      stats: applyPassiveStats(f.stats, u.passives),
-      elementResist: applyPassiveResist(f.elementResist, u.passives, "element_resist"),
-      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist", allStatusIds),
-      skillMods: skillModsOf(u.passives),
-      expRate: expRateOf(u.passives),
-      multiAction: multiActionOf(u.passives),
-      passiveSkillIds: u.passive,
-    };
-  };
-
-  const allies: FighterInput[] = party.map((m) => {
-    const s = data.byId.get(m.species_id)!;
-    return withPassives({
+  const fighters = await buildFighters(supabase, [
+    ...party.map((m): Unit => ({
       key: `a${m.party_slot}`,
       side: "ally",
-      name: m.nickname ?? s.name,
-      speciesId: s.id,
-      monsterId: m.id,
-      imagePath: s.image_path,
-      level: m.level,
-      rank: s.rank,
-      expMultiplier: Number(s.exp_multiplier),
-      isBoss: false,
       slot: m.party_slot!,
-      size: sizeOf(s),
-      stats: applySizeRates(statsAt(s, m), sizeOf(s), sizeRules),
+      speciesId: m.species_id,
+      level: m.level,
+      monster: m,
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
-      skillIds: [],
-      elementResist: data.elementResist(s),
-      statusResist: data.statusResist(s.id),
-    });
-  });
-
-  const foes: FighterInput[] = enemies.map((e, i) => {
-    const s = data.byId.get(e.species_id)!;
-    return withPassives({
+    })),
+    ...enemies.map((e, i): Unit => ({
       key: e.id,
       side: "enemy",
-      name: s.name,
-      speciesId: s.id,
-      monsterId: null,
-      imagePath: s.image_path,
-      level: e.level,
-      rank: s.rank,
-      expMultiplier: Number(s.exp_multiplier),
-      isBoss: e.isBoss,
       slot: i + 1,
-      size: sizeOf(s),
-      stats: applySizeRates(statsAt(s, { level: e.level, ...NO_ALLOC }), sizeOf(s), sizeRules),
-      skillIds: [],
-      elementResist: data.elementResist(s),
-      statusResist: data.statusResist(s.id),
-    });
-  });
+      speciesId: e.species_id,
+      level: e.level,
+      monster: null,
+      isBoss: e.isBoss,
+    })),
+  ]);
+  const allies = fighters.filter((f) => f.side === "ally");
+  const foes = fighters.filter((f) => f.side === "enemy");
 
   // 味方と見分けるため、通常の敵には「野生の」を付ける。同じ名前が並ぶときは A / B / C… も付ける
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
 
-  // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
-  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
-  const [skills, effects, levels] = await Promise.all([
-    loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
-    supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
-  ]);
+  return assembleBattle(supabase, allies, foes, { boss });
+}
 
-  return createBattle({
-    allies,
-    enemies: foes,
-    skills,
-    statusEffects: rows(effects)
-      .filter((e) => e.stat)
-      .map((e) => ({ id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages })),
-    resistance: toResistanceTable(rows(levels) as ResistanceLevel[]),
-    boss,
+/**
+ * 闘技場の対戦: 2 人の対戦用パーティ（Arena_Party）で戦闘の状態を作る。ホストが味方、ゲストが敵。
+ * レベルは ARENA_LEVEL に固定（LP・合成のボーナス・サイズ・パッシブ特技はそのまま）。名前には持ち主を付けない（同じ名前なら A / B…）
+ */
+export const ARENA_LEVEL = 50;
+
+export async function buildArenaBattle(supabase: Admin, hostId: string, guestId: string): Promise<BattleState> {
+  const load = async (ownerId: string) => {
+    const party = rows(
+      await supabase.from("Arena_Party").select("slot, monster:Player_Monsters(*)").eq("owner_id", ownerId).order("slot"),
+    ).filter((r) => r.monster);
+    if (!party.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーが 1 体もいません");
+    return party;
+  };
+  const [host, guest] = await Promise.all([load(hostId), load(guestId)]);
+  const unit = (side: "ally" | "enemy", prefix: string) => (r: (typeof host)[number]): Unit => ({
+    key: `${prefix}${r.slot}`,
+    side,
+    slot: r.slot,
+    speciesId: r.monster!.species_id,
+    level: ARENA_LEVEL,
+    monster: r.monster!,
   });
+  const fighters = await buildFighters(supabase, [...host.map(unit("ally", "a")), ...guest.map(unit("enemy", "b"))]);
+  // 同じ名前が両方のパーティにいても見分けられるように、全員まとめて A / B… を付ける
+  distinguishNames(fighters);
+  return assembleBattle(
+    supabase,
+    fighters.filter((f) => f.side === "ally"),
+    fighters.filter((f) => f.side === "enemy"),
+    { boss: false, pvp: true },
+  );
 }
 
 export type TurnResult = {

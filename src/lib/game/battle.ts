@@ -139,6 +139,8 @@ export type Fighter = {
   statusResist: Record<string, ResistanceLevelCode>;
 };
 
+type Side = Fighter["side"];
+
 export type BattleState = {
   turn: number;
   boss: boolean;
@@ -151,6 +153,10 @@ export type BattleState = {
    * 倒れた味方の代わりのスタンバイは、ここまで入れる。昔の戦闘のデータにはない（fieldCapacity）
    */
   allyCapacity?: number;
+  /** 対戦（闘技場）: 相手（enemy 側）もプレイヤーが操作し、スタンバイ・場の広さ・交代がある。アイテムは使えない */
+  pvp?: boolean;
+  /** 対戦: 相手側の場の広さ（allyCapacity と同じ考え方） */
+  enemyCapacity?: number;
   /** 仲間になる確率を上げるアイテムの倍率（敵の key → 倍率の一覧）。その戦闘の間有効 */
   itemBoosts: Record<string, number[]>;
   /** won: 勝ち / lost: 全滅 / fled: 逃げた（探索をあきらめる） */
@@ -252,6 +258,8 @@ export function createBattle(input: {
   statusEffects: StatusEffectDef[];
   resistance?: ResistanceTable;
   boss: boolean;
+  /** 対戦（闘技場）。相手側もバトルメンバー（枠 1〜4）・スタンバイ（枠 5〜8）に分かれる */
+  pvp?: boolean;
 }): BattleState {
   const make = (f: FighterInput): Fighter => {
     const hp = Math.min(f.hp ?? f.stats.hp, f.stats.hp);
@@ -276,23 +284,26 @@ export function createBattle(input: {
     result: null,
     log: [],
     events: [],
+    ...(input.pvp ? { pvp: true } : {}),
   };
-  // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す
-  let load = 0;
-  for (const f of [...state.fighters].sort((a, b) => a.slot - b.slot)) {
-    if (f.side === "enemy") {
-      f.onField = !f.fainted;
-      continue;
+  // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す（探索の敵は全員が場に出る）
+  const sides: Side[] = input.pvp ? ["ally", "enemy"] : ["ally"];
+  for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
+  for (const side of sides) {
+    let load = 0;
+    for (const f of state.fighters.filter((x) => x.side === side).sort((a, b) => a.slot - b.slot)) {
+      f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
+      if (f.onField) load += sizeOfFighter(f);
     }
-    f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
-    if (f.onField) load += sizeOfFighter(f);
+    // 場の広さはバトルメンバーのサイズの合計。最初から倒れているバトルメンバーの代わりにスタンバイを出す
+    const capacity = Math.min(
+      BATTLE.fieldCapacity,
+      state.fighters.filter((f) => f.side === side && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0),
+    );
+    if (side === "ally") state.allyCapacity = capacity;
+    else state.enemyCapacity = capacity;
+    bringReserve(state, new Recorder(), side);
   }
-  // 場の広さはバトルメンバーのサイズの合計。最初から倒れているバトルメンバーの代わりにスタンバイを出す
-  state.allyCapacity = Math.min(
-    BATTLE.fieldCapacity,
-    state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0),
-  );
-  bringReserve(state, new Recorder());
   state.result = judge(state);
   return state;
 }
@@ -302,8 +313,9 @@ export function createBattle(input: {
 export const alive = (f: Fighter) => !f.fainted;
 export const fieldOf = (s: BattleState, side: Fighter["side"]) =>
   s.fighters.filter((f) => f.side === side && f.onField && !f.fainted);
-export const reservesOf = (s: BattleState) =>
-  s.fighters.filter((f) => f.side === "ally" && !f.onField && !f.fainted).sort((a, b) => a.slot - b.slot);
+/** スタンバイ（場に出ていない生存者）。探索の敵側にはいない */
+export const reservesOf = (s: BattleState, side: Fighter["side"] = "ally") =>
+  side === "enemy" && !s.pvp ? [] : s.fighters.filter((f) => f.side === side && !f.onField && !f.fainted).sort((a, b) => a.slot - b.slot);
 const get = (s: BattleState, key: string) => s.fighters.find((f) => f.key === key);
 
 /** ダウンを反映したステータス（HP・MP は現在値） */
@@ -336,16 +348,17 @@ function judge(s: BattleState): BattleState["result"] {
 
 export const sizeOfFighter = (f: Pick<Fighter, "size">) => Math.max(1, f.size ?? 1);
 
-/** 味方の場の空き（サイズ）。交代は場の広さ fieldCapacity まで、倒れた味方の補充は allyCapacity まで */
-export function fieldRoom(s: BattleState, capacity: number = BATTLE.fieldCapacity): number {
-  return capacity - fieldOf(s, "ally").reduce((sum, f) => sum + sizeOfFighter(f), 0);
+/** 場の空き（サイズ）。交代は場の広さ fieldCapacity まで、倒れた味方の補充は allyCapacity / enemyCapacity まで */
+export function fieldRoom(s: BattleState, capacity: number = BATTLE.fieldCapacity, side: Fighter["side"] = "ally"): number {
+  return capacity - fieldOf(s, side).reduce((sum, f) => sum + sizeOfFighter(f), 0);
 }
 
-/** 倒れた味方の代わりに、場の広さに収まるスタンバイを、枠の小さい順に出せるだけ出す */
-function bringReserve(s: BattleState, log: Recorder) {
+/** 倒れたモンスターの代わりに、場の広さに収まるスタンバイを、枠の小さい順に出せるだけ出す */
+function bringReserve(s: BattleState, log: Recorder, side: Fighter["side"] = "ally") {
+  const capacity = (side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity;
   for (;;) {
-    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, s.allyCapacity ?? BATTLE.fieldCapacity));
-    const next = reservesOf(s).find((f) => sizeOfFighter(f) <= room);
+    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, capacity), side);
+    const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
     if (!next) return;
     next.onField = true;
     log.push(`${next.name} が戦いに加わった！`);
@@ -368,14 +381,14 @@ export function enemyCommands(s: BattleState, random: () => number): Command[] {
 
 // ---------------------------------------------------------------- 1 ターン
 
-/** プレイヤーのコマンドを検証して、足りない分は「戦う」で補う */
-export function normalizeCommands(s: BattleState, commands: Command[]): Command[] {
+/** プレイヤーのコマンドを検証して、足りない分は「戦う」で補う（side: 対戦の相手側なら enemy） */
+export function normalizeCommands(s: BattleState, commands: Command[], side: Fighter["side"] = "ally"): Command[] {
   const result: Command[] = [];
   let itemUsed = false;
   const switching = new Set<string>();
   // 交代で場のサイズが合計を超えないように（同じターンの交代をまとめて数える）
-  let room = fieldRoom(s);
-  for (const ally of fieldOf(s, "ally")) {
+  let room = fieldRoom(s, BATTLE.fieldCapacity, side);
+  for (const ally of fieldOf(s, side)) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
       result.push({ actor: ally.key, type: "fight" });
@@ -385,6 +398,7 @@ export function normalizeCommands(s: BattleState, commands: Command[]): Command[
       const sk = s.skills[c.skillId];
       if (!sk || !ally.skillIds.includes(c.skillId)) throw new Error("その特技は使えません");
     } else if (c.type === "item") {
+      if (s.pvp) throw new Error("対戦ではアイテムを使えません");
       if (itemUsed) throw new Error("アイテムは 1 ターンに 1 回までです");
       if (!c.effect) throw new Error("アイテムの効果がわかりません");
       const side = itemTargetSide(c.effect);
@@ -395,7 +409,7 @@ export function normalizeCommands(s: BattleState, commands: Command[]): Command[
       itemUsed = true;
     } else if (c.type === "switch") {
       const w = get(s, c.with);
-      if (!w || w.side !== "ally" || w.onField || w.fainted || switching.has(w.key)) {
+      if (!w || w.side !== side || w.onField || w.fainted || switching.has(w.key)) {
         throw new Error("交代できる相手ではありません");
       }
       if (sizeOfFighter(w) > room + sizeOfFighter(ally)) throw new Error(`${w.name} は大きくて場に入りきりません`);
@@ -413,11 +427,16 @@ export function runTurn(
   prev: BattleState,
   playerCommands: Command[],
   random: () => number = Math.random,
+  /** 対戦: 相手側（enemy）のプレイヤーのコマンド。足りない分は「戦う」 */
+  opponentCommands?: Command[],
 ): BattleState {
   if (prev.result) throw new Error("この戦闘は終わっています");
   const s: BattleState = structuredClone(prev);
   const log = new Recorder();
-  const commands = [...normalizeCommands(s, playerCommands), ...enemyCommands(s, random)];
+  const commands = [
+    ...normalizeCommands(s, playerCommands, "ally"),
+    ...(s.pvp ? normalizeCommands(s, opponentCommands ?? [], "enemy") : enemyCommands(s, random)),
+  ];
 
   const speedRoll = new Map(
     commands.map((c) => [c.actor, effectiveStat(get(s, c.actor)!, "spd") * (1 - BATTLE.variance + random() * BATTLE.variance * 2)]),
@@ -529,6 +548,30 @@ function applyItemTo(f: Fighter, e: Exclude<ItemEffect, { kind: "recruit_boost" 
 }
 
 /**
+ * 対戦の降参。その場で戦闘が終わり、降参した側の負け（side: 降参した側。ally ならホストの負け = lost）
+ */
+export function surrenderBattle(state: BattleState, side: Fighter["side"], name: string): BattleState {
+  if (state.result) throw new Error("この戦闘はすでに終わっています");
+  const s: BattleState = structuredClone(state);
+  s.result = side === "ally" ? "lost" : "won";
+  s.log.push([`${name} は降参した…`]);
+  (s.events ??= []).push([]);
+  s.turn += 1;
+  return s;
+}
+
+/**
+ * 対戦の相手側から見た状態（味方と敵を入れ替える）。サーバーはホストを味方として持ち、ゲストにはこれで返す
+ */
+export function mirrorBattle(state: BattleState): BattleState {
+  const s: BattleState = structuredClone(state);
+  for (const f of s.fighters) f.side = f.side === "ally" ? "enemy" : "ally";
+  s.result = s.result === "won" ? "lost" : s.result === "lost" ? "won" : s.result;
+  [s.allyCapacity, s.enemyCapacity] = [s.enemyCapacity, s.allyCapacity];
+  return s;
+}
+
+/**
  * 戦闘から逃げる（必ず逃げられる）。探索中なら探索をあきらめることになる。
  * ターンは使わず、その場で戦闘を終える。
  */
@@ -572,7 +615,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       return;
     case "switch": {
       const w = get(s, c.with);
-      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s) + sizeOfFighter(actor)) return;
+      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s, BATTLE.fieldCapacity, actor.side) + sizeOfFighter(actor)) return;
       actor.onField = false;
       w.onField = true;
       log.begin(actor.key, "交代");
@@ -803,7 +846,7 @@ function damage(
     f.onField = false;
     log.push(`${f.name} は倒れた！`);
     log.fx({ kind: "faint", target: f.key });
-    if (f.side === "ally") bringReserve(s, log);
+    bringReserve(s, log, f.side);
   }
 }
 

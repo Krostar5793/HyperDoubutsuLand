@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { expToNext } from "./growth";
 import {
   autoCommand,
+  mirrorBattle,
+  surrenderBattle,
   battleExp,
   enemyExp,
   createBattle,
@@ -446,5 +448,37 @@ describe("サイズ（場に出られるのはサイズの合計 4 まで）", (
     expect(() => runTurn(st, [{ actor: "a2", type: "switch", with: "a5" }], mid)).toThrow("入りきりません");
     const t = runTurn(st, [{ actor: "a1", type: "switch", with: "a5" }], mid);
     expect(onField(t).sort()).toEqual(["a2", "a5"]);
+  });
+});
+
+describe("対戦（闘技場）", () => {
+  const foe = (slot: number, o: Partial<FighterInput> = {}) => enemy(slot, { key: `b${slot}`, slot, monsterId: `n${slot}`, ...o });
+  const pvp = (allies: FighterInput[], enemies: FighterInput[]) =>
+    createBattle({ allies, enemies, skills: [fire, weaken, heal], statusEffects: effects, boss: false, pvp: true });
+
+  it("相手側もバトルメンバーとスタンバイに分かれ、倒れたらスタンバイが入る", () => {
+    const st = pvp([ally(1, { stats: stats({ atk: 999, spd: 99 }) })], [foe(1, { hp: 1 }), foe(5)]);
+    expect(st.fighters.filter((f) => f.side === "enemy" && f.onField).map((f) => f.key)).toEqual(["b1"]);
+    const next = runTurn(st, [{ actor: "a1", type: "fight", target: "b1" }], mid, [{ actor: "b1", type: "defend" }]);
+    expect(next.fighters.find((f) => f.key === "b5")!.onField).toBe(true);
+    expect(next.result).toBeNull();
+  });
+
+  it("相手側のコマンドで動く（交代できる）。アイテムは使えない", () => {
+    const st = pvp([ally(1)], [foe(1), foe(5)]);
+    const next = runTurn(st, [{ actor: "a1", type: "defend" }], mid, [{ actor: "b1", type: "switch", with: "b5" }]);
+    expect(next.fighters.find((f) => f.key === "b5")!.onField).toBe(true);
+    expect(() =>
+      runTurn(st, [{ actor: "a1", type: "item", itemId: 1, effect: { kind: "cure", target: "all" } }], mid, []),
+    ).toThrow("アイテム");
+  });
+
+  it("降参したらその場で負け。相手側から見ると左右と勝ち負けが入れ替わる", () => {
+    const st = pvp([ally(1)], [foe(1)]);
+    const gave = surrenderBattle(st, "enemy", "ゲスト");
+    expect(gave.result).toBe("won");
+    const guestView = mirrorBattle(gave);
+    expect(guestView.result).toBe("lost");
+    expect(guestView.fighters.find((f) => f.key === "b1")!.side).toBe("ally");
   });
 });

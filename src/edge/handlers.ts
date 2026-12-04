@@ -8,6 +8,7 @@ import { performFusion, previewFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
 import { placeInBattleIfRoom } from "@/lib/game/size";
+import { arenaCancel, arenaCommand, arenaCreate, arenaCurrent, arenaJoin, arenaSurrender, arenaTick } from "@/lib/game/arena-server";
 
 /**
  * Edge Function「game」の中身。ブラウザから { action, args } を受け取り、ゲームの処理を行う。
@@ -31,6 +32,13 @@ export type GameActions = {
   tutorial_start: Record<string, never>;
   tutorial_skip: Record<string, never>;
   choose_starter: { speciesId: number };
+  arena_current: Record<string, never>;
+  arena_create: Record<string, never>;
+  arena_cancel: { matchId: string };
+  arena_join: { code: string };
+  arena_command: { matchId: string; turn: number; commands: Command[] };
+  arena_tick: { matchId: string };
+  arena_surrender: { matchId: string };
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;
@@ -125,6 +133,21 @@ export async function handleGameAction(
       return {};
     case "choose_starter":
       return { monsterId: await chooseStarter(admin, userId, int(args.speciesId, "speciesId")) };
+    case "arena_current":
+      return arenaCurrent(admin, userId);
+    case "arena_create":
+      return arenaCreate(admin, userId);
+    case "arena_cancel":
+      return arenaCancel(admin, userId, str(args.matchId, "matchId"));
+    case "arena_join":
+      return arenaJoin(admin, userId, str(args.code, "code"));
+    case "arena_command":
+      if (!Array.isArray(args.commands)) throw new Error("commands が不正です");
+      return arenaCommand(admin, userId, str(args.matchId, "matchId"), int(args.turn, "turn"), args.commands as Command[]);
+    case "arena_tick":
+      return arenaTick(admin, userId, str(args.matchId, "matchId"));
+    case "arena_surrender":
+      return arenaSurrender(admin, userId, str(args.matchId, "matchId"));
     case "dev_grant_monster":
     case "dev_grant_perica":
     case "dev_grant_items":

@@ -9,6 +9,21 @@ import { fieldOf, fieldRoom, FIGHT, itemTargetSide, mpCostOf, reservesOf, sizeOf
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
+/** 1 ターンの結果（サーバーから返ってくるもの） */
+export type BattleTurnResult = { state: BattleState; finished: boolean; details: Record<string, unknown> };
+
+/**
+ * 戦闘のやりとりの方法（探索の戦闘なら省略。闘技場は自分で用意する）
+ *   submit: コマンドを送る。waiting なら相手を待つ（結果は poll で受け取る）
+ *   flee  : 逃げる / 降参する
+ *   poll  : 相手の行動・降参・時間切れでターンが進んでいないか、ときどき確かめる
+ */
+export type BattleTransport = {
+  submit: (cmds: Command[], state: BattleState) => Promise<{ result?: BattleTurnResult; waiting?: boolean; error?: string }>;
+  flee: (state: BattleState) => Promise<{ result?: BattleTurnResult; error?: string }>;
+  poll?: () => Promise<BattleTurnResult | null>;
+};
+
 /** 戦闘で使えるアイテム（effect は表示と対象選びに使う。実際の効果はサーバーが DB から決める） */
 export type BattleItem = { id: number; name: string; quantity: number; effect: ItemEffect; description: string };
 
@@ -123,6 +138,12 @@ export function BattleView({
   result,
   canFlee = true,
   onFinished,
+  transport,
+  fleeLabel = "逃げる",
+  fleeConfirm = "逃げますか？\n探索をあきらめることになり、この探索で拾ったアイテムと通貨は失われます。",
+  allowItems = true,
+  deadline = null,
+  resultText,
 }: {
   battleId: string;
   initial: BattleState;
@@ -135,6 +156,17 @@ export function BattleView({
   /** 「逃げる」を出すか（チュートリアルでは出さない） */
   canFlee?: boolean;
   onFinished: (details: Record<string, unknown>, state: BattleState) => void;
+  /** やりとりの方法（省略すると探索の戦闘） */
+  transport?: BattleTransport;
+  /** 「逃げる」ボタンの名前（闘技場では「降参」） */
+  fleeLabel?: string;
+  fleeConfirm?: string;
+  /** アイテムを使えるか（闘技場では使えない） */
+  allowItems?: boolean;
+  /** このターンの締め切り（闘技場）。残り時間を出す */
+  deadline?: string | null;
+  /** 終わったときの見出し（省略すると 勝利！ / 全滅… / 逃げ出した…） */
+  resultText?: (result: NonNullable<BattleState["result"]>) => string;
 }) {
   const [state, setState] = useState(initial);
   // 画面に表示する状態（演出中は、ターンの途中の状態）
@@ -227,13 +259,13 @@ export function BattleView({
     setPlaying(false);
   };
 
-  /** 逃げる（探索をあきらめる）。選びかけのコマンドは捨てる */
+  /** 逃げる（探索をあきらめる）/ 降参する。選びかけのコマンドは捨てる */
   const flee = async () => {
-    if (!confirm("逃げますか？\n探索をあきらめることになり、この探索で拾ったアイテムと通貨は失われます。")) return;
+    if (!confirm(fleeConfirm)) return;
     setBusy(true);
     setError(null);
     setAuto(false);
-    const res = await fleeAction(battleId);
+    const res = transport ? await transport.flee(state) : await fleeAction(battleId);
     setBusy(false);
     setCommands([]);
     setStep({ kind: "menu" });
@@ -249,10 +281,15 @@ export function BattleView({
   const send = async (cmds: Command[]) => {
     setBusy(true);
     setError(null);
-    const res = await battleTurnAction(battleId, cmds);
+    const res = transport ? await transport.submit(cmds, state) : await battleTurnAction(battleId, cmds);
     setBusy(false);
-    setCommands([]);
     setStep({ kind: "menu" });
+    // 相手を待つ（結果は poll で受け取る）。選んだコマンドはそのまま見せておく
+    if ("waiting" in res && res.waiting) {
+      setWaiting(true);
+      return;
+    }
+    setCommands([]);
     if (res.error || !res.result) {
       setError(res.error ?? "通信に失敗しました");
       setAuto(false);
@@ -272,6 +309,48 @@ export function BattleView({
     }
   };
 
+  // 闘技場: 相手の行動・降参・時間切れでターンが進んだら、それを見せる
+  const [waiting, setWaiting] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const pollingRef = useRef(false);
+  useEffect(() => {
+    if (!transport?.poll || playing || state.result) return;
+    const poll = transport.poll;
+    const timer = setInterval(async () => {
+      if (pollingRef.current) return;
+      pollingRef.current = true;
+      try {
+        const r = await poll();
+        const prev = stateRef.current;
+        if (!r || r.state.turn <= prev.turn) return;
+        setWaiting(false);
+        setCommands([]);
+        setStep({ kind: "menu" });
+        await play(prev, r.state);
+        setState(r.state);
+        setView(r.state);
+        if (r.finished) {
+          setAuto(false);
+          onFinished(r.details, r.state);
+        }
+      } finally {
+        pollingRef.current = false;
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transport, playing, state.result]);
+
+  // 締め切りまでの残り秒数（1 秒ごとに数え直す）
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!deadline) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [deadline]);
+  const remaining = deadline ? Math.max(0, Math.ceil((new Date(deadline).getTime() - now) / 1000)) : null;
+
   const choose = (c: Command) => {
     const next = [...commands, c];
     setStep({ kind: "menu" });
@@ -281,11 +360,11 @@ export function BattleView({
 
   // オート: 全員「戦う」（狙いはランダム）
   useEffect(() => {
-    if (!auto || busy || playing || state.result || error) return;
+    if (!auto || busy || playing || waiting || state.result || error) return;
     const t = setTimeout(() => send(field.map((f) => ({ actor: f.key, type: "fight" as const }))), 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, busy, playing, state, error]);
+  }, [auto, busy, playing, waiting, state, error]);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -298,7 +377,8 @@ export function BattleView({
 
   const targetStep = step.kind === "target" ? step : null;
 
-  const viewEnemies = view.fighters.filter((f) => f.side === "enemy");
+  // 敵は場に出ているものと倒れたもの（闘技場の相手のスタンバイは見せない）
+  const viewEnemies = view.fighters.filter((f) => f.side === "enemy" && (f.onField || f.fainted));
   const viewField = fieldOf(view, "ally").sort((a, b) => a.slot - b.slot);
   // 演出中に倒れた味方も、倒れたことが分かるように少しの間は表示しておく
   const viewAllies = playing
@@ -336,7 +416,12 @@ export function BattleView({
 
   const commandsPanel = (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      <p className="text-sm font-semibold opacity-70">{title}</p>
+      <p className="text-sm font-semibold opacity-70">
+        {title}
+        {remaining !== null && !state.result && (
+          <span className={`ml-2 ${remaining <= 10 ? "text-red-600" : ""}`}>残り {remaining} 秒</span>
+        )}
+      </p>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
       {playing ? (
         <div className="space-y-2">
@@ -346,9 +431,21 @@ export function BattleView({
           </button>
         </div>
       ) : state.result ? (
-        <p className="font-bold">{state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}</p>
+        <p className="font-bold">
+          {resultText ? resultText(state.result) : state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}
+        </p>
       ) : busy ? (
         <p className="opacity-70">行動中…</p>
+      ) : waiting ? (
+        <div className="space-y-2">
+          <p className="font-bold">相手の行動を待っています…</p>
+          <p className="text-xs opacity-70">時間切れになると、相手のモンスターは「戦う」で動きます。</p>
+          {canFlee && (
+            <button onClick={flee} className="rounded-md border border-red-500 px-3 py-1 text-sm text-red-600">
+              {fleeLabel}
+            </button>
+          )}
+        </div>
       ) : current ? (
         <>
           <p className="font-bold">{current.name} はどうする？</p>
@@ -360,14 +457,16 @@ export function BattleView({
               <CommandButton disabled={skills.length === 0} onClick={() => setStep({ kind: "skills" })}>
                 特技
               </CommandButton>
-              <CommandButton disabled={itemChosen || itemStock.length === 0} onClick={() => setStep({ kind: "items" })}>
-                アイテム
-              </CommandButton>
+              {allowItems && (
+                <CommandButton disabled={itemChosen || itemStock.length === 0} onClick={() => setStep({ kind: "items" })}>
+                  アイテム
+                </CommandButton>
+              )}
               <CommandButton onClick={() => choose({ actor: current.key, type: "defend" })}>防御</CommandButton>
               <CommandButton disabled={!reserves.some(fitsIn)} onClick={() => setStep({ kind: "switch" })}>
                 交代
               </CommandButton>
-              {canFlee && <CommandButton onClick={flee}>逃げる</CommandButton>}
+              {canFlee && <CommandButton onClick={flee}>{fleeLabel}</CommandButton>}
               {commands.length > 0 && <CommandButton onClick={() => setCommands(commands.slice(0, -1))}>ひとつ戻る</CommandButton>}
             </div>
           )}
