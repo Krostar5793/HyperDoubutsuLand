@@ -47,7 +47,16 @@ async function uploadImage(file: File): Promise<string> {
   return path;
 }
 
-export function UiEditor({ initialLayouts, sampleImage }: { initialLayouts: ScreenLayout[]; sampleImage: string | null }) {
+export function UiEditor({
+  initialLayouts,
+  sampleImage,
+  onOpenTexts,
+}: {
+  initialLayouts: ScreenLayout[];
+  sampleImage: string | null;
+  /** 「テキスト」（探索の記録・宝箱などの文章）の編集を開く */
+  onOpenTexts?: () => void;
+}) {
   const [layouts, setLayouts] = useState<Record<string, ScreenLayout>>(() =>
     Object.fromEntries(initialLayouts.map((l) => [l.key, l])),
   );
@@ -305,6 +314,11 @@ export function UiEditor({ initialLayouts, sampleImage }: { initialLayouts: Scre
       <header className="flex flex-wrap items-center gap-2 border-b border-black/10 bg-white px-4 py-2 dark:border-white/15 dark:bg-neutral-950">
         <AdminNav current="ui" />
         <span className="mx-2 h-6 w-px bg-black/10 dark:bg-white/15" />
+        {onOpenTexts && (
+          <button onClick={onOpenTexts} className="rounded border border-emerald-600 px-2 py-1 text-sm text-emerald-700 dark:text-emerald-400">
+            テキスト
+          </button>
+        )}
         <select
           value={screen}
           onChange={(e) => {

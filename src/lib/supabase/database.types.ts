@@ -317,6 +317,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Game_Texts": {
+                  Row: {
+                    "key": string,"updated_at": string,"value": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "key": string,"updated_at"?: string,"value": string
+                  }
+                  Update: {
+                    "key"?: string,"updated_at"?: string,"value"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Guide_Pages": {
                   Row: {
                     "body": string,"key": string,"show_in_help": boolean,"sort_order": number,"title": string
@@ -866,6 +880,9 @@ isOneToOne: false
                            },
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
+                           },
+"save_game_texts":
+{ Args: { "p_texts": Json }; Returns: undefined
                            },
 "save_item":
 { Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number

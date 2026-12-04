@@ -11,6 +11,7 @@ import { chooseStarterAction } from "../../welcome/actions";
 import { loadBoardAction } from "../../monsters/actions";
 import { MonsterBoard, type BoardMonster } from "../../monsters/MonsterBoard";
 import { advanceAction, loadBattleAction, retreatAction } from "../actions";
+import { useText, type TextFn } from "@/components/GameTexts";
 import { BattleView } from "./BattleView";
 import { ClearedChests } from "./ClearedChests";
 import { ExploreItemPanel } from "./ExploreItemPanel";
@@ -33,42 +34,40 @@ type BattleSummary = {
 /** 1 マス進むまでの間隔（ミリ秒） */
 const STEP_INTERVAL = 900;
 
-function describe(e: LogEntry, names: Names): string {
+/** 探索の記録 1 行ぶんの文章（文章は UI エディタの「テキスト」で変えられる） */
+function describe(e: LogEntry, names: Names, t: TextFn): string {
   const sp = (id: number) => names.species[id] ?? `モンスター#${id}`;
+  const enemiesOf = (list: { species_id: number; level: number }[]) => list.map((x) => `${sp(x.species_id)} Lv${x.level}`).join("、");
   switch (e.type) {
     case "nothing":
-      return "何も見つからなかった。";
+      return t("log.nothing");
     case "choice":
-      return "分かれ道があった。（選択イベントは準備中）";
+      return t("log.choice");
     case "retreat":
-      return "探索を切り上げて引き返した。";
+      return t("log.retreat");
     case "loot": {
-      // 宝箱の中身は、クリアしてから開けるまで分からない（以前の記録には中身が入っている）
-      if (e.source === "chest" && !e.gain) {
-        return e.found === false ? "宝箱を見つけた！ …しかし空っぽだった。" : "宝箱を見つけた！ 中身はクリアしてからのお楽しみ。";
-      }
-      const where = e.source === "chest" ? "宝箱を開けた！" : "何か落ちている！";
-      if (!e.gain) return `${where} …中身は空っぽだった。`;
+      // 宝箱の中身は、クリアしてから開けるまで分からない
+      if (e.source === "chest" && !e.gain) return t(e.found === false ? "log.chest_empty" : "log.chest");
+      if (!e.gain) return t("log.field_empty");
       const what =
         "item_id" in e.gain
           ? `${names.items[e.gain.item_id] ?? "アイテム"} ×${e.gain.quantity}`
           : `${e.gain.quantity.toLocaleString()} ${names.currencies[e.gain.currency_code] ?? e.gain.currency_code}`;
-      return `${where} ${what} を手に入れた。`;
+      // 以前の記録には、宝箱にも中身が入っている
+      if (e.source === "chest") return `宝箱を開けた！ ${what} を手に入れた。`;
+      return t("log.field", { what });
     }
-    case "battle_start": {
-      const enemies = e.enemies.map((x) => `${sp(x.species_id)} Lv${x.level}`).join("、");
-      return e.boss ? `ボス ${enemies} が立ちはだかる！` : `${enemies} が現れた！`;
-    }
+    case "battle_start":
+      return t(e.boss ? "log.boss" : "log.battle", { enemies: enemiesOf(e.enemies) });
     case "battle_end": {
-      if (e.outcome === "lose") return "パーティは全滅してしまった…";
-      if (e.outcome === "flee") return "戦闘から逃げ出して、探索をあきらめた。";
-      const join = e.recruited ? ` ${sp(e.recruited.species_id)} Lv${e.recruited.level} が仲間になった！` : "";
-      return `戦闘に勝利した。${join}`;
+      if (e.outcome === "lose") return t("log.lose");
+      if (e.outcome === "flee") return t("log.flee");
+      const join = e.recruited ? ` ${t("log.recruited", { monster: `${sp(e.recruited.species_id)} Lv${e.recruited.level}` })}` : "";
+      return `${t("log.win")}${join}`;
     }
-    case "battle": {
-      const enemies = e.enemies.map((x) => `${sp(x.species_id)} Lv${x.level}`).join("、");
-      return `${enemies} と戦った。（${e.outcome === "win" ? "勝利" : "敗北"}）`;
-    }
+    case "battle":
+      // 以前の版の記録（表示のためだけに残す）
+      return `${enemiesOf(e.enemies)} と戦った。（${e.outcome === "win" ? "勝利" : "敗北"}）`;
   }
 }
 
@@ -98,6 +97,7 @@ export function ExpeditionRunner({
   /** チュートリアル中なら、ガイドと最初のモンスターの候補 */
   tutorial: { guides: Record<string, Guide>; starterOptions: StarterOption[] } | null;
 }) {
+  const t = useText();
   // チュートリアルのガイド（表示待ちの列）と、すでに見たガイド
   const [guideQueue, setGuideQueue] = useState<Guide[]>(() =>
     tutorial && initial.log.length === 0 ? (["intro", "explore"].map((k) => tutorial.guides[k]).filter(Boolean)) : [],
@@ -233,7 +233,7 @@ export function ExpeditionRunner({
   }
 
   const retreat = async () => {
-    if (!confirm("引き返しますか？ここまでに拾ったものは持ち帰れますが、クリア報酬はもらえません。")) return;
+    if (!confirm(t("explore.retreat_confirm"))) return;
     setBusy(true);
     const res = await retreatAction(expeditionId);
     setBusy(false);
@@ -254,23 +254,24 @@ export function ExpeditionRunner({
   if (battle) {
     const resultPanel = summary && (
       <div className="flex h-full flex-col gap-2 text-sm">
-        <p className="text-lg font-bold">{summary.outcome === "won" ? "戦闘に勝利した！" : summary.outcome === "fled" ? "戦闘から逃げ出した…" : "パーティは全滅してしまった…"}</p>
-        {summary.outcome === "fled" && <p>探索をあきらめた。この探索で拾ったアイテムと通貨は失われた。</p>}
+        <p className="text-lg font-bold">{t(summary.outcome === "won" ? "battle.won" : summary.outcome === "fled" ? "battle.fled" : "battle.lost")}</p>
+        {summary.outcome === "fled" && <p>{t("battle.fled_body")}</p>}
         {summary.exp.length > 0 && (
           <p>
             {summary.exp
-              .map((e) => `${e.name} +${e.amount.toLocaleString()} EXP${e.levels ? `（Lv が ${e.levels} 上がった！）` : ""}`)
+              .map((e) => `${t("battle.exp", { name: e.name, exp: e.amount.toLocaleString() })}${e.levels ? t("battle.level_up", { levels: e.levels }) : ""}`)
               .join("　")}
           </p>
         )}
         {summary.recruited && (
           <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-            {summary.recruited} が仲間になった！{summary.inStorage && "（控えがいっぱいなので預り所へ）"}
+            {t("battle.recruited", { monster: summary.recruited })}
+            {summary.inStorage && t("battle.recruited_storage")}
           </p>
         )}
         <div className="mt-auto">
           <button onClick={closeBattle} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
-            {status === "exploring" ? "探索を続ける" : "結果を見る"}
+            {t(status === "exploring" ? "battle.continue" : "battle.to_result")}
           </button>
         </div>
       </div>
@@ -297,7 +298,7 @@ export function ExpeditionRunner({
     <div className="space-y-4">
       <div className="flex items-baseline justify-between gap-3">
         <h1 className="text-2xl font-bold">{areaName}</h1>
-        <span className="text-sm tabular-nums opacity-70">{atBoss ? "ボス" : `${position} / ${totalSquares} マス`}</span>
+        <span className="text-sm tabular-nums opacity-70">{atBoss ? t("log.boss_square") : t("explore.progress", { position, total: totalSquares })}</span>
       </div>
 
       <div
@@ -311,13 +312,13 @@ export function ExpeditionRunner({
       </div>
 
       <ol className="max-h-[400px] space-y-2 overflow-y-auto rounded-xl border border-black/10 p-3 text-sm dark:border-white/15">
-        {log.length === 0 && <li className="opacity-60">探索を始めます…</li>}
+        {log.length === 0 && <li className="opacity-60">{t("log.start")}</li>}
         {log.map((e, i) => (
           <li key={i} className="flex gap-2">
             <span className="w-14 shrink-0 text-xs tabular-nums opacity-50">
-              {"boss" in e && e.boss ? "ボス" : e.type === "retreat" || e.type === "battle_end" ? "" : `${e.position} マス目`}
+              {"boss" in e && e.boss ? t("log.boss_square") : e.type === "retreat" || e.type === "battle_end" ? "" : t("log.square", { position: e.position })}
             </span>
-            <span>{describe(e, names)}</span>
+            <span>{describe(e, names, t)}</span>
           </li>
         ))}
         <li ref={logEnd} />
@@ -335,7 +336,7 @@ export function ExpeditionRunner({
       {guideModal}
       {board && status === "exploring" && paused && (
         <div className="max-h-[360px] overflow-y-auto rounded-xl border border-emerald-500 p-3">
-          <p className="mb-2 text-sm opacity-70">探索中は、編成の入れ替えとリリースができます。次の戦闘からこの編成で戦います。</p>
+          <p className="mb-2 text-sm opacity-70">{t("explore.party_note")}</p>
           <MonsterBoard monsters={board.monsters} boxCapacity={board.boxCapacity} embedded onChanged={openBoard} />
         </div>
       )}
@@ -354,7 +355,7 @@ export function ExpeditionRunner({
             }}
             className="flex-1 rounded-md bg-emerald-600 px-4 py-3 font-medium text-white hover:bg-emerald-700"
           >
-            {paused ? "再開" : "ポーズ"}
+            {t(paused ? "explore.resume" : "explore.pause")}
           </button>
           {paused && (
             <button
@@ -365,7 +366,7 @@ export function ExpeditionRunner({
               }}
               className="flex-1 rounded-md border border-emerald-600 px-4 py-3 font-medium text-emerald-700 dark:text-emerald-400"
             >
-              {board ? "編成を閉じる" : "編成"}
+              {t(board ? "explore.party_close" : "explore.party")}
             </button>
           )}
           {paused && (
@@ -376,7 +377,7 @@ export function ExpeditionRunner({
               }}
               className="flex-1 rounded-md border border-sky-600 px-4 py-3 font-medium text-sky-700 dark:text-sky-400"
             >
-              {itemsOpen ? "アイテムを閉じる" : "アイテム"}
+              {t(itemsOpen ? "explore.items_close" : "explore.items")}
             </button>
           )}
           {paused && !tutorial && (
@@ -385,32 +386,32 @@ export function ExpeditionRunner({
               onClick={retreat}
               className="flex-1 rounded-md border border-red-600 px-4 py-3 font-medium text-red-700 disabled:opacity-50 dark:text-red-400"
             >
-              引き返す
+              {t("explore.retreat")}
             </button>
           )}
         </div>
       ) : (
         <div className="space-y-3 rounded-xl bg-black/5 p-4 dark:bg-white/10">
           <p className="text-lg font-bold">
-            {status === "cleared" && (tutorial ? "チュートリアルクリア！" : "探索クリア！")}
-            {status === "failed" && "全滅してしまった…"}
-            {status === "retreated" && "探索から戻った"}
-            {status === "abandoned" && "探索をあきらめた…"}
+            {status === "cleared" && t(tutorial ? "result.cleared_tutorial" : "result.cleared")}
+            {status === "failed" && t("result.failed")}
+            {status === "retreated" && t("result.retreated")}
+            {status === "abandoned" && t("result.abandoned")}
           </p>
           <p className="text-sm">
-            {status === "cleared" && `拾ったものとクリア報酬 ${clearAmount.toLocaleString()} P を受け取った。`}
-            {status === "retreated" && chestsFound > 0 && "宝箱は持ち帰れなかった…（宝箱はクリアしたときだけ開けられる）"}
-            {status === "failed" && "この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
-            {status === "retreated" && "拾ったものを持ち帰った。"}
-            {status === "abandoned" && "戦闘から逃げ出した。この探索で拾ったアイテムと通貨は失われた。仲間になったモンスターは無事だ。"}
+            {status === "cleared" && t("result.cleared_body", { amount: clearAmount.toLocaleString() })}
+            {status === "retreated" && chestsFound > 0 && t("result.retreated_chests")}
+            {status === "failed" && t("result.failed_body")}
+            {status === "retreated" && t("result.retreated_body")}
+            {status === "abandoned" && t("result.abandoned_body")}
           </p>
           {status === "cleared" && <ClearedChests expeditionId={expeditionId} />}
           <div className="flex gap-2">
             <Link href="/explore" className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
-              エリア選択へ
+              {t("result.to_areas")}
             </Link>
             <Link href="/monsters" className="rounded-md border border-black/20 px-4 py-2 dark:border-white/20">
-              モンスターを見る
+              {t("result.to_monsters")}
             </Link>
           </div>
         </div>

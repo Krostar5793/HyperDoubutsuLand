@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useStatusIcons } from "@/components/card/StatusIcons";
+import { useText } from "@/components/GameTexts";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -45,6 +46,7 @@ export function ChestIcon({ open, size, imagePath }: { open: boolean; size: numb
  */
 export function TreasureChests({ chestIds, size = 72 }: { chestIds: number[]; size?: number }) {
   const icons = useStatusIcons();
+  const t = useText();
   const [opened, setOpened] = useState<Record<number, Contents>>({});
   const [opening, setOpening] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export function TreasureChests({ chestIds, size = 72 }: { chestIds: number[]; si
               <button
                 disabled={!!c || opening !== null}
                 onClick={() => open(id)}
-                title={c ? undefined : "押して開ける"}
+                title={c ? undefined : t("chest.hint")}
                 className={`flex flex-col items-center gap-1 rounded-xl p-2 ${c ? "bg-amber-50 dark:bg-amber-950/40" : "hover:-translate-y-0.5 hover:bg-black/5 dark:hover:bg-white/10"} transition`}
                 style={{ width: size + 40 }}
               >
@@ -103,10 +105,12 @@ export function TreasureChests({ chestIds, size = 72 }: { chestIds: number[]; si
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={publicImageUrl(c.imagePath)!} alt="" className="h-5 w-5 object-contain" />
                     )}
-                    {c.currency ? `${c.quantity.toLocaleString()} ${c.name}` : `${c.name} ×${c.quantity}`}
+                    {c.currency
+                      ? t("chest.currency", { quantity: c.quantity.toLocaleString(), unit: c.name })
+                      : t("chest.item", { item: c.name, quantity: c.quantity })}
                   </span>
                 ) : (
-                  <span className="text-xs opacity-60">{opening === id ? "開けています…" : "？？？"}</span>
+                  <span className="text-xs opacity-60">{t(opening === id ? "chest.opening" : "chest.unknown")}</span>
                 )}
               </button>
             </li>
@@ -120,7 +124,7 @@ export function TreasureChests({ chestIds, size = 72 }: { chestIds: number[]; si
           disabled={opening !== null}
           className="rounded-md border border-amber-600 px-3 py-1.5 text-sm font-semibold text-amber-800 disabled:opacity-50 dark:text-amber-300"
         >
-          全部開ける（{left} 個）
+          {t("chest.open_all", { count: left })}
         </button>
       )}
     </div>

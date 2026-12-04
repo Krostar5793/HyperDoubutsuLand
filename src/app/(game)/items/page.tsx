@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useText } from "@/components/GameTexts";
 import { TreasureChests } from "@/components/TreasureChests";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { describeItemEffect } from "@/lib/game/items";
@@ -11,10 +12,11 @@ import { UseItemButton } from "./UseItemButton";
 /** 未開封の宝箱。開けたあとも、画面を移動するまでは開いた宝箱として残す */
 function UnopenedChests({ ids }: { ids: number[] }) {
   const [shown] = useState(ids);
+  const t = useText();
   if (shown.length === 0) return null;
   return (
     <section className="space-y-2 rounded-xl border-2 border-amber-400 bg-amber-50/60 p-3 dark:bg-amber-950/30">
-      <h2 className="font-bold text-amber-900 dark:text-amber-200">未開封の宝箱 {shown.length} 個</h2>
+      <h2 className="font-bold text-amber-900 dark:text-amber-200">{t("chest.unopened", { count: shown.length })}</h2>
       <TreasureChests chestIds={shown} size={56} />
     </section>
   );
