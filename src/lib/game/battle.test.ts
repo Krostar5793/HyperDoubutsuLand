@@ -543,3 +543,18 @@ describe("作戦とオートスイッチ（自動の行動）", () => {
     expect(pick(make({ skillIds: [1], autoOff: [1] }, weakFoe))).toMatchObject({ type: "fight" });
   });
 });
+
+describe("戦闘中にまとめて切り替えた作戦", () => {
+  it("コマンドの作戦が、複数回行動の 2 回目からに使われる", () => {
+    const st = createBattle({
+      allies: [ally(1, { skillIds: [2], multiAction: { min: 2, max: 2, chance: 0 } })],
+      enemies: [enemy(1, { stats: stats({ hp: 5000 }) })],
+      skills: [fire, weaken, heal],
+      statusEffects: effects,
+      boss: false,
+    });
+    // なんかがんばれ: 2 回目は にらみつける / とくぎつかうな: 2 回目も「戦う」
+    expect(runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid).log[0].join()).toContain("にらみつける");
+    expect(runTurn(st, [{ actor: "a1", type: "fight", target: "e1", tactic: "no_skills" }], mid).log[0].join()).not.toContain("にらみつける");
+  });
+});

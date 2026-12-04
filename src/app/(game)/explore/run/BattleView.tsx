@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { autoCommand, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -199,6 +199,23 @@ export function BattleView({
   const [busy, setBusy] = useState(false);
   /** オート: しない / ラッシュ（全員「戦う」）/ 作戦どおり（モンスターごとの作戦とオートスイッチで選ぶ） */
   const [auto, setAuto] = useState<AutoMode>("off");
+  /** 戦闘中にまとめて切り替えた作戦（individual ならモンスターごとの作戦）。次の戦闘でも同じにする */
+  const [teamTactic, setTeamTacticState] = useState<"individual" | Tactic>(() => {
+    try {
+      const v = localStorage.getItem("battleTactic");
+      return v && v in TACTICS ? (v as Tactic) : "individual";
+    } catch {
+      return "individual";
+    }
+  });
+  const setTeamTactic = (v: "individual" | Tactic) => {
+    setTeamTacticState(v);
+    try {
+      localStorage.setItem("battleTactic", v);
+    } catch {
+      // 保存できなくても続ける
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [itemStock, setItemStock] = useState(items);
   const logEnd = useRef<HTMLLIElement>(null);
@@ -281,7 +298,9 @@ export function BattleView({
     onFinished(res.result.details, res.result.state);
   };
 
-  const send = async (cmds: Command[]) => {
+  const send = async (picked: Command[]) => {
+    // まとめて切り替えた作戦は、複数回行動の 2 回目からの自動の行動にも使うので、コマンドに付けて送る
+    const cmds = teamTactic === "individual" ? picked : picked.map((c) => ({ ...c, tactic: teamTactic }));
     setBusy(true);
     setError(null);
     const res = transport ? await transport.submit(cmds, state) : await battleTurnAction(battleId, cmds);
@@ -368,14 +387,16 @@ export function BattleView({
       () =>
         send(
           field.map((f): Command =>
-            auto === "tactics" ? (autoCommand(state, f) ?? { actor: f.key, type: "fight" }) : { actor: f.key, type: "fight" },
+            auto === "tactics"
+              ? (autoCommand(state, teamTactic === "individual" ? f : { ...f, tactic: teamTactic }) ?? { actor: f.key, type: "fight" })
+              : { actor: f.key, type: "fight" },
           ),
         ),
       600,
     );
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, busy, playing, waiting, state, error]);
+  }, [auto, teamTactic, busy, playing, waiting, state, error]);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -604,6 +625,23 @@ export function BattleView({
             <option value="off">しない</option>
             <option value="rush">ラッシュ（全員「{FIGHT.name}」）</option>
             <option value="tactics">作戦どおり</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          作戦
+          <select
+            value={teamTactic}
+            onChange={(e) => setTeamTactic(e.target.value as "individual" | Tactic)}
+            disabled={!!state.result}
+            className="rounded border border-black/20 bg-transparent px-1 py-0.5 dark:border-white/20"
+            title="オート「作戦どおり」と、複数回行動の 2 回目からの自動の行動に使います"
+          >
+            <option value="individual">それぞれの作戦</option>
+            {(Object.keys(TACTICS) as Tactic[]).map((k) => (
+              <option key={k} value={k}>
+                みんな{TACTICS[k]}
+              </option>
+            ))}
           </select>
         </label>
         {allies.some((a) => !a.onField) && (

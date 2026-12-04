@@ -21297,6 +21297,15 @@ function hitSpecsFor(actor, skill) {
   const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
   return [skill.hits, passive].filter((x) => !!x);
 }
+var TACTICS = {
+  balanced: "なんかがんばれ",
+  aggressive: "ガンガンいこうぜ",
+  careful: "いのちだいじに",
+  support: "サポートまかせた",
+  weaken: "せんりょくけずれ",
+  no_skills: "とくぎつかうな",
+  no_mp: "MPつかうな"
+};
 var CAREFUL_HP_RATE = 0.5;
 var Recorder = class {
   constructor() {
@@ -21476,9 +21485,10 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     act(s, actor, c, log, random);
     s.result = judge(s);
     const extra = rollCount(actor.multiAction, random) - 1;
+    const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
     for (let i = 0; i < extra; i++) {
       if (s.result || actor.fainted || !actor.onField) break;
-      const auto = autoCommand(s, actor);
+      const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);
       if (!auto) break;
       act(s, actor, auto, log, random, true);
       s.result = judge(s);
@@ -21893,7 +21903,7 @@ function autoCommand(s, actor) {
   const off = new Set(actor.autoOff ?? []);
   const usable = [
     FIGHT,
-    ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp).filter((sk) => tactic !== "no_skills").filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0)
+    ...(tactic === "no_skills" ? [] : actor.skillIds).map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp).filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0)
   ];
   const candidates = [];
   for (const skill of usable) {

@@ -267,13 +267,17 @@ class Recorder {
   }
 }
 
-export type Command =
+/**
+ * コマンド。tactic は、戦闘中にまとめて切り替えた作戦（複数回行動の 2 回目からの自動の行動に使う。なければモンスターの作戦）
+ */
+export type Command = (
   | { actor: string; type: "fight"; target?: string }
   | { actor: string; type: "skill"; skillId: number; target?: string }
   /** itemName・effect はサーバーが DB から入れる（画面から送るのは itemId と target だけ） */
   | { actor: string; type: "item"; itemId: number; itemName?: string; effect?: ItemEffect; target?: string }
   | { actor: string; type: "defend" }
-  | { actor: string; type: "switch"; with: string };
+  | { actor: string; type: "switch"; with: string }
+) & { tactic?: Tactic };
 
 export type FighterInput = Omit<Fighter, "onField" | "fainted" | "defending" | "downs" | "hp" | "mp"> & {
   hp?: number;
@@ -501,9 +505,11 @@ export function runTurn(
     s.result = judge(s);
     // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ
     const extra = rollCount(actor.multiAction, random) - 1;
+    // 戦闘中にまとめて切り替えた作戦があれば、そちらで考える
+    const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : undefined;
     for (let i = 0; i < extra; i++) {
       if (s.result || actor.fainted || !actor.onField) break;
-      const auto = autoCommand(s, actor);
+      const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);
       if (!auto) break;
       act(s, actor, auto, log, random, true);
       s.result = judge(s);
