@@ -1,6 +1,7 @@
 "use client";
 
 import { AdminNav } from "@/components/admin/AdminNav";
+import { enemyExp } from "@/lib/game/battle";
 import { statsAt } from "@/lib/game/growth";
 import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
@@ -12,7 +13,7 @@ export default function SpeciesImagesPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
     const [{ data: species }, { data: skills }, { data: speciesSkills }, sizeRules, { data: ranks }] = await Promise.all([
-      supabase.from("Monster_Species").select("id, name, rank, image_path, size, hp, mp, atk, def, int, spd").order("id"),
+      supabase.from("Monster_Species").select("id, name, rank, image_path, size, hp, mp, atk, def, int, spd, exp_multiplier").order("id"),
       supabase.from("Skills").select("id, name, slot_cost, mp_cost").order("id"),
       supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
       loadSizeRules(supabase),
@@ -24,6 +25,9 @@ export default function SpeciesImagesPage() {
       ...s,
       // Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率は入れる）
       baseStats: statsAt(s, { level: 1, ...noAlloc }, rankTable),
+      expMultiplier: Number(s.exp_multiplier),
+      // Lv10 の敵として倒したときの経験値（倍率 1 のとき。ランクが空なら出さない）
+      expAt10: s.rank ? enemyExp({ level: 10, rank: s.rank, expMultiplier: 1 }, rankTable) : null,
       lv50Stats: applySizeRates(statsAt(s, { level: 50, ...noAlloc }, rankTable), sizeOf(s), sizeRules),
       // 枠の数はサイズの決まり（Size_Rules）から。決まりがなければ 5（DB の skill_slots_for_species と同じ）
       skillSlots: sizeRules.get(sizeOf(s))?.skill_slots ?? 5,

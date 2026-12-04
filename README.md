@@ -54,7 +54,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 | `/welcome` | 初回ログイン時: チュートリアルを遊ぶかスキップするか |
 | `/welcome/starter` | スキップしたとき: 最初のモンスターを選ぶ |
 | `/admin/ui` | UI エディタ（管理者のみ） |
-| `/admin/species` | 図鑑の画像・サイズ・初期の特技の登録、初期値と Lv50 のステータスの確認（管理者のみ） |
+| `/admin/species` | 図鑑の画像・サイズ・倒したときの経験値の倍率・初期の特技の登録、初期値と Lv50 のステータスの確認（管理者のみ） |
 | `/admin/skills` | 特技エディタ（管理者のみ） |
 | `/admin/status-effects` | 状態異常エディタ（管理者のみ） |
 | `/admin/items` | アイテムエディタ（管理者のみ） |

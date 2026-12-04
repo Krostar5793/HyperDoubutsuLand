@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
-import { setSpeciesImageAction, setSpeciesSizeAction } from "./actions";
+import { setSpeciesExpMultiplierAction, setSpeciesImageAction, setSpeciesSizeAction } from "./actions";
 import { PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import type { Stats } from "@/lib/game/growth";
 
@@ -28,6 +28,10 @@ type Species = {
   baseStats: Stats;
   /** Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率込み） */
   lv50Stats: Stats;
+  /** 倒したときの経験値の倍率 */
+  expMultiplier: number;
+  /** Lv10 の敵として倒したときの経験値（倍率 1 のとき） */
+  expAt10: number | null;
   skillIds: number[];
 };
 
@@ -81,6 +85,26 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
         ? { text: res.error, error: true }
         : { text: `${s.name} のサイズを ${size} にしました${res.moved ? `（編成からはみ出した ${res.moved} 体を控えへ移しました）` : ""}` },
     );
+  };
+
+  // 経験値の倍率の入力中の文字（種族 id → 文字）
+  const [expText, setExpText] = useState<Record<number, string>>({});
+  const saveExp = async (s: Species) => {
+    const v = Number(expText[s.id]);
+    if (!(expText[s.id] ?? "").trim() || !Number.isFinite(v) || v <= 0) {
+      setMessage({ text: "経験値の倍率は 0 より大きい数字にしてください", error: true });
+      return;
+    }
+    setBusy(s.id);
+    const res = await setSpeciesExpMultiplierAction(s.id, v);
+    setBusy(null);
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setExpText((t) => {
+      const next = { ...t };
+      delete next[s.id];
+      return next;
+    });
+    setMessage({ text: `${s.name} の経験値の倍率を ${v} 倍にしました` });
   };
 
   const clear = async (s: Species) => {
@@ -139,6 +163,27 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
               </select>
               <span className="text-xs opacity-60">特技 {s.skillSlots} 枠</span>
             </label>
+            <div className="flex flex-wrap items-center justify-center gap-1 text-sm">
+              <span>経験値 ×</span>
+              <input
+                type="number"
+                min={0.05}
+                step={0.1}
+                value={expText[s.id] ?? String(s.expMultiplier)}
+                onChange={(e) => setExpText((t) => ({ ...t, [s.id]: e.target.value }))}
+                className="w-16 rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900"
+              />
+              {expText[s.id] !== undefined && Number(expText[s.id]) !== s.expMultiplier && (
+                <button onClick={() => saveExp(s)} disabled={busy !== null} className="rounded bg-emerald-600 px-2 py-0.5 text-xs text-white">
+                  保存
+                </button>
+              )}
+              {s.expAt10 !== null && (
+                <span className="w-full text-center text-[11px] opacity-60">
+                  Lv10 で倒すと {Math.floor(s.expAt10 * (Number(expText[s.id] ?? s.expMultiplier) || 0)).toLocaleString()} EXP
+                </span>
+              )}
+            </div>
             <label className="cursor-pointer rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">
               {busy === s.id ? "アップロード中…" : s.image_path ? "画像を変える" : "画像を選ぶ"}
               <input

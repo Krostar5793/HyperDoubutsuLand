@@ -1058,6 +1058,9 @@ isOneToOne: false
 "set_arena_slot":
 { Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined
                            },
+"set_species_exp_multiplier":
+{ Args: { "p_multiplier": number,"p_species_id": number }; Returns: undefined
+                           },
 "set_species_image":
 { Args: { "p_path": string,"p_species_id": number }; Returns: undefined
                            },

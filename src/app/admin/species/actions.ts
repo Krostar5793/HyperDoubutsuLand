@@ -17,3 +17,11 @@ export async function setSpeciesSizeAction(speciesId: number, size: number): Pro
   notifyChanged();
   return { moved: data ?? 0 };
 }
+
+/** 種族の「倒したときの経験値の倍率」を変える（DB 関数が管理者かどうかを確認する） */
+export async function setSpeciesExpMultiplierAction(speciesId: number, multiplier: number): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("set_species_exp_multiplier", { p_species_id: speciesId, p_multiplier: multiplier });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}
