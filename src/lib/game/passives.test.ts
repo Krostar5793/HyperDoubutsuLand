@@ -8,6 +8,7 @@ import {
   modifiedPower,
   pericaRateOf,
   skillModsOf,
+  stepResist,
   type PassiveRow,
 } from "./passives";
 
@@ -76,5 +77,39 @@ describe("パッシブ特技", () => {
     expect(expRateOf([row({ effect_type: "exp_rate", value: 50 }), row({ effect_type: "exp_rate", value: 25 })])).toBe(1.75);
     expect(pericaRateOf([row({ effect_type: "perica_rate", value: 30 })])).toBe(1.3);
     expect(pericaRateOf([])).toBe(1);
+  });
+});
+
+describe("状態異常の耐性の段階変化", () => {
+  const step = (id: number | null, value: number) => row({ effect_type: "status_resist_step", status_effect_id: id, value });
+
+  it("段階ぶん上下する（上限は無効、下限は弱点）", () => {
+    expect(stepResist("normal", 2)).toBe("adapt");
+    expect(stepResist("adapt", 3)).toBe("immune");
+    expect(stepResist("normal", -1)).toBe("weak");
+    expect(stepResist("normal", -5)).toBe("weak");
+  });
+
+  it("無効を超えたぶんは、下がる段階を打ち消す（無効+1 に −2 → 適応）", () => {
+    const r = applyPassiveResist({ "1": "immune" }, [step(1, 1), step(1, -2)], "status_resist");
+    expect(r["1"]).toBe("adapt");
+    const r2 = applyPassiveResist({ "1": "adapt" }, [step(1, 3), step(1, -2)], "status_resist");
+    expect(r2["1"]).toBe("immune"); // 適応 +3 = 無効+2、−2 で無効
+  });
+
+  it("指定の耐性を反映してから動かす。空ならすべての状態異常", () => {
+    const r = applyPassiveResist(
+      { "1": "weak" },
+      [row({ effect_type: "status_resist", status_effect_id: 2, level: "resist" }), step(null, 1)],
+      "status_resist",
+      [1, 2, 3],
+    );
+    expect(r).toEqual({ "1": "normal", "2": "adapt", "3": "resist" });
+  });
+
+  it("反射は上げてもそのまま。下げると無効から数える。属性の耐性には効かない", () => {
+    expect(stepResist("reflect", 2)).toBe("reflect");
+    expect(stepResist("reflect", -1)).toBe("adapt");
+    expect(applyPassiveResist({ "1": "normal" }, [step(1, 2)], "element_resist")["1"]).toBe("normal");
   });
 });

@@ -56,6 +56,8 @@ export function applyPassiveResist(
   base: Record<string, ResistanceLevelCode>,
   passives: PassiveRow[],
   kind: "element_resist" | "status_resist",
+  /** 状態異常の段階変化で「すべての状態異常」を対象にするときの、状態異常の id の一覧 */
+  allStatusIds: number[] = [],
 ): Record<string, ResistanceLevelCode> {
   const overrides: Record<string, ResistanceLevelCode> = {};
   for (const p of passives) {
@@ -65,7 +67,45 @@ export function applyPassiveResist(
     const cur = overrides[id];
     if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
   }
-  return { ...base, ...overrides };
+  const result = { ...base, ...overrides };
+  if (kind === "status_resist") return applyStatusResistSteps(result, passives, allStatusIds);
+  return result;
+}
+
+/** 段階で動かすときの並び（弱点 → 無効）。上げても無効より上にはならない */
+const LADDER: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "immune"];
+
+/**
+ * 状態異常の耐性の段階変化（status_resist_step。value = 段階。マイナスで下がる。status_effect_id が空ならすべての状態異常）。
+ * 指定（status_resist）を反映したあとの耐性から、同じ状態異常の段階をすべて足して動かす。
+ * 上限は無効。無効を超えたぶんは数えておき、下がる段階をそのぶん打ち消す（無効+1 に −2 → 適応）。
+ * 反射はそのまま（下がるときだけ、無効から数える）。下限は弱点
+ */
+export function applyStatusResistSteps(
+  base: Record<string, ResistanceLevelCode>,
+  passives: PassiveRow[],
+  allStatusIds: number[] = [],
+): Record<string, ResistanceLevelCode> {
+  const steps = passives.filter((p) => p.effect_type === "status_resist_step" && num(p.value) !== 0);
+  if (steps.length === 0) return base;
+  const total = new Map<string, number>();
+  for (const p of steps) {
+    const ids = p.status_effect_id !== null ? [p.status_effect_id] : allStatusIds;
+    for (const id of ids) total.set(String(id), (total.get(String(id)) ?? 0) + Math.trunc(num(p.value)));
+  }
+  const result = { ...base };
+  for (const [id, n] of total) result[id] = stepResist(base[id] ?? "normal", n);
+  return result;
+}
+
+/** 耐性を n 段階動かす（上限は無効。超えたぶんは下げる段階の打ち消しに使われる） */
+export function stepResist(level: ResistanceLevelCode, n: number): ResistanceLevelCode {
+  if (level === "reflect" || level === "absorb") {
+    if (n >= 0) return level;
+    level = "immune";
+  }
+  const i = LADDER.indexOf(level) + n;
+  return LADDER[Math.max(0, Math.min(LADDER.length - 1, i))];
 }
 
 export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
@@ -197,7 +237,8 @@ export async function partyPericaRate(supabase: Client, userId: string) {
 export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   stat: "ステータスが変わる",
   element_resist: "属性への耐性",
-  status_resist: "状態異常への耐性",
+  status_resist: "状態異常への耐性（指定）",
+  status_resist_step: "状態異常への耐性（段階）",
   skill_mp: "特技の消費 MP が減る",
   skill_power: "特技の威力が上がる",
   skill_chance: "特技の追加効果が付きやすくなる",
@@ -231,6 +272,8 @@ export function describePassive(
       return `${names.elements?.[p.element_id ?? ""] ?? "？"}属性に「${level(p.level)}」`;
     case "status_resist":
       return `${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}に「${level(p.level)}」`;
+    case "status_resist_step":
+      return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "skill_mp":
       return `${target}の消費 MP ${p.mode === "percent" ? `${v}% 減` : `−${v}`}`;
     case "skill_power":

@@ -29,6 +29,8 @@ function reset(type: string, elements: Named[], statusEffects: Named[]): Passive
       return { ...EMPTY, effect_type: type, stat: null, value: null, element_id: elements[0]?.id ?? null, level: "resist" };
     case "status_resist":
       return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects[0]?.id ?? null, level: "immune" };
+    case "status_resist_step":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: statusEffects[0]?.id ?? null };
     case "skill_mp":
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
     case "skill_chance":
@@ -170,6 +172,34 @@ export function PassiveEffectsEditor({
                     ))}
                 </select>
                 <span className="text-xs opacity-60">にする（種族の耐性より優先）</span>
+              </>
+            )}
+
+            {p.effect_type === "status_resist_step" && (
+              <>
+                <select
+                  value={p.status_effect_id ?? ""}
+                  onChange={(e) => update(i, { ...p, status_effect_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                >
+                  <option value="">すべての状態異常</option>
+                  {statusEffects.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+                <span className="text-xs opacity-70">の耐性を</span>
+                <input
+                  type="number"
+                  step={1}
+                  value={Number(p.value ?? 0)}
+                  onChange={(e) => update(i, { ...p, value: Math.trunc(num(e.target.value)) })}
+                  className={`${box} w-20`}
+                />
+                <span className="text-xs opacity-70">段階</span>
+                <span className="w-full text-xs opacity-60">
+                  マイナスで下がる。弱点 → 普通 → 耐性 → 適応 → 無効 の順に動き、無効より上にはならない（超えたぶんは下がる段階を打ち消す。例: 無効+1 に −2 → 適応）。
+                  「指定」の耐性があればそこから動かす
+                </span>
               </>
             )}
 

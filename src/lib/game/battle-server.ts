@@ -122,7 +122,11 @@ export async function buildBattle(
   }
 
   const speciesIds = [...new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
-  const data = await loadSpeciesData(supabase, speciesIds);
+  const [data, statusIdRows] = await Promise.all([
+    loadSpeciesData(supabase, speciesIds),
+    supabase.from("Status_Effects").select("id"),
+  ]);
+  const allStatusIds = rows(statusIdRows).map((r) => r.id);
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
   const unitSkills = await loadUnitSkills(supabase, [
     ...party.map((m) => ({ key: `a${m.party_slot}`, monsterId: m.id, speciesId: m.species_id })),
@@ -137,7 +141,7 @@ export async function buildBattle(
       skillIds: u.active,
       stats: applyPassiveStats(f.stats, u.passives),
       elementResist: applyPassiveResist(f.elementResist, u.passives, "element_resist"),
-      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist"),
+      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist", allStatusIds),
       skillMods: skillModsOf(u.passives),
       expRate: expRateOf(u.passives),
       passiveSkillIds: u.passive,
