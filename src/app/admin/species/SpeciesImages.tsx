@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
-import { setSpeciesImageAction } from "./actions";
+import { setSpeciesImageAction, setSpeciesSizeAction } from "./actions";
+import { PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { SpeciesSkills, type SkillOption } from "./SpeciesSkills";
 
 type Species = {
@@ -11,6 +12,7 @@ type Species = {
   name: string;
   rank: string | null;
   image_path: string | null;
+  size: number | null;
   skillSlots: number;
   skillIds: number[];
 };
@@ -55,6 +57,18 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
     }
   };
 
+  const changeSize = async (s: Species, size: number) => {
+    if (!confirm(`${s.name} のサイズを ${size} にします。特技の枠の数とステータスの倍率もサイズに合わせて変わります。\n編成のサイズの合計（4）を超えるプレイヤーがいれば、はみ出したモンスターを控えへ移します。よろしいですか？`)) return;
+    setBusy(s.id);
+    const res = await setSpeciesSizeAction(s.id, size);
+    setBusy(null);
+    setMessage(
+      res.error
+        ? { text: res.error, error: true }
+        : { text: `${s.name} のサイズを ${size} にしました${res.moved ? `（編成からはみ出した ${res.moved} 体を控えへ移しました）` : ""}` },
+    );
+  };
+
   const clear = async (s: Species) => {
     if (!confirm(`${s.name} の画像を外しますか？（Storage のファイルは残ります）`)) return;
     setBusy(s.id);
@@ -97,6 +111,20 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
                 {s.rank && ` / ランク ${s.rank}`}
               </div>
             </div>
+            <label className="flex items-center gap-1 text-sm">
+              サイズ
+              <select
+                value={Math.max(1, s.size ?? 1)}
+                disabled={busy !== null}
+                onChange={(e) => changeSize(s, Number(e.target.value))}
+                className="rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900"
+              >
+                {Array.from({ length: PARTY_SIZE_LIMIT }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+              <span className="text-xs opacity-60">特技 {s.skillSlots} 枠</span>
+            </label>
             <label className="cursor-pointer rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">
               {busy === s.id ? "アップロード中…" : s.image_path ? "画像を変える" : "画像を選ぶ"}
               <input

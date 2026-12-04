@@ -29,6 +29,7 @@ export default function SpeciesImagesPage() {
           <p className="text-sm opacity-70">
             画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
             カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。「特技」ボタンで最初から覚えている特技を編集できます。
+            サイズを変えると、特技の枠の数とステータスの倍率（「サイズ」タブで設定）も変わります。
           </p>
         </header>
         <SpeciesImages species={list} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />

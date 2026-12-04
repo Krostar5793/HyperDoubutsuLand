@@ -904,6 +904,9 @@ isOneToOne: false
 "exp_to_next":
 { Args: { "p_level": number,"p_rank": string }; Returns: number
                            },
+"fix_party_sizes":
+{ Args: { "p_owner_id"?: string }; Returns: number
+                           },
 "fuse_monsters":
 { Args: { "p_child_species_id": number,"p_growth_bonus": Json,"p_item_id"?: number,"p_item_quantity"?: number,"p_owner_id": string,"p_parent_a": string,"p_parent_b": string,"p_skill_ids": (number)[],"p_stat_bonus": Json }; Returns: {
               "in_storage": boolean,"monster_id": string
@@ -977,6 +980,9 @@ isOneToOne: false
                            },
 "set_species_image":
 { Args: { "p_path": string,"p_species_id": number }; Returns: undefined
+                           },
+"set_species_size":
+{ Args: { "p_size": number,"p_species_id": number }; Returns: number
                            },
 "set_status_icon":
 { Args: { "p_key": string,"p_path": string }; Returns: undefined

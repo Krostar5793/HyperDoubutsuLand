@@ -9,3 +9,11 @@ export async function setSpeciesImageAction(speciesId: number, path: string | nu
   notifyChanged();
   return {};
 }
+
+/** 種族のサイズを変える（DB 関数が管理者かどうかを確認する）。編成からはみ出して控えへ移したモンスターの数を返す */
+export async function setSpeciesSizeAction(speciesId: number, size: number): Promise<{ error?: string; moved?: number }> {
+  const { data, error } = await createClient().rpc("set_species_size", { p_species_id: speciesId, p_size: size });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return { moved: data ?? 0 };
+}
