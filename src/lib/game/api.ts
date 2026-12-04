@@ -1,3 +1,4 @@
+import type { ArenaListEntry } from "@/lib/game/arena-server";
 import type { TurnResult } from "@/lib/game/battle-server";
 import type { AdvanceResult } from "@/lib/game/expedition";
 import type { ExploreParty } from "@/lib/game/explore-items";
@@ -30,6 +31,8 @@ type Results = {
   arena_command: Record<string, never>;
   arena_tick: Record<string, never>;
   arena_surrender: Record<string, never>;
+  arena_list: { entries: ArenaListEntry[] };
+  arena_challenge: { matchId: string };
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;

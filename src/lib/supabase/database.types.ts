@@ -167,16 +167,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"Arena_Matches": {
+                },"Arena_Entries": {
                   Row: {
-                    "code": string,"created_at": string,"end_reason": string | null,"guest_id": string | null,"guest_name": string | null,"guest_ready": boolean,"guest_timeouts": number,"host_id": string,"host_name": string,"host_ready": boolean,"host_timeouts": number,"id": string,"state": Json | null,"status": string,"turn": number,"turn_deadline": string | null,"updated_at": string,"winner_id": string | null
+                    "listed": boolean,"owner_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id": string,"host_name": string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                    "listed"?: boolean,"owner_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id"?: string,"host_name"?: string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                    "listed"?: boolean,"owner_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"Arena_Matches": {
+                  Row: {
+                    "code": string | null,"created_at": string,"end_reason": string | null,"guest_id": string | null,"guest_name": string | null,"guest_ready": boolean,"guest_timeouts": number,"host_id": string,"host_name": string,"host_ready": boolean,"host_timeouts": number,"id": string,"mode": string,"opponent_id": string | null,"state": Json | null,"status": string,"turn": number,"turn_deadline": string | null,"updated_at": string,"winner_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id": string,"host_name": string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                  }
+                  Update: {
+                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id"?: string,"host_name"?: string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
                   }
                   Relationships: [
                     
@@ -1034,6 +1048,9 @@ isOneToOne: false
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined
+                           },
+"set_arena_listed":
+{ Args: { "p_listed": boolean }; Returns: undefined
                            },
 "set_arena_slot":
 { Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined

@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf, type BattleState } from "./battle";
-import { arenaCommand, arenaCreate, arenaJoin, arenaSurrender, arenaTick } from "./arena-server";
+import { arenaChallenge, arenaCommand, arenaCreate, arenaJoin, arenaList, arenaSurrender, arenaTick } from "./arena-server";
 
 const url = process.env.TEST_SUPABASE_URL;
 const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
@@ -92,5 +92,31 @@ run("闘技場（結合テスト）", () => {
     expect(done.status).toBe("finished");
     expect(done.winner_id).toBe(host);
     expect(done.end_reason).toBe("timeout");
+  });
+
+  it("登録パーティと対戦: 公開した人だけ一覧に出て、挑戦すると相手は AI ですぐ進む", async () => {
+    await expect(arenaChallenge(db, host, guest)).rejects.toThrow("公開されていません");
+    expect((await arenaList(db, host)).entries.some((e) => e.ownerId === guest)).toBe(false);
+    await db.from("Arena_Entries").upsert({ owner_id: guest, listed: true });
+    const list = await arenaList(db, host);
+    const entry = list.entries.find((e) => e.ownerId === guest)!;
+    expect(entry.party.map((m) => m.slot)).toEqual([1, 5]);
+    expect((await arenaList(db, guest)).entries.some((e) => e.ownerId === guest)).toBe(false);
+
+    const { matchId } = await arenaChallenge(db, host, guest);
+    const m = await match(matchId);
+    expect(m.mode).toBe("ghost");
+    expect(m.guest_id).toBeNull();
+    expect(m.turn_deadline).toBeNull();
+    const state = m.state as unknown as BattleState;
+    await arenaCommand(db, host, matchId, 1, fieldOf(state, "ally").map((f) => ({ actor: f.key, type: "defend" as const })));
+    const after = await match(matchId);
+    expect(after.turn).toBe(2);
+    expect((after.state as unknown as BattleState).log[0].join()).toContain("身を守っている");
+
+    await arenaSurrender(db, host, matchId);
+    const done = await match(matchId);
+    expect(done.status).toBe("finished");
+    expect(done.winner_id).toBe(guest);
   });
 });

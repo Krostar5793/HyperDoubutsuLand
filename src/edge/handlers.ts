@@ -8,7 +8,7 @@ import { performFusion, previewFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
 import { placeInBattleIfRoom } from "@/lib/game/size";
-import { arenaCancel, arenaCommand, arenaCreate, arenaCurrent, arenaJoin, arenaSurrender, arenaTick } from "@/lib/game/arena-server";
+import { arenaCancel, arenaChallenge, arenaCommand, arenaCreate, arenaCurrent, arenaJoin, arenaList, arenaSurrender, arenaTick } from "@/lib/game/arena-server";
 
 /**
  * Edge Function「game」の中身。ブラウザから { action, args } を受け取り、ゲームの処理を行う。
@@ -39,6 +39,8 @@ export type GameActions = {
   arena_command: { matchId: string; turn: number; commands: Command[] };
   arena_tick: { matchId: string };
   arena_surrender: { matchId: string };
+  arena_list: Record<string, never>;
+  arena_challenge: { opponentId: string };
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;
@@ -148,6 +150,10 @@ export async function handleGameAction(
       return arenaTick(admin, userId, str(args.matchId, "matchId"));
     case "arena_surrender":
       return arenaSurrender(admin, userId, str(args.matchId, "matchId"));
+    case "arena_list":
+      return arenaList(admin, userId);
+    case "arena_challenge":
+      return arenaChallenge(admin, userId, str(args.opponentId, "opponentId"));
     case "dev_grant_monster":
     case "dev_grant_perica":
     case "dev_grant_items":

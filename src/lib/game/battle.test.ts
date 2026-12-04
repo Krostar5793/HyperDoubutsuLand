@@ -473,6 +473,13 @@ describe("対戦（闘技場）", () => {
     ).toThrow("アイテム");
   });
 
+  it("相手のコマンドを省略すると AI が動かす（登録パーティとの対戦）", () => {
+    // 弱点を突ける ひのこ を持つ相手は、それを使ってくる
+    const st = pvp([ally(1, { elementResist: { "1": "weak" } })], [foe(1, { skillIds: [1], stats: stats({ spd: 99 }) })]);
+    const next = runTurn(st, [{ actor: "a1", type: "defend" }], mid);
+    expect(next.log[0].join()).toContain("ひのこ");
+  });
+
   it("降参したらその場で負け。相手側から見ると左右と勝ち負けが入れ替わる", () => {
     const st = pvp([ally(1)], [foe(1)]);
     const gave = surrenderBattle(st, "enemy", "ゲスト");

@@ -23,6 +23,8 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
   const isHost = initial.host_id === user.id;
   const view = (state: unknown) => (isHost ? (state as BattleState) : mirrorBattle(state as BattleState));
   const opponent = (isHost ? match.guest_name : match.host_name) ?? "相手";
+  // 登録パーティとの対戦（相手は AI。送ったらすぐ結果が出る。制限時間なし）
+  const ghost = initial.mode === "ghost";
 
   const transport = useMemo<BattleTransport>(() => {
     const read = async (): Promise<ArenaMatch | null> => {
@@ -33,7 +35,12 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
     return {
       submit: async (cmds, state) => {
         const res = await tryGame("arena_command", { matchId: initial.id, turn: state.turn, commands: cmds });
-        return res.error ? { error: res.error } : { waiting: true };
+        if (res.error) return { error: res.error };
+        if (!ghost) return { waiting: true };
+        const m = await read();
+        if (!m) return { error: "対戦が見つかりません" };
+        setMatch(m);
+        return { result: toResult(m) };
       },
       flee: async () => {
         const res = await tryGame("arena_surrender", { matchId: initial.id });
@@ -43,7 +50,7 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
         setMatch(m);
         return { result: toResult(m) };
       },
-      poll: async () => {
+      poll: ghost ? undefined : async () => {
         let m = await read();
         if (!m) return null;
         // 締め切りを過ぎていたら、サーバーに時間切れの処理を頼む（どちらの画面からでもよい）
@@ -56,14 +63,14 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initial.id, isHost]);
+  }, [initial.id, isHost, ghost]);
 
   const won = match.winner_id === user.id;
   const resultPanel = finished ? (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
       <p className="text-3xl font-bold">{won ? "勝利！" : "敗北…"}</p>
       <p className="text-sm opacity-80">
-        {opponent} との対戦
+        {ghost ? `${opponent} の登録パーティとの対戦` : `${opponent} との対戦`}
         {match.end_reason && `（${match.end_reason === "ko" ? (won ? "相手のモンスターがすべて倒れた" : "こちらのモンスターがすべて倒れた") : `${won ? "相手の" : ""}${REASONS[match.end_reason]}`}）`}
       </p>
       <button onClick={onClose} className="rounded-md bg-emerald-600 px-4 py-2 font-semibold text-white">
@@ -78,7 +85,7 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
       initial={view(initial.state)}
       items={[]}
       layout={layout}
-      title={`闘技場 — ${opponent} と対戦`}
+      title={ghost ? `闘技場 — ${opponent} の登録パーティと対戦` : `闘技場 — ${opponent} と対戦`}
       result={resultPanel}
       transport={transport}
       allowItems={false}

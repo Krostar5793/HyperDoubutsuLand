@@ -66,7 +66,7 @@ export async function arenaCreate(supabase: Admin, userId: string) {
   // コードが重なったら作り直す（受付中・対戦中のコードは DB で重ならないようにしている）
   for (let i = 0; i < 5; i++) {
     const res = await supabase.from("Arena_Matches").insert({ code: newCode(), host_id: userId, host_name: name }).select("id, code").single();
-    if (!res.error) return { matchId: res.data.id, code: res.data.code };
+    if (!res.error) return { matchId: res.data.id, code: res.data.code! };
     if (!res.error.message.includes("duplicate")) throw new Error(res.error.message);
   }
   throw new Error("対戦コードを作れませんでした。もう一度お試しください");
@@ -125,12 +125,29 @@ export async function arenaJoin(supabase: Admin, userId: string, code: string) {
   return { matchId: match.id };
 }
 
-/** そのターンのコマンドを送る。2 人そろったらターンを進める */
+/** そのターンのコマンドを送る。2 人そろったらターンを進める（登録パーティとの対戦なら、相手は AI ですぐ進む） */
 export async function arenaCommand(supabase: Admin, userId: string, matchId: string, turn: number, commands: Command[]) {
   const { match, side } = await loadMatch(supabase, matchId, userId);
   if (match.status !== "active" || !match.state) throw new Error("この対戦は終わっています");
   if (match.turn !== turn) throw new Error("ターンがずれています。画面を読み直してください");
   const state = match.state as unknown as BattleState;
+  if (match.mode === "ghost") {
+    // 相手のコマンドを渡さない → AI が動かす
+    const next = runTurn(state, commands);
+    if (next.result) {
+      await finish(supabase, match, next, next.result === "won" ? match.host_id : match.opponent_id, "ko");
+      return {};
+    }
+    check(
+      await supabase
+        .from("Arena_Matches")
+        .update({ state: next as unknown as Json, turn: next.turn, updated_at: new Date().toISOString() })
+        .eq("id", matchId)
+        .eq("turn", turn)
+        .eq("status", "active"),
+    );
+    return {};
+  }
   // 送られたコマンドが正しいか、自分の側として確かめる（相手のモンスターは動かせない）
   normalizeCommands(state, commands, side === "host" ? "ally" : "enemy");
   check(
@@ -164,7 +181,7 @@ export async function arenaSurrender(supabase: Admin, userId: string, matchId: s
   if (match.status !== "active" || !match.state) throw new Error("この対戦は終わっています");
   const name = (side === "host" ? match.host_name : match.guest_name) ?? "相手";
   const next = surrenderBattle(match.state as unknown as BattleState, side === "host" ? "ally" : "enemy", name);
-  await finish(supabase, match, next, side === "host" ? match.guest_id : match.host_id, "surrender");
+  await finish(supabase, match, next, side === "host" ? (match.guest_id ?? match.opponent_id) : match.host_id, "surrender");
   return {};
 }
 
@@ -248,4 +265,82 @@ async function resolveIfReady(supabase: Admin, matchId: string, turn: number, ti
       .select("id"),
   );
   if (updated.length) check(await supabase.from("Arena_Commands").delete().eq("match_id", matchId).lte("turn", turn));
+}
+
+// ---------------------------------------------------------------- 登録パーティと対戦
+
+export type ArenaListEntry = {
+  ownerId: string;
+  name: string;
+  party: { slot: number; name: string; speciesName: string; rank: string | null; imagePath: string | null; size: number }[];
+};
+
+/** 一覧に公開されている対戦用パーティ（自分以外。バトルメンバーがいる人だけ）。新しく公開した順に ARENA_LIST_LIMIT 件 */
+const ARENA_LIST_LIMIT = 50;
+
+export async function arenaList(supabase: Admin, userId: string): Promise<{ entries: ArenaListEntry[] }> {
+  const listed = rows(
+    await supabase.from("Arena_Entries").select("owner_id").eq("listed", true).neq("owner_id", userId).order("updated_at", { ascending: false }).limit(ARENA_LIST_LIMIT),
+  ).map((e) => e.owner_id);
+  if (!listed.length) return { entries: [] };
+  const [party, profiles] = await Promise.all([
+    supabase
+      .from("Arena_Party")
+      .select("owner_id, slot, monster:Player_Monsters(nickname, species:Monster_Species(name, rank, image_path, size))")
+      .in("owner_id", listed)
+      .order("slot"),
+    supabase.from("profiles").select("id, display_name").in("id", listed),
+  ]);
+  const members = rows(party);
+  const names = new Map(rows(profiles).map((p) => [p.id, p.display_name]));
+  const entries = listed
+    .map((ownerId): ArenaListEntry => ({
+      ownerId,
+      name: names.get(ownerId) || "名無しのトレーナー",
+      party: members
+        .filter((m) => m.owner_id === ownerId && m.monster?.species)
+        .map((m) => ({
+          slot: m.slot,
+          name: m.monster!.nickname ?? m.monster!.species!.name,
+          speciesName: m.monster!.species!.name,
+          rank: m.monster!.species!.rank,
+          imagePath: m.monster!.species!.image_path,
+          size: Math.max(1, m.monster!.species!.size ?? 1),
+        })),
+    }))
+    .filter((e) => e.party.some((m) => m.slot <= 4));
+  return { entries };
+}
+
+/** 登録パーティに挑戦する。相手は対戦に参加せず、相手のモンスターは AI が動かす。制限時間なし */
+export async function arenaChallenge(supabase: Admin, userId: string, opponentId: string) {
+  if (opponentId === userId) throw new Error("自分のパーティには挑戦できません");
+  const entry = check(await supabase.from("Arena_Entries").select("listed").eq("owner_id", opponentId).maybeSingle());
+  if (!entry?.listed) throw new Error("そのパーティは公開されていません");
+  const active = rows(
+    await supabase.from("Arena_Matches").select("id").or(`host_id.eq.${userId},guest_id.eq.${userId}`).eq("status", "active"),
+  );
+  if (active.length) throw new Error("対戦中の試合があります");
+  const mine = rows(await supabase.from("Arena_Party").select("slot").eq("owner_id", userId));
+  if (!mine.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーを登録してください");
+
+  const state = await buildArenaBattle(supabase, userId, opponentId);
+  const [hostName, opponentName] = await Promise.all([displayName(supabase, userId), displayName(supabase, opponentId)]);
+  const res = one(
+    await supabase
+      .from("Arena_Matches")
+      .insert({
+        mode: "ghost",
+        host_id: userId,
+        host_name: hostName,
+        guest_name: opponentName,
+        opponent_id: opponentId,
+        status: "active",
+        state: state as unknown as Json,
+        turn: state.turn,
+      })
+      .select("id")
+      .single(),
+  );
+  return { matchId: res.id };
 }

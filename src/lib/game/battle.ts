@@ -427,7 +427,7 @@ export function runTurn(
   prev: BattleState,
   playerCommands: Command[],
   random: () => number = Math.random,
-  /** 対戦: 相手側（enemy）のプレイヤーのコマンド。足りない分は「戦う」 */
+  /** 対戦: 相手側（enemy）のプレイヤーのコマンド。足りない分は「戦う」。省略すると AI（autoCommand）が動かす（登録パーティとの対戦） */
   opponentCommands?: Command[],
 ): BattleState {
   if (prev.result) throw new Error("この戦闘は終わっています");
@@ -435,7 +435,11 @@ export function runTurn(
   const log = new Recorder();
   const commands = [
     ...normalizeCommands(s, playerCommands, "ally"),
-    ...(s.pvp ? normalizeCommands(s, opponentCommands ?? [], "enemy") : enemyCommands(s, random)),
+    ...(!s.pvp
+      ? enemyCommands(s, random)
+      : opponentCommands
+        ? normalizeCommands(s, opponentCommands, "enemy")
+        : fieldOf(s, "enemy").map((f): Command => autoCommand(s, f) ?? { actor: f.key, type: "fight" })),
   ];
 
   const speedRoll = new Map(
@@ -462,8 +466,10 @@ export function runTurn(
 
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
-  if (s.result === "won") log.push("戦闘に勝利した！");
-  if (s.result === "lost") log.push("パーティは全滅してしまった…");
+  // 対戦は 2 人が同じログを見るので、どちらから見てもおかしくない言い方にする
+  if (s.result && s.pvp) log.push("勝負あり！");
+  else if (s.result === "won") log.push("戦闘に勝利した！");
+  else if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
