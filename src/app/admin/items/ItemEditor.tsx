@@ -230,6 +230,16 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
     });
   };
 
+  /**
+   * 今の内容（保存していない変更も含む）をコピーして、新しいアイテムとして開く。保存するまで追加されない。
+   * 合成に使うランクは 1 ランクにつき 1 種類なので、コピーしない（コピー元から奪わないように）
+   */
+  const duplicate = () => {
+    if (!draft) return;
+    setDraft({ ...draft, id: null, name: `${draft.name}のコピー`, fusionRanks: [], foundIn: [], holders: 0, total: 0 });
+    setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しいアイテムとして追加されます（合成に使う設定はコピーしません）` });
+  };
+
   const remove = () => {
     if (!draft?.id) return;
     const notes = [
@@ -500,7 +510,16 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
                 {pending ? "保存中…" : "保存"}
               </button>
               {draft.id && (
-                <button onClick={remove} disabled={pending} className="ml-auto rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
+                <button
+                  onClick={duplicate}
+                  disabled={pending}
+                  className="ml-auto rounded-md border border-emerald-600 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
+                >
+                  複製
+                </button>
+              )}
+              {draft.id && (
+                <button onClick={remove} disabled={pending} className="rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
                   削除
                 </button>
               )}

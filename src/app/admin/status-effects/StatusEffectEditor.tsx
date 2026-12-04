@@ -83,6 +83,13 @@ export function StatusEffectEditor({
     });
   };
 
+  /** 今の内容（保存していない変更・種族ごとの耐性も含む）をコピーして、新しい状態異常として開く。保存するまで追加されない */
+  const duplicate = () => {
+    if (!draft) return;
+    setDraft({ ...draft, id: null, name: `${draft.name}のコピー`, resistances: { ...draft.resistances }, usedBy: [] });
+    setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい状態異常として追加されます` });
+  };
+
   const remove = () => {
     if (!draft?.id) return;
     const used = draft.usedBy.length ? `\n${draft.usedBy.join("・")} の追加効果からも外れます。` : "";
@@ -228,7 +235,16 @@ export function StatusEffectEditor({
                 {pending ? "保存中…" : "保存"}
               </button>
               {draft.id && (
-                <button onClick={remove} disabled={pending} className="ml-auto rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
+                <button
+                  onClick={duplicate}
+                  disabled={pending}
+                  className="ml-auto rounded-md border border-emerald-600 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
+                >
+                  複製
+                </button>
+              )}
+              {draft.id && (
+                <button onClick={remove} disabled={pending} className="rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">
                   削除
                 </button>
               )}
