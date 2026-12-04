@@ -21293,9 +21293,11 @@ function itemTargetSide(e) {
   if (e.kind === "recruit_boost") return "enemy";
   return e.target === "all" ? "none" : "ally";
 }
-function hitSpecFor(actor, skill) {
-  return mergeSpecs([skill.hits, hitSpecOf(actor.skillMods, skill)].filter((x) => !!x));
+function hitSpecsFor(actor, skill) {
+  const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
+  return [skill.hits, passive].filter((x) => !!x);
 }
+var CAREFUL_HP_RATE = 0.5;
 var Recorder = class {
   constructor() {
     this.lines = [];
@@ -21656,7 +21658,7 @@ function act(s, actor, c, log, random, extra = false) {
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
-      const hits = rollCount(hitSpecFor(actor, skill), random);
+      const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
       if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
@@ -21825,17 +21827,17 @@ function estimateDamage(s, actor, target, skill) {
   const level = skill.element_id === null ? "normal" : target.elementResist[String(skill.element_id)] ?? "normal";
   return base * resistFactor(s, level);
 }
-function skillValue(s, actor, target, skill) {
+function skillValueParts(s, actor, target, skill) {
   const foe = target.side !== actor.side;
-  const hits = expectedCount(hitSpecFor(actor, skill));
-  let v = 0;
+  const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
+  const v = { damage: 0, heal: 0, buff: 0, debuff: 0 };
   if (skill.category === "attack" && foe) {
     const dmg = estimateDamage(s, actor, target, skill) * hits;
-    v += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
   }
   if (skill.category === "heal" && !foe) {
     const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
-    v += Math.min(amount, target.stats.hp - target.hp);
+    v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   const fight = Math.max(1, estimateDamage(s, actor, target, FIGHT));
   const turnsLeft = Math.min(5, Math.max(0, target.hp / fight - 1));
@@ -21846,12 +21848,20 @@ function skillValue(s, actor, target, skill) {
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
       const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
-      v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
+      v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
   }
-  if (!foe) v += buffValue(s, target, skill) * hits;
-  return v * skill.accuracy / 100;
+  if (!foe) v.buff += buffValue(s, target, skill) * hits;
+  const acc = skill.accuracy / 100;
+  return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
+var sumParts = (v) => v.damage + v.heal + v.buff + v.debuff;
+var addParts = (a, b) => ({
+  damage: a.damage + b.damage,
+  heal: a.heal + b.heal,
+  buff: a.buff + b.buff,
+  debuff: a.debuff + b.debuff
+});
 function buffValue(s, target, skill) {
   const foe = fieldOf(s, target.side === "ally" ? "enemy" : "ally")[0];
   if (!foe || !skill.buffs?.length) return 0;
@@ -21879,24 +21889,30 @@ function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
   if (foes.length === 0) return null;
-  const usable = [FIGHT, ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(actor, sk) <= actor.mp)];
-  let best = null;
+  const tactic = actor.tactic ?? "balanced";
+  const off = new Set(actor.autoOff ?? []);
+  const usable = [
+    FIGHT,
+    ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp).filter((sk) => tactic !== "no_skills").filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0)
+  ];
+  const candidates = [];
   for (const skill of usable) {
-    const pool = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
-    if (pool.length === 0) continue;
-    let score;
-    let target;
+    const pool2 = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
+    if (pool2.length === 0) continue;
+    const mp = mpCostOf(actor, skill);
     if (skill.target === "enemy" || skill.target === "ally") {
-      const scored = pool.map((t) => ({ t, v: skillValue(s, actor, t, skill) })).sort((a, b) => b.v - a.v);
-      score = scored[0].v;
-      target = scored[0].t.key;
+      for (const t of pool2) candidates.push({ skill, target: t.key, parts: skillValueParts(s, actor, t, skill), mp });
     } else {
-      score = pool.reduce((sum, t) => sum + skillValue(s, actor, t, skill), 0);
+      const parts = pool2.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+      candidates.push({ skill, parts, mp });
     }
-    score -= mpCostOf(actor, skill) * 0.01;
-    if (!best || score > best.score) best = { score, skill, target };
   }
-  if (!best) return null;
+  if (candidates.length === 0) return null;
+  const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) ? "heal" : null;
+  const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
+  const pool = focused.length ? focused : candidates;
+  const score = (c) => (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.mp * 0.01;
+  const best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
   return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
 function enemyExp(e, ranks = DEFAULT_RANK_TABLE) {
@@ -22132,6 +22148,7 @@ async function loadSkillDefs(supabase, skillIds) {
     accuracy: Number(s.accuracy),
     element_id: s.element_id,
     hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
+    hitsOnly: s.hits_only,
     effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
       (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
@@ -22187,6 +22204,8 @@ async function buildFighters(supabase, units) {
       isBoss: u.isBoss ?? false,
       slot: u.slot,
       size: sizeOf(s),
+      // 自動で行動するときの作戦とオートスイッチ（プレイヤーのモンスターだけ）
+      ...u.monster ? { tactic: u.monster.tactic, autoOff: u.monster.auto_off_skills } : {},
       stats: applySizeRates(base, sizeOf(s), sizeRules),
       hp: u.hp,
       mp: u.mp,

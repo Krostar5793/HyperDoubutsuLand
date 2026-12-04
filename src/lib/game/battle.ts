@@ -151,6 +151,10 @@ export type Fighter = {
   expRate?: number;
   /** パッシブ特技による複数回行動（2 回目からは自動で行動する） */
   multiAction?: CountSpec | null;
+  /** 自動で行動するときの作戦（なければ「なんかがんばれ」） */
+  tactic?: Tactic;
+  /** オートスイッチ: 自動で行動するときに使わない特技 */
+  autoOff?: number[];
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -158,6 +162,30 @@ export type Fighter = {
 };
 
 type Side = Fighter["side"];
+
+/**
+ * 作戦（自動で行動するときの方針）。モンスターごとに設定する（Player_Monsters.tactic）
+ *   balanced  : なんかがんばれ（状況に応じて、使える特技すべてから考える）
+ *   aggressive: ガンガンいこうぜ（ダメージを与える攻撃を優先）
+ *   careful   : いのちだいじに（味方の HP が少なくなったら回復を優先）
+ *   support   : サポートまかせた（味方のステータスを上げる特技を優先）
+ *   weaken    : せんりょくけずれ（敵のステータスを下げる特技を優先）
+ *   no_skills : とくぎつかうな（特技を使わない）
+ *   no_mp     : MPつかうな（MP を使う特技を使わない）
+ */
+export const TACTICS = {
+  balanced: "なんかがんばれ",
+  aggressive: "ガンガンいこうぜ",
+  careful: "いのちだいじに",
+  support: "サポートまかせた",
+  weaken: "せんりょくけずれ",
+  no_skills: "とくぎつかうな",
+  no_mp: "MPつかうな",
+} as const;
+export type Tactic = keyof typeof TACTICS;
+
+/** 「いのちだいじに」で回復を優先し始める、味方の HP の割合 */
+const CAREFUL_HP_RATE = 0.5;
 
 export type BattleState = {
   turn: number;
@@ -906,19 +934,21 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
   return base * resistFactor(s, level);
 }
 
-/** 特技を 1 体に使ったときの価値（与えるダメージ・回復量・ステータスダウンの見込み） */
-function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
+/** 特技を 1 体に使ったときの価値の内訳（与えるダメージ・回復量・ステータスアップ・ステータスダウンの見込み。命中率込み） */
+type ValueParts = { damage: number; heal: number; buff: number; debuff: number };
+
+function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): ValueParts {
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
-  let v = 0;
+  const v: ValueParts = { damage: 0, heal: 0, buff: 0, debuff: 0 };
   if (skill.category === "attack" && foe) {
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る
     const dmg = estimateDamage(s, actor, target, skill) * hits;
-    v += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
   }
   if (skill.category === "heal" && !foe) {
     const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
-    v += Math.min(amount, target.stats.hp - target.hp);
+    v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   // ステータスダウンの価値は、相手があと何回もちそうかで決める（1 段階は通常攻撃 2 割ぶん × 残りの回数。最大 5 回ぶん）。
   // 通常攻撃 1 回で倒せそうな相手にかける価値はない
@@ -931,12 +961,21 @@ function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: Skil
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
       const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
-      v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
+      v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
   }
-  if (!foe) v += buffValue(s, target, skill) * hits;
-  return (v * skill.accuracy) / 100;
+  if (!foe) v.buff += buffValue(s, target, skill) * hits;
+  const acc = skill.accuracy / 100;
+  return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
+
+const sumParts = (v: ValueParts) => v.damage + v.heal + v.buff + v.debuff;
+const addParts = (a: ValueParts, b: ValueParts): ValueParts => ({
+  damage: a.damage + b.damage,
+  heal: a.heal + b.heal,
+  buff: a.buff + b.buff,
+  debuff: a.debuff + b.debuff,
+});
 
 /**
  * 味方にかけるステータスアップ・デバフ解除の価値（自動の行動用）。
@@ -968,31 +1007,59 @@ function buffValue(s: BattleState, target: Fighter, skill: SkillDef): number {
 }
 
 /**
- * 自動の行動: 使える特技（MP が足りるもの）と「戦う」から、いちばん効果的なものと相手を選ぶ。
- * 同じくらいなら MP を使わない方を選ぶ
+ * 自動の行動: 使える特技（MP が足りるもの）と「戦う」から、いちばん効果的なものと相手を選ぶ。同じくらいなら MP を使わない方。
+ * 作戦（actor.tactic）で方針を変え、オートスイッチ（actor.autoOff）で切った特技は使わない
+ *   ・とくぎつかうな: 「戦う」だけ / MPつかうな: MP を使わない特技と「戦う」だけ
+ *   ・ガンガンいこうぜ / サポートまかせた / せんりょくけずれ: それぞれダメージ / ステータスアップ / ステータスダウンが見込めるものを優先
+ *   ・いのちだいじに: 味方の HP が CAREFUL_HP_RATE を下回っていたら、回復を優先
+ *   優先するものがなければ、なんかがんばれ（すべての見込みの合計）で選ぶ
  */
 export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
   if (foes.length === 0) return null;
-  const usable = [FIGHT, ...actor.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(actor, sk) <= actor.mp)];
-  let best: { score: number; skill: SkillDef; target?: string } | null = null;
+  const tactic: Tactic = actor.tactic ?? "balanced";
+  const off = new Set(actor.autoOff ?? []);
+  const usable = [
+    FIGHT,
+    ...actor.skillIds
+      .map((id) => s.skills[id])
+      .filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp)
+      .filter((sk) => tactic !== "no_skills")
+      .filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0),
+  ];
+
+  // 候補（特技と相手）ごとに、見込みの内訳を出す
+  const candidates: { skill: SkillDef; target?: string; parts: ValueParts; mp: number }[] = [];
   for (const skill of usable) {
     const pool = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
     if (pool.length === 0) continue;
-    let score: number;
-    let target: string | undefined;
+    const mp = mpCostOf(actor, skill);
     if (skill.target === "enemy" || skill.target === "ally") {
-      const scored = pool.map((t) => ({ t, v: skillValue(s, actor, t, skill) })).sort((a, b) => b.v - a.v);
-      score = scored[0].v;
-      target = scored[0].t.key;
+      for (const t of pool) candidates.push({ skill, target: t.key, parts: skillValueParts(s, actor, t, skill), mp });
     } else {
-      score = pool.reduce((sum, t) => sum + skillValue(s, actor, t, skill), 0);
+      const parts = pool.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+      candidates.push({ skill, parts, mp });
     }
-    score -= mpCostOf(actor, skill) * 0.01;
-    if (!best || score > best.score) best = { score, skill, target };
   }
-  if (!best) return null;
+  if (candidates.length === 0) return null;
+
+  const focus: keyof ValueParts | null =
+    tactic === "aggressive"
+      ? "damage"
+      : tactic === "support"
+        ? "buff"
+        : tactic === "weaken"
+          ? "debuff"
+          : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE)
+            ? "heal"
+            : null;
+  // 優先するものが見込める候補があれば、その中から（優先するものの大きさ → 合計 の順で）選ぶ
+  const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
+  const pool = focused.length ? focused : candidates;
+  const score = (c: (typeof candidates)[number]) =>
+    (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.mp * 0.01;
+  const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
   return best.skill.id === 0
     ? { actor: actor.key, type: "fight", target: best.target }
     : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };

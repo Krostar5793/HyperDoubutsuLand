@@ -21,6 +21,8 @@ import { SLOT_LABEL, STAT_LABELS } from "@/lib/game/names";
 import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
+import { AutoSettings } from "./AutoSettings";
+import type { Tactic } from "@/lib/game/battle";
 
 /** 耐性の段階ごとの色 */
 const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
@@ -217,6 +219,12 @@ function MonsterDetailContent() {
                   <p className="text-xs opacity-60">★ はパッシブ特技で変わった耐性です。「無効+1」は無効を超えたぶんで、耐性が下がるのをそのぶん防ぎます。</p>
                 )}
               </section>
+              <AutoSettings
+                monsterId={m.id}
+                initialTactic={(m.tactic ?? "balanced") as Tactic}
+                initialOff={m.auto_off_skills ?? []}
+                skills={skills.filter((k) => k.category !== "passive").map((k) => ({ id: k.id, name: k.name ?? "特技" }))}
+              />
               <MonsterActions
                 monsterId={m.id}
                 limitPoints={m.limit_points}

@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { autoCommand, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -34,6 +34,8 @@ const SPEEDS = {
   off: { banner: 0, effect: 0, popup: 0, label: "なし" },
 } as const;
 type Speed = keyof typeof SPEEDS;
+
+type AutoMode = "off" | "rush" | "tactics";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let fxSeq = 1;
@@ -195,7 +197,8 @@ export function BattleView({
   const [commands, setCommands] = useState<Command[]>([]);
   const [step, setStep] = useState<Step>({ kind: "menu" });
   const [busy, setBusy] = useState(false);
-  const [auto, setAuto] = useState(false);
+  /** オート: しない / ラッシュ（全員「戦う」）/ 作戦どおり（モンスターごとの作戦とオートスイッチで選ぶ） */
+  const [auto, setAuto] = useState<AutoMode>("off");
   const [error, setError] = useState<string | null>(null);
   const [itemStock, setItemStock] = useState(items);
   const logEnd = useRef<HTMLLIElement>(null);
@@ -264,7 +267,7 @@ export function BattleView({
     if (!confirm(fleeConfirm)) return;
     setBusy(true);
     setError(null);
-    setAuto(false);
+    setAuto("off");
     const res = transport ? await transport.flee(state) : await fleeAction(battleId);
     setBusy(false);
     setCommands([]);
@@ -292,7 +295,7 @@ export function BattleView({
     setCommands([]);
     if (res.error || !res.result) {
       setError(res.error ?? "通信に失敗しました");
-      setAuto(false);
+      setAuto("off");
       return;
     }
     const used = cmds.find((c) => c.type === "item");
@@ -304,7 +307,7 @@ export function BattleView({
     setState(next);
     setView(next);
     if (res.result.finished) {
-      setAuto(false);
+      setAuto("off");
       onFinished(res.result.details, next);
     }
   };
@@ -331,7 +334,7 @@ export function BattleView({
         setState(r.state);
         setView(r.state);
         if (r.finished) {
-          setAuto(false);
+          setAuto("off");
           onFinished(r.details, r.state);
         }
       } finally {
@@ -358,10 +361,18 @@ export function BattleView({
     else setCommands(next);
   };
 
-  // オート: 全員「戦う」（狙いはランダム）
+  // オート: ラッシュは全員「戦う」（狙いはランダム）。作戦どおりは、モンスターごとの作戦とオートスイッチで選ぶ
   useEffect(() => {
-    if (!auto || busy || playing || waiting || state.result || error) return;
-    const t = setTimeout(() => send(field.map((f) => ({ actor: f.key, type: "fight" as const }))), 600);
+    if (auto === "off" || busy || playing || waiting || state.result || error) return;
+    const t = setTimeout(
+      () =>
+        send(
+          field.map((f): Command =>
+            auto === "tactics" ? (autoCommand(state, f) ?? { actor: f.key, type: "fight" }) : { actor: f.key, type: "fight" },
+          ),
+        ),
+      600,
+    );
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, busy, playing, waiting, state, error]);
@@ -583,8 +594,17 @@ export function BattleView({
           </select>
         </label>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} disabled={!!state.result} />
-          オート（全員「{FIGHT.name}」）
+          オート
+          <select
+            value={auto}
+            onChange={(e) => setAuto(e.target.value as AutoMode)}
+            disabled={!!state.result}
+            className="rounded border border-black/20 bg-transparent px-1 py-0.5 dark:border-white/20"
+          >
+            <option value="off">しない</option>
+            <option value="rush">ラッシュ（全員「{FIGHT.name}」）</option>
+            <option value="tactics">作戦どおり</option>
+          </select>
         </label>
         {allies.some((a) => !a.onField) && (
           <div className="text-xs opacity-70">

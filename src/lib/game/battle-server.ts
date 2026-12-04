@@ -13,6 +13,7 @@ import {
   type SkillDef,
   type StatusEffectDef,
   type SkillBuff,
+  type Tactic,
   type DownStat,
 } from "./battle";
 import { check, one, rows } from "./db";
@@ -158,6 +159,8 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       isBoss: u.isBoss ?? false,
       slot: u.slot,
       size: sizeOf(s),
+      // 自動で行動するときの作戦とオートスイッチ（プレイヤーのモンスターだけ）
+      ...(u.monster ? { tactic: u.monster.tactic as Tactic, autoOff: u.monster.auto_off_skills } : {}),
       stats: applySizeRates(base, sizeOf(s), sizeRules),
       hp: u.hp,
       mp: u.mp,

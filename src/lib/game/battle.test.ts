@@ -507,3 +507,39 @@ describe("対戦（闘技場）", () => {
     expect(guestView.fighters.find((f) => f.key === "b1")!.side).toBe("ally");
   });
 });
+
+describe("作戦とオートスイッチ（自動の行動）", () => {
+  const big = () => enemy(1, { stats: stats({ hp: 5000 }) });
+  const make = (o: Partial<FighterInput>, foes = [big()], allies: FighterInput[] = []) =>
+    createBattle({ allies: [ally(1, o), ...allies], enemies: foes, skills: [fire, weaken, heal], statusEffects: effects, boss: false });
+  const pick = (st: ReturnType<typeof make>) => autoCommand(st, st.fighters[0]);
+
+  it("なんかがんばれ: 長引きそうな相手にはステータスダウン、ガンガンいこうぜ: 攻撃", () => {
+    expect(pick(make({ skillIds: [2] }))).toMatchObject({ type: "skill", skillId: 2 });
+    expect(pick(make({ skillIds: [2], tactic: "aggressive" }))).toMatchObject({ type: "fight" });
+  });
+
+  it("せんりょくけずれ: ステータスを下げる特技を優先", () => {
+    // 弱点を突ける ひのこ より、にらみつける
+    const foes = [enemy(1, { elementResist: { "1": "weak" }, hp: 60 })];
+    expect(pick(make({ skillIds: [1, 2] }, foes))).toMatchObject({ skillId: 1 });
+    expect(pick(make({ skillIds: [1, 2], tactic: "weaken" }, foes))).toMatchObject({ skillId: 2 });
+  });
+
+  it("いのちだいじに: 味方の HP が半分を下回ったら回復", () => {
+    const hurt = [ally(2, { hp: 40 })];
+    expect(pick(make({ skillIds: [3] }, [enemy(1)], hurt))).toMatchObject({ type: "fight" });
+    expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], hurt))).toMatchObject({ skillId: 3, target: "a2" });
+    // 半分以上なら、ふだんどおり
+    expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], [ally(2, { hp: 80 })]))).toMatchObject({ type: "fight" });
+  });
+
+  it("とくぎつかうな・MPつかうな・オートスイッチ", () => {
+    const weakFoe = [enemy(1, { elementResist: { "1": "weak" } })];
+    expect(pick(make({ skillIds: [1] }, weakFoe))).toMatchObject({ skillId: 1 });
+    expect(pick(make({ skillIds: [1], tactic: "no_skills" }, weakFoe))).toMatchObject({ type: "fight" });
+    expect(pick(make({ skillIds: [1], tactic: "no_mp" }, weakFoe))).toMatchObject({ type: "fight" }); // ひのこは MP 10
+    expect(pick(make({ skillIds: [2], tactic: "no_mp" }))).toMatchObject({ skillId: 2 }); // にらみつけるは MP 0
+    expect(pick(make({ skillIds: [1], autoOff: [1] }, weakFoe))).toMatchObject({ type: "fight" });
+  });
+});
