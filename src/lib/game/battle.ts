@@ -1022,10 +1022,9 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   const off = new Set(actor.autoOff ?? []);
   const usable = [
     FIGHT,
-    ...actor.skillIds
+    ...(tactic === "no_skills" ? [] : actor.skillIds)
       .map((id) => s.skills[id])
       .filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp)
-      .filter((sk) => tactic !== "no_skills")
       .filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0),
   ];
 
