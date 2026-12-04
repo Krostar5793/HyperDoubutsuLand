@@ -34,6 +34,7 @@ const NEW_SKILL: EditorSkill = {
   hits_min: 1,
   hits_max: 1,
   hits_chance: 0,
+  hits_only: false,
   effects: [],
   passives: [],
   buffs: [],
@@ -94,6 +95,7 @@ export function SkillEditor({
       hits_min: rest.hits_min,
       hits_max: rest.hits_max,
       hits_chance: rest.hits_chance,
+      hits_only: rest.hits_only,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -272,9 +274,13 @@ export function SkillEditor({
                   />
                   <span>%</span>
                 </div>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={draft.hits_only} onChange={(e) => set("hits_only", e.target.checked)} />
+                  この特技のヒット数だけを使う（パッシブ特技の複数回ヒットを掛けない）
+                </label>
                 <p className="text-xs opacity-60">
                   最小回数のあと、確率で 1 回ずつ追加（失敗したらそこで終わり。最大回数まで）。同じ相手に、命中・ダメージ・回復・追加効果をヒットごとに判定し、倒れたら止まる。
-                  パッシブ特技の複数回ヒットと重なったら、それぞれ大きい方を使う
+                  パッシブ特技の複数回ヒットとは掛け算（特技 2 回 × パッシブ 2 回 = 4 回）。上のチェックを入れると、パッシブは無視して特技の回数だけになる
                 </p>
               </div>
               <label className="space-y-1">

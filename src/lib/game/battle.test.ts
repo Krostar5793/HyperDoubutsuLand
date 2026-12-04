@@ -327,14 +327,22 @@ describe("runTurn", () => {
       expect(other.fighters.find((f) => f.key === "e1")!.hp).toBe(60);
     });
 
-    it("特技ごとのヒット数。パッシブの複数回ヒットと重なったら大きい方", () => {
+    it("特技ごとのヒット数。パッシブの複数回ヒットとは掛け算（特技のヒット数だけを使う設定もできる）", () => {
       const twice: SkillDef = { ...fire, id: 9, name: "にどげり", attack_stat: "atk", defense_stat: "def", power: 100, element_id: null, hits: { min: 2, max: 2, chance: 0 } };
       const make = (o: Partial<FighterInput> = {}) =>
         createBattle({ allies: [ally(1, { skillIds: [9], ...o })], enemies: [enemy(1, { stats: stats({ hp: 999 }) })], skills: [twice], statusEffects: effects, boss: false });
       const hp = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!.hp;
       expect(999 - hp(runTurn(make(), [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(80); // 40 × 2
       const passive = make({ skillMods: [{ kind: "hits", mode: "percent", value: 0, min: 3, max: 3 }] });
-      expect(999 - hp(runTurn(passive, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(120); // 3 回
+      expect(999 - hp(runTurn(passive, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(240); // 2 × 3 = 6 回
+      const only = createBattle({
+        allies: [ally(1, { skillIds: [9], skillMods: [{ kind: "hits", mode: "percent", value: 0, min: 3, max: 3 }] })],
+        enemies: [enemy(1, { stats: stats({ hp: 999 }) })],
+        skills: [{ ...twice, hitsOnly: true }],
+        statusEffects: effects,
+        boss: false,
+      });
+      expect(999 - hp(runTurn(only, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(80); // 特技の 2 回だけ
     });
 
     it("自動の行動は、効果的な特技と相手を選ぶ", () => {

@@ -699,14 +699,14 @@ isOneToOne: false
                   ]
                 },"Skills": {
                   Row: {
-                    "accuracy": number,"attack_stat": string,"category": string,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"id": number,"mp_cost": number,"name": string | null,"power": number,"slot_cost": number,"target": string
+                    "accuracy": number,"attack_stat": string,"category": string,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"mp_cost": number,"name": string | null,"power": number,"slot_cost": number,"target": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
                   }
                   Update: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
                   }
                   Relationships: [
                     {

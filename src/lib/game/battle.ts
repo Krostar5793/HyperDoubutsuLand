@@ -1,4 +1,4 @@
-import { chanceBonus, hitSpecOf, mergeSpecs, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { chanceBonus, hitSpecOf, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -78,11 +78,22 @@ export type SkillDef = {
   buffs?: SkillBuff[];
   /** ヒット数（最小〜最大・追加の確率）。なければ 1 回 */
   hits?: CountSpec | null;
+  /** true なら特技のヒット数だけを使う（パッシブ特技の複数回ヒットはかけない） */
+  hitsOnly?: boolean;
 };
 
-/** その特技のヒット数の決め方（特技のヒット数とパッシブ特技の複数回ヒット。重なったらそれぞれ大きい方） */
-export function hitSpecFor(actor: Pick<Fighter, "skillMods">, skill: SkillDef): CountSpec | null {
-  return mergeSpecs([skill.hits, hitSpecOf(actor.skillMods, skill)].filter((x): x is CountSpec => !!x));
+/**
+ * その特技のヒット数の決め方。特技のヒット数と、パッシブ特技の複数回ヒットを、それぞれ回数を決めて掛け算する
+ * （特技 2 回 × パッシブ 2 回 = 4 回）。特技の hitsOnly が true ならパッシブはかけない
+ */
+export function hitSpecsFor(actor: Pick<Fighter, "skillMods">, skill: SkillDef): CountSpec[] {
+  const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
+  return [skill.hits, passive].filter((x): x is CountSpec => !!x);
+}
+
+/** ヒット数の幅（画面に「×2〜4」と出す用） */
+export function hitRange(actor: Pick<Fighter, "skillMods">, skill: SkillDef): { min: number; max: number } {
+  return hitSpecsFor(actor, skill).reduce((r, s) => ({ min: r.min * s.min, max: r.max * s.max }), { min: 1, max: 1 });
 }
 
 /**
@@ -676,7 +687,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       // 複数回ヒット: 回数は使うたびに 1 回決める。同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）
-      const hits = rollCount(hitSpecFor(actor, skill), random);
+      const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
       if (hits > 1) log.push(`${hits} 回連続！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
@@ -898,7 +909,7 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
 /** 特技を 1 体に使ったときの価値（与えるダメージ・回復量・ステータスダウンの見込み） */
 function skillValue(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   const foe = target.side !== actor.side;
-  const hits = expectedCount(hitSpecFor(actor, skill));
+  const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   let v = 0;
   if (skill.category === "attack" && foe) {
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る

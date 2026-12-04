@@ -18,6 +18,8 @@ export type SkillPayload = {
   hits_min: number;
   hits_max: number;
   hits_chance: number;
+  /** true なら特技のヒット数だけを使う（パッシブの複数回ヒットと掛け算しない） */
+  hits_only: boolean;
 };
 
 export type SkillEffectPayload = { status_effect_id: number; chance: number };
