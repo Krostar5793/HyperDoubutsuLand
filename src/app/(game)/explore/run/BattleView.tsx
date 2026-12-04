@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, FIGHT, itemTargetSide, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { fieldOf, FIGHT, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -351,7 +351,7 @@ export function BattleView({
               {skills.map((sk) => (
                 <li key={sk.id}>
                   <button
-                    disabled={sk.mp_cost > current.mp}
+                    disabled={mpCostOf(current, sk) > current.mp}
                     onClick={() => {
                       if (sk.target === "enemy" || sk.target === "ally") {
                         setStep({
@@ -366,7 +366,10 @@ export function BattleView({
                     className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-left text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
                   >
                     <span>{sk.name}</span>
-                    <span className="opacity-70">MP {sk.mp_cost}</span>
+                    <span className="opacity-70">
+                      MP {mpCostOf(current, sk)}
+                      {mpCostOf(current, sk) < sk.mp_cost && <span className="ml-1 text-emerald-600">↓</span>}
+                    </span>
                   </button>
                 </li>
               ))}

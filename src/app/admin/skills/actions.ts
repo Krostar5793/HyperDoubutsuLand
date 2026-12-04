@@ -5,7 +5,7 @@ import type { Json } from "@/lib/supabase/database.types";
 export type SkillPayload = {
   name: string;
   description: string;
-  category: "attack" | "heal" | "support";
+  category: "attack" | "heal" | "support" | "passive";
   attack_stat: string;
   defense_stat: string;
   power: number;
@@ -17,12 +17,15 @@ export type SkillPayload = {
 };
 
 export type SkillEffectPayload = { status_effect_id: number; chance: number };
+export type { PassivePayload } from "./PassiveEffectsEditor";
+import type { PassivePayload } from "./PassiveEffectsEditor";
 
 /** 特技を保存する（id が null なら新しく作る）。戻り値の id で編集画面を開き直す */
 export async function saveSkillAction(
   id: number | null,
   skill: SkillPayload,
   effects: SkillEffectPayload[],
+  passives: PassivePayload[],
 ): Promise<{ error?: string; id?: number }> {
   const supabase = createClient();
   if (!skill.name.trim()) return { error: "名前を入れてください" };
@@ -31,8 +34,13 @@ export async function saveSkillAction(
     p_skill_id: id as number,
     p_skill: skill as unknown as Json,
     p_effects: effects as unknown as Json,
+    // パッシブ特技でなければ、パッシブの効果は空にする
+    p_passives: (skill.category === "passive" ? passives : []) as unknown as Json,
   });
-  if (error) return { error: error.message };
+  if (error) {
+    if (error.message.includes("Skill_Passives_params")) return { error: "パッシブの効果に、足りない設定があります" };
+    return { error: error.message };
+  }
   notifyChanged();
   return { id: data };
 }

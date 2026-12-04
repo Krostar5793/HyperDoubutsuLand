@@ -4,8 +4,9 @@ import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
+import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
 
-export type EditorSkill = SkillPayload & { id: number | null; effects: SkillEffectPayload[]; usedBy: string[] };
+export type EditorSkill = SkillPayload & { id: number | null; effects: SkillEffectPayload[]; passives: PassivePayload[]; usedBy: string[] };
 
 type Named = { id: number; name: string };
 type StatusEffect = Named & { stat: string | null; stages: number };
@@ -24,6 +25,7 @@ const NEW_SKILL: EditorSkill = {
   element_id: null,
   slot_cost: 1,
   effects: [],
+  passives: [],
   usedBy: [],
 };
 
@@ -31,6 +33,7 @@ const CATEGORY_COLORS: Record<SkillPayload["category"], string> = {
   attack: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
   heal: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
   support: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
+  passive: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
 };
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
@@ -40,10 +43,12 @@ export function SkillEditor({
   skills,
   elements,
   statusEffects,
+  levels,
 }: {
   skills: EditorSkill[];
   elements: Named[];
   statusEffects: StatusEffect[];
+  levels: { code: string; name: string }[];
 }) {
   const [draft, setDraft] = useState<EditorSkill | null>(skills[0] ?? null);
   const [filter, setFilter] = useState("");
@@ -62,7 +67,7 @@ export function SkillEditor({
 
   const save = () => {
     if (!draft) return;
-    const { id, effects, ...rest } = draft;
+    const { id, effects, passives, ...rest } = draft;
     const payload: SkillPayload = {
       name: rest.name,
       description: rest.description,
@@ -77,7 +82,7 @@ export function SkillEditor({
       slot_cost: rest.slot_cost,
     };
     startTransition(async () => {
-      const res = await saveSkillAction(id, payload, effects);
+      const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives);
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
@@ -98,6 +103,7 @@ export function SkillEditor({
 
   const shown = skills.filter((s) => !filter || s.name.includes(filter));
   const isAttack = draft?.category === "attack";
+  const isPassive = draft?.category === "passive";
 
   return (
     <div className="flex gap-4 p-4">
@@ -121,7 +127,7 @@ export function SkillEditor({
               >
                 <span className={`rounded px-1.5 text-xs ${CATEGORY_COLORS[s.category]}`}>{SKILL_CATEGORY_LABELS[s.category]}</span>
                 <span className="flex-1 truncate font-semibold">{s.name}</span>
-                <span className="text-xs opacity-70">MP{s.mp_cost}</span>
+                {s.category !== "passive" && <span className="text-xs opacity-70">MP{s.mp_cost}</span>}
               </button>
             </li>
           ))}
@@ -163,6 +169,8 @@ export function SkillEditor({
                   ))}
                 </select>
               </label>
+              {!isPassive && (
+                <>
               <label className="space-y-1">
                 <span className="font-semibold">対象</span>
                 <select value={draft.target} onChange={(e) => set("target", e.target.value as SkillPayload["target"])} className={input}>
@@ -201,10 +209,13 @@ export function SkillEditor({
                 <span className="font-semibold">消費MP</span>
                 <input type="number" min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />
               </label>
+                </>
+              )}
               <label className="space-y-1">
                 <span className="font-semibold">使用枠（覚えるのに使う特技の枠の数）</span>
                 <input type="number" min={1} value={draft.slot_cost} onChange={(e) => set("slot_cost", Math.max(1, num(e.target.value, 1)))} className={input} />
               </label>
+              {!isPassive && (
               <label className="space-y-1">
                 <span className="font-semibold">属性</span>
                 <select
@@ -218,10 +229,22 @@ export function SkillEditor({
                   ))}
                 </select>
               </label>
+              )}
             </div>
 
+            {isPassive && (
+              <PassiveEffectsEditor
+                value={draft.passives}
+                onChange={(v) => set("passives", v)}
+                skills={skills.filter((k) => k.id !== null && k.category !== "passive").map((k) => ({ id: k.id!, name: k.name }))}
+                elements={elements}
+                statusEffects={statusEffects}
+                levels={levels}
+              />
+            )}
+
             {/* 追加効果 */}
-            <section className="space-y-2 text-sm">
+            <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
               <h3 className="font-semibold">追加効果（当たったとき、確率で状態異常にする）</h3>
               {draft.effects.length === 0 && <p className="text-xs opacity-60">なし</p>}
               {draft.effects.map((ef, i) => (
@@ -281,7 +304,9 @@ export function SkillEditor({
                 {pending ? "保存中…" : "保存"}
               </button>
               <span className="text-xs opacity-60">
-                {elementName(draft.element_id)} / {SKILL_TARGET_LABELS[draft.target]} / 威力 {draft.power}
+                {isPassive
+                  ? `パッシブの効果 ${draft.passives.length} 個`
+                  : `${elementName(draft.element_id)} / ${SKILL_TARGET_LABELS[draft.target]} / 威力 ${draft.power}`}
               </span>
               {draft.id && (
                 <button onClick={remove} disabled={pending} className="ml-auto rounded-md border border-red-500 px-3 py-2 text-sm text-red-600">

@@ -1,0 +1,247 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/supabase/database.types";
+import type { Stat, Stats } from "./growth";
+import type { ResistanceLevelCode } from "./resistance";
+
+/**
+ * パッシブ特技（持っているだけで効く特技。Skills.category = passive）の効果の計算。
+ * 画面（モンスター詳細）とサーバー（戦闘・探索）の両方で使う
+ */
+
+export type PassiveRow = {
+  skill_id: number;
+  effect_type: string;
+  stat: string | null;
+  mode: string;
+  value: number | string | null;
+  element_id: number | null;
+  status_effect_id: number | null;
+  level: string | null;
+  target_skill_id: number | null;
+  target_element_id: number | null;
+  target_category: string | null;
+};
+
+/** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
+export type SkillMod = {
+  kind: "mp" | "power" | "chance";
+  mode: "percent" | "fixed";
+  value: number;
+  skillId?: number;
+  elementId?: number;
+  category?: string;
+};
+
+const num = (v: number | string | null) => Number(v ?? 0);
+const STATS: Stat[] = ["hp", "mp", "atk", "def", "int", "spd"];
+
+/** ステータスの変化（同じステータスの % は足し算、固定値も足し算）。HP は 1、ほかは 0 より下がらない */
+export function applyPassiveStats(stats: Stats, passives: PassiveRow[]): Stats {
+  const result = { ...stats };
+  for (const stat of STATS) {
+    const rows = passives.filter((p) => p.effect_type === "stat" && p.stat === stat);
+    if (rows.length === 0) continue;
+    const pct = rows.filter((p) => p.mode === "percent").reduce((s, p) => s + num(p.value), 0);
+    const fixed = rows.filter((p) => p.mode !== "percent").reduce((s, p) => s + num(p.value), 0);
+    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor((stats[stat] * (100 + pct)) / 100 + fixed));
+  }
+  return result;
+}
+
+/** 耐性の強さの順（パッシブ特技どうしが同じ相手に別々の耐性を付けたときは、強い方を使う） */
+const STRENGTH: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "immune", "absorb", "reflect"];
+
+/** 耐性の変化を重ねる（パッシブ特技の耐性は、種族の耐性より優先） */
+export function applyPassiveResist(
+  base: Record<string, ResistanceLevelCode>,
+  passives: PassiveRow[],
+  kind: "element_resist" | "status_resist",
+): Record<string, ResistanceLevelCode> {
+  const overrides: Record<string, ResistanceLevelCode> = {};
+  for (const p of passives) {
+    if (p.effect_type !== kind || !p.level) continue;
+    const id = String(kind === "element_resist" ? p.element_id : p.status_effect_id);
+    const level = p.level as ResistanceLevelCode;
+    const cur = overrides[id];
+    if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+  }
+  return { ...base, ...overrides };
+}
+
+export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
+  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance" };
+  return passives
+    .filter((p) => p.effect_type in kinds)
+    .map((p) => ({
+      kind: kinds[p.effect_type],
+      mode: p.mode === "fixed" ? "fixed" : "percent",
+      value: num(p.value),
+      ...(p.target_skill_id !== null ? { skillId: p.target_skill_id } : {}),
+      ...(p.target_element_id !== null ? { elementId: p.target_element_id } : {}),
+      ...(p.target_category !== null ? { category: p.target_category } : {}),
+    }));
+}
+
+/** その特技が強化の対象か（「戦う」は対象にしない） */
+export function modMatches(mod: SkillMod, skill: { id: number; element_id: number | null; category: string }) {
+  if (skill.id === 0) return false;
+  if (mod.skillId !== undefined) return mod.skillId === skill.id;
+  if (mod.elementId !== undefined) return mod.elementId === skill.element_id;
+  if (mod.category !== undefined) return mod.category === skill.category;
+  return true;
+}
+
+/** 強化を反映した消費 MP（% 減と固定値の減少を足し合わせる。0 より下がらない） */
+export function modifiedMpCost(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; mp_cost: number }) {
+  const list = (mods ?? []).filter((m) => m.kind === "mp" && modMatches(m, skill));
+  if (list.length === 0) return skill.mp_cost;
+  const pct = list.filter((m) => m.mode === "percent").reduce((s, m) => s + m.value, 0);
+  const fixed = list.filter((m) => m.mode === "fixed").reduce((s, m) => s + m.value, 0);
+  return Math.max(0, Math.floor((skill.mp_cost * Math.max(0, 100 - pct)) / 100 - fixed));
+}
+
+/** 強化を反映した威力（% を足し合わせる） */
+export function modifiedPower(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; power: number }) {
+  const pct = (mods ?? []).filter((m) => m.kind === "power" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
+  return Math.max(0, (skill.power * (100 + pct)) / 100);
+}
+
+/** 付与率に足すポイント */
+export function chanceBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+  return (mods ?? []).filter((m) => m.kind === "chance" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+
+/** 経験値の倍率（持っているモンスター本人） */
+export function expRateOf(passives: PassiveRow[]) {
+  return Math.max(0, 1 + passives.filter((p) => p.effect_type === "exp_rate").reduce((s, p) => s + num(p.value), 0) / 100);
+}
+
+/** ペリーカの倍率（パーティの誰かが持っていれば。全員ぶんを足し算） */
+export function pericaRateOf(passives: PassiveRow[]) {
+  return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
+}
+
+type Client = SupabaseClient<Database>;
+
+/**
+ * モンスター（味方の個体 or 敵の種族）ごとに、特技を「使う特技」と「パッシブ特技の効果」に分けて読み込む。
+ * 個体の特技（Monster_Skills）が 1 つでもあれば、そちらを優先（図鑑の初期の特技より）
+ */
+export async function loadUnitSkills(
+  supabase: Client,
+  units: { key: string; monsterId: string | null; speciesId: number }[],
+): Promise<Map<string, { active: number[]; passive: number[]; passives: PassiveRow[] }>> {
+  const monsterIds = [...new Set(units.flatMap((u) => (u.monsterId ? [u.monsterId] : [])))];
+  const speciesIds = [...new Set(units.map((u) => u.speciesId))];
+  const [own, species] = await Promise.all([
+    monsterIds.length
+      ? supabase.from("Monster_Skills").select("monster_id, slot, skill_id").in("monster_id", monsterIds).order("slot")
+      : Promise.resolve({ data: [], error: null }),
+    speciesIds.length
+      ? supabase.from("Species_Skills").select("species_id, slot, skill_id").in("species_id", speciesIds).order("slot")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (own.error) throw new Error(own.error.message);
+  if (species.error) throw new Error(species.error.message);
+  const idsOf = (u: { monsterId: string | null; speciesId: number }) => {
+    const mine = (own.data ?? []).filter((r) => u.monsterId && r.monster_id === u.monsterId).map((r) => r.skill_id);
+    return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
+  };
+  const allIds = [...new Set(units.flatMap(idsOf))];
+  const [skills, passives] = await Promise.all([
+    allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
+    allIds.length
+      ? supabase
+          .from("Skill_Passives")
+          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category")
+          .in("skill_id", allIds)
+          .order("sort_order")
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (skills.error) throw new Error(skills.error.message);
+  if (passives.error) throw new Error(passives.error.message);
+  const isPassive = new Set((skills.data ?? []).filter((s) => s.category === "passive").map((s) => s.id));
+  return new Map(
+    units.map((u) => {
+      const ids = idsOf(u);
+      const passive = ids.filter((id) => isPassive.has(id));
+      return [
+        u.key,
+        {
+          active: ids.filter((id) => !isPassive.has(id)),
+          passive,
+          passives: (passives.data ?? []).filter((p) => passive.includes(p.skill_id)) as PassiveRow[],
+        },
+      ];
+    }),
+  );
+}
+
+/** 今のパーティ（バトル・スタンバイ）のペリーカの倍率 */
+export async function partyPericaRate(supabase: Client, userId: string) {
+  const { data: party, error } = await supabase
+    .from("Player_Monsters")
+    .select("id, species_id, party_slot")
+    .eq("owner_id", userId)
+    .not("party_slot", "is", null);
+  if (error) throw new Error(error.message);
+  if (!party?.length) return 1;
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
+  );
+  return pericaRateOf([...units.values()].flatMap((u) => u.passives));
+}
+
+/** パッシブ特技の効果の種類（表示名） */
+export const PASSIVE_TYPE_LABELS: Record<string, string> = {
+  stat: "ステータスが変わる",
+  element_resist: "属性への耐性",
+  status_resist: "状態異常への耐性",
+  skill_mp: "特技の消費 MP が減る",
+  skill_power: "特技の威力が上がる",
+  skill_chance: "特技の追加効果が付きやすくなる",
+  exp_rate: "経験値が増える（本人）",
+  perica_rate: "ペリーカが増える（パーティ全体）",
+};
+
+const STAT_NAMES: Record<string, string> = { hp: "HP", mp: "MP", atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
+const CATEGORY_NAMES: Record<string, string> = { attack: "攻撃", heal: "回復", support: "効果のみ" };
+
+/** パッシブ特技の効果 1 つの説明（例: 攻撃 +20% / 火属性の特技の威力 +30%） */
+export function describePassive(
+  p: PassiveRow,
+  names: { elements?: Record<string, string>; statusEffects?: Record<string, string>; skills?: Record<string, string>; levels?: Record<string, string> } = {},
+): string {
+  const v = num(p.value);
+  const sign = (x: number) => (x >= 0 ? `+${x}` : `${x}`);
+  const target =
+    p.target_skill_id !== null
+      ? `「${names.skills?.[p.target_skill_id] ?? `特技#${p.target_skill_id}`}」`
+      : p.target_element_id !== null
+        ? `${names.elements?.[p.target_element_id] ?? "？"}属性の特技`
+        : p.target_category !== null
+          ? `${CATEGORY_NAMES[p.target_category] ?? p.target_category}の特技`
+          : "すべての特技";
+  const level = (code: string | null) => names.levels?.[code ?? ""] ?? code ?? "？";
+  switch (p.effect_type) {
+    case "stat":
+      return `${STAT_NAMES[p.stat ?? ""] ?? p.stat} ${sign(v)}${p.mode === "percent" ? "%" : ""}`;
+    case "element_resist":
+      return `${names.elements?.[p.element_id ?? ""] ?? "？"}属性に「${level(p.level)}」`;
+    case "status_resist":
+      return `${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}に「${level(p.level)}」`;
+    case "skill_mp":
+      return `${target}の消費 MP ${p.mode === "percent" ? `${v}% 減` : `−${v}`}`;
+    case "skill_power":
+      return `${target}の威力 ${sign(v)}%`;
+    case "skill_chance":
+      return `${target}の付与率 ${sign(v)}`;
+    case "exp_rate":
+      return `得る経験値 ${sign(v)}%`;
+    case "perica_rate":
+      return `パーティが得るペリーカ ${sign(v)}%`;
+    default:
+      return p.effect_type;
+  }
+}

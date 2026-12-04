@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { check, one, rows } from "./db";
 import { statsAt } from "./growth";
 import { healAmount } from "./items";
+import { applyPassiveStats, loadUnitSkills } from "./passives";
 
 /**
  * 探索のポーズ中に使うアイテム（回復・経験値アップ）。supabase は管理者クライアント。
@@ -48,9 +49,14 @@ async function loadMembers(supabase: Admin, userId: string, state: PartyState): 
       .not("party_slot", "is", null)
       .order("party_slot"),
   );
+  // 最大 HP・MP は、パッシブ特技のステータスの変化も入れる（戦闘と同じ）
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
+  );
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const max = statsAt(m.species, m);
+    const max = applyPassiveStats(statsAt(m.species, m), units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [
       {

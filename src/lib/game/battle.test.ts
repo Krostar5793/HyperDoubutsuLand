@@ -209,6 +209,37 @@ describe("runTurn", () => {
     });
   });
 
+  describe("パッシブ特技の効果", () => {
+    it("消費 MP が減り、威力が上がる", () => {
+      const mods = [
+        { kind: "mp" as const, mode: "percent" as const, value: 50, elementId: 1 },
+        { kind: "power" as const, mode: "percent" as const, value: 100, skillId: 1 },
+      ];
+      const plain = runTurn(battle([ally(1, { skillIds: [1] })], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
+      const boosted = runTurn(
+        battle([ally(1, { skillIds: [1], skillMods: mods })], [enemy(1)]),
+        [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }],
+        mid,
+      );
+      const a = (st: typeof plain) => st.fighters.find((f) => f.key === "a1")!;
+      const e = (st: typeof plain) => st.fighters.find((f) => f.key === "e1")!;
+      expect(a(plain).mp).toBe(40);
+      expect(a(boosted).mp).toBe(45);
+      expect(100 - e(boosted).hp).toBeGreaterThan(100 - e(plain).hp);
+    });
+
+    it("パッシブ特技は使えない（場の特技の一覧に入っていない）", () => {
+      expect(() => runTurn(battle([ally(1, { passiveSkillIds: [2] })], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }], mid)).toThrow();
+    });
+
+    it("経験値の倍率は本人だけ", () => {
+      const s = battle([ally(1, { expRate: 2 }), ally(2)], [enemy(1, { stats: stats({ hp: 1 }) })]);
+      s.fighters.find((f) => f.key === "e1")!.fainted = true;
+      const exp = battleExp(s);
+      expect(exp[0].amount).toBe(exp[1].amount * 2);
+    });
+  });
+
   it("使えない特技はエラー", () => {
     expect(() => runTurn(battle([ally(1)], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 1 }], mid)).toThrow();
   });

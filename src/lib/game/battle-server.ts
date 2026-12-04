@@ -14,6 +14,7 @@ import {
   type StatusEffectDef,
 } from "./battle";
 import { check, one, rows } from "./db";
+import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { statsAt } from "./growth";
@@ -35,9 +36,8 @@ type SpeciesRow = Database["public"]["Tables"]["Monster_Species"]["Row"];
 
 /** 戦闘に必要な種族の情報（ステータス・特技・耐性）をまとめて読み込む */
 async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
-  const [species, speciesSkills, statusRes, elementOverrides, matchups] = await Promise.all([
+  const [species, statusRes, elementOverrides, matchups] = await Promise.all([
     supabase.from("Monster_Species").select("*").in("id", speciesIds),
-    supabase.from("Species_Skills").select("species_id, slot, skill_id").in("species_id", speciesIds).order("slot"),
     supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level").in("species_id", speciesIds),
     supabase.from("Species_Element_Resistances").select("species_id, element_id, level").in("species_id", speciesIds),
     supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
@@ -61,9 +61,7 @@ async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
     Object.fromEntries(
       rows(statusRes).filter((r) => r.species_id === id).map((r) => [String(r.status_effect_id), r.level as ResistanceLevelCode]),
     );
-  const skillsOf = (id: number) => rows(speciesSkills).filter((r) => r.species_id === id).map((r) => r.skill_id);
-
-  return { byId, elementResist, statusResist, skillsOf };
+  return { byId, elementResist, statusResist };
 }
 
 async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<SkillDef[]> {
@@ -125,14 +123,30 @@ export async function buildBattle(
 
   const speciesIds = [...new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
   const data = await loadSpeciesData(supabase, speciesIds);
-  const monsterSkills = rows(
-    await supabase.from("Monster_Skills").select("monster_id, slot, skill_id").in("monster_id", party.map((m) => m.id)).order("slot"),
-  );
+  // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
+  const unitSkills = await loadUnitSkills(supabase, [
+    ...party.map((m) => ({ key: `a${m.party_slot}`, monsterId: m.id, speciesId: m.species_id })),
+    ...enemies.map((e) => ({ key: e.id, monsterId: null, speciesId: e.species_id })),
+  ]);
+  /** パッシブ特技の効果（ステータス・耐性・特技の強化・経験値）を反映する */
+  const withPassives = (f: FighterInput): FighterInput => {
+    const u = unitSkills.get(f.key);
+    if (!u) return f;
+    return {
+      ...f,
+      skillIds: u.active,
+      stats: applyPassiveStats(f.stats, u.passives),
+      elementResist: applyPassiveResist(f.elementResist, u.passives, "element_resist"),
+      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist"),
+      skillMods: skillModsOf(u.passives),
+      expRate: expRateOf(u.passives),
+      passiveSkillIds: u.passive,
+    };
+  };
 
   const allies: FighterInput[] = party.map((m) => {
     const s = data.byId.get(m.species_id)!;
-    const own = monsterSkills.filter((r) => r.monster_id === m.id).map((r) => r.skill_id);
-    return {
+    return withPassives({
       key: `a${m.party_slot}`,
       side: "ally",
       name: m.nickname ?? s.name,
@@ -147,16 +161,15 @@ export async function buildBattle(
       stats: statsAt(s, m),
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
-      // 個体の特技が 1 つでもあれば、そちらを優先
-      skillIds: own.length ? own : data.skillsOf(s.id),
+      skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id),
-    };
+    });
   });
 
   const foes: FighterInput[] = enemies.map((e, i) => {
     const s = data.byId.get(e.species_id)!;
-    return {
+    return withPassives({
       key: e.id,
       side: "enemy",
       name: s.name,
@@ -169,10 +182,10 @@ export async function buildBattle(
       isBoss: e.isBoss,
       slot: i + 1,
       stats: statsAt(s, { level: e.level, ...NO_ALLOC }),
-      skillIds: data.skillsOf(s.id),
+      skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id),
-    };
+    });
   });
 
   // 味方と見分けるため、通常の敵には「野生の」を付ける。同じ名前が並ぶときは A / B / C… も付ける
@@ -180,7 +193,8 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => f.skillIds))];
+  // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
+  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
@@ -317,6 +331,8 @@ export async function submitBattleTurn(
         recruited: recruit,
       } as never,
       p_boss: next.boss,
+      // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
+      p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId) : 1,
     }),
   ) as Record<string, unknown>;
 

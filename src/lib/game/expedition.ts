@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { buildBattle } from "./battle-server";
 import { check, one, rows } from "./db";
 import { planStep, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
+import { partyPericaRate } from "./passives";
 
 /**
  * 探索の進行（サーバー専用）。引数の supabase は管理者クライアント（createAdminClient）を渡す。
@@ -117,13 +118,19 @@ export async function advanceExpedition(
     return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId };
   }
 
+  // 拾ったペリーカ（落とし物・宝箱の中身）に、パッシブ特技のペリーカの倍率をかける
+  const hasCurrency = plan.loot.some((l) => "currency_code" in l);
+  const rate = hasCurrency ? await partyPericaRate(supabase, userId) : 1;
+  const loot = plan.loot.map((l) =>
+    "currency_code" in l && l.currency_code === "perica" ? { ...l, quantity: Math.max(1, Math.floor(l.quantity * rate)) } : l,
+  );
   check(
     await supabase.rpc("commit_expedition_step", {
       p_expedition_id: expeditionId,
       p_expected_position: exp.position,
       p_advance: plan.advance,
       p_event: plan.event as never,
-      p_loot: plan.loot as never,
+      p_loot: loot as never,
       p_recruit: null as never,
       p_finish: plan.finish as string,
     }),

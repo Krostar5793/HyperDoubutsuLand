@@ -3,6 +3,7 @@ export const SKILL_CATEGORY_LABELS = {
   attack: "攻撃",
   heal: "回復",
   support: "効果のみ",
+  passive: "パッシブ",
 } as const;
 
 export const SKILL_TARGET_LABELS = {

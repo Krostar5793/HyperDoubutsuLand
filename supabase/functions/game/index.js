@@ -20973,6 +20973,117 @@ function shouldShowDeprecationWarning() {
 }
 if (shouldShowDeprecationWarning()) console.warn("⚠️  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715");
 
+// src/lib/game/passives.ts
+var num = (v) => Number(v ?? 0);
+var STATS = ["hp", "mp", "atk", "def", "int", "spd"];
+function applyPassiveStats(stats, passives) {
+  const result = { ...stats };
+  for (const stat of STATS) {
+    const rows2 = passives.filter((p) => p.effect_type === "stat" && p.stat === stat);
+    if (rows2.length === 0) continue;
+    const pct = rows2.filter((p) => p.mode === "percent").reduce((s, p) => s + num(p.value), 0);
+    const fixed = rows2.filter((p) => p.mode !== "percent").reduce((s, p) => s + num(p.value), 0);
+    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor(stats[stat] * (100 + pct) / 100 + fixed));
+  }
+  return result;
+}
+var STRENGTH = ["weak", "normal", "resist", "adapt", "immune", "absorb", "reflect"];
+function applyPassiveResist(base, passives, kind) {
+  const overrides = {};
+  for (const p of passives) {
+    if (p.effect_type !== kind || !p.level) continue;
+    const id = String(kind === "element_resist" ? p.element_id : p.status_effect_id);
+    const level = p.level;
+    const cur = overrides[id];
+    if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+  }
+  return { ...base, ...overrides };
+}
+function skillModsOf(passives) {
+  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance" };
+  return passives.filter((p) => p.effect_type in kinds).map((p) => ({
+    kind: kinds[p.effect_type],
+    mode: p.mode === "fixed" ? "fixed" : "percent",
+    value: num(p.value),
+    ...p.target_skill_id !== null ? { skillId: p.target_skill_id } : {},
+    ...p.target_element_id !== null ? { elementId: p.target_element_id } : {},
+    ...p.target_category !== null ? { category: p.target_category } : {}
+  }));
+}
+function modMatches(mod, skill) {
+  if (skill.id === 0) return false;
+  if (mod.skillId !== void 0) return mod.skillId === skill.id;
+  if (mod.elementId !== void 0) return mod.elementId === skill.element_id;
+  if (mod.category !== void 0) return mod.category === skill.category;
+  return true;
+}
+function modifiedMpCost(mods, skill) {
+  const list = (mods ?? []).filter((m) => m.kind === "mp" && modMatches(m, skill));
+  if (list.length === 0) return skill.mp_cost;
+  const pct = list.filter((m) => m.mode === "percent").reduce((s, m) => s + m.value, 0);
+  const fixed = list.filter((m) => m.mode === "fixed").reduce((s, m) => s + m.value, 0);
+  return Math.max(0, Math.floor(skill.mp_cost * Math.max(0, 100 - pct) / 100 - fixed));
+}
+function modifiedPower(mods, skill) {
+  const pct = (mods ?? []).filter((m) => m.kind === "power" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
+  return Math.max(0, skill.power * (100 + pct) / 100);
+}
+function chanceBonus(mods, skill) {
+  return (mods ?? []).filter((m) => m.kind === "chance" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+function expRateOf(passives) {
+  return Math.max(0, 1 + passives.filter((p) => p.effect_type === "exp_rate").reduce((s, p) => s + num(p.value), 0) / 100);
+}
+function pericaRateOf(passives) {
+  return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
+}
+async function loadUnitSkills(supabase, units) {
+  const monsterIds = [...new Set(units.flatMap((u) => u.monsterId ? [u.monsterId] : []))];
+  const speciesIds = [...new Set(units.map((u) => u.speciesId))];
+  const [own, species] = await Promise.all([
+    monsterIds.length ? supabase.from("Monster_Skills").select("monster_id, slot, skill_id").in("monster_id", monsterIds).order("slot") : Promise.resolve({ data: [], error: null }),
+    speciesIds.length ? supabase.from("Species_Skills").select("species_id, slot, skill_id").in("species_id", speciesIds).order("slot") : Promise.resolve({ data: [], error: null })
+  ]);
+  if (own.error) throw new Error(own.error.message);
+  if (species.error) throw new Error(species.error.message);
+  const idsOf = (u) => {
+    const mine = (own.data ?? []).filter((r) => u.monsterId && r.monster_id === u.monsterId).map((r) => r.skill_id);
+    return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
+  };
+  const allIds = [...new Set(units.flatMap(idsOf))];
+  const [skills, passives] = await Promise.all([
+    allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null })
+  ]);
+  if (skills.error) throw new Error(skills.error.message);
+  if (passives.error) throw new Error(passives.error.message);
+  const isPassive = new Set((skills.data ?? []).filter((s) => s.category === "passive").map((s) => s.id));
+  return new Map(
+    units.map((u) => {
+      const ids = idsOf(u);
+      const passive = ids.filter((id) => isPassive.has(id));
+      return [
+        u.key,
+        {
+          active: ids.filter((id) => !isPassive.has(id)),
+          passive,
+          passives: (passives.data ?? []).filter((p) => passive.includes(p.skill_id))
+        }
+      ];
+    })
+  );
+}
+async function partyPericaRate(supabase, userId) {
+  const { data: party, error } = await supabase.from("Player_Monsters").select("id, species_id, party_slot").eq("owner_id", userId).not("party_slot", "is", null);
+  if (error) throw new Error(error.message);
+  if (!party?.length) return 1;
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
+  );
+  return pericaRateOf([...units.values()].flatMap((u) => u.passives));
+}
+
 // src/lib/game/resistance.ts
 var DEFAULT_RESISTANCE_TABLE = {
   weak: { code: "weak", name: "弱点", multiplier: 2, effect: "damage" },
@@ -21185,6 +21296,9 @@ function effectiveStat(f, stat) {
   const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down));
   return Math.floor(f.stats[stat] * percent / 100);
 }
+function mpCostOf(f, skill) {
+  return modifiedMpCost(f.skillMods, skill);
+}
 function skillOf(s, id) {
   return id === 0 ? FIGHT : s.skills[id];
 }
@@ -21202,7 +21316,7 @@ function bringReserve(s, log) {
 }
 function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => {
-    const usable = e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.mp_cost <= e.mp);
+    const usable = e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp);
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id };
   });
@@ -21397,13 +21511,14 @@ function act(s, actor, c, log, random) {
       const skill = c.type === "fight" ? FIGHT : skillOf(s, c.skillId);
       if (!skill) return;
       log.begin(actor.key, skill.id === 0 ? "攻撃" : skill.name);
-      if (skill.mp_cost > actor.mp) {
+      const mpCost = mpCostOf(actor, skill);
+      if (mpCost > actor.mp) {
         log.push(`${actor.name} は ${skill.name} を使おうとしたが、MP が足りない！`);
         log.fx({ kind: "nomp", target: actor.key });
         return;
       }
-      actor.mp -= skill.mp_cost;
-      if (skill.mp_cost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
+      actor.mp -= mpCost;
+      if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         if (t.fainted) continue;
@@ -21421,7 +21536,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
   if (skill.category === "heal") {
     const amount = Math.max(
       1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (skill.power / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2))
+      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2))
     );
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
@@ -21429,7 +21544,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2;
+    let base = effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill) / 100 - effectiveStat(target, skill.defense_stat) / 2;
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() < BATTLE.critRate;
     if (crit) {
@@ -21455,7 +21570,8 @@ function applySkillTo(s, actor, target, skill, log, random) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
     const id = String(def.id);
-    applyHit(s, actor, target, "status", eff.chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
+    const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill));
+    applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
         log.fx({ kind: "resist", target: f.key });
@@ -21526,8 +21642,9 @@ function battleExp(s, ranks = DEFAULT_RANK_TABLE) {
   if (field.length === 0) return [];
   const share = Math.floor(total);
   return [
-    ...field.map((f) => ({ monster_id: f.monsterId, amount: share })),
-    ...reserves.map((f) => ({ monster_id: f.monsterId, amount: Math.floor(share * BATTLE.standbyExpRate) }))
+    // パッシブ特技の経験値の倍率は、持っているモンスター本人だけにかかる
+    ...field.map((f) => ({ monster_id: f.monsterId, amount: Math.floor(share * (f.expRate ?? 1)) })),
+    ...reserves.map((f) => ({ monster_id: f.monsterId, amount: Math.floor(share * BATTLE.standbyExpRate * (f.expRate ?? 1)) }))
   ];
 }
 function partyState(s) {
@@ -21615,11 +21732,11 @@ var GROWTH = {
   /** 標準のレベル上限 */
   defaultLevelCap: 99
 };
-var STATS = ["hp", "mp", "atk", "def", "int", "spd"];
+var STATS2 = ["hp", "mp", "atk", "def", "int", "spd"];
 function toBonusMap(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const result = {};
-  for (const stat of STATS) {
+  for (const stat of STATS2) {
     const v = Number(value[stat]);
     if (Number.isFinite(v) && v !== 0) result[stat] = v;
   }
@@ -21630,7 +21747,7 @@ function statsAt(species, monster) {
   const statBonus = toBonusMap(monster.stat_bonus);
   const grownLevels = Math.min(monster.level, GROWTH.growthStopLevel) - 1;
   const result = {};
-  for (const stat of STATS) {
+  for (const stat of STATS2) {
     const base = species[stat] ?? 0;
     const { flat, rate } = GROWTH.statGrowth[stat];
     const span = GROWTH.growthStopLevel - 1;
@@ -21682,9 +21799,8 @@ function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
 // src/lib/game/battle-server.ts
 var NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 async function loadSpeciesData(supabase, speciesIds) {
-  const [species, speciesSkills, statusRes, elementOverrides, matchups] = await Promise.all([
+  const [species, statusRes, elementOverrides, matchups] = await Promise.all([
     supabase.from("Monster_Species").select("*").in("id", speciesIds),
-    supabase.from("Species_Skills").select("species_id, slot, skill_id").in("species_id", speciesIds).order("slot"),
     supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level").in("species_id", speciesIds),
     supabase.from("Species_Element_Resistances").select("species_id, element_id, level").in("species_id", speciesIds),
     supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level")
@@ -21705,8 +21821,7 @@ async function loadSpeciesData(supabase, speciesIds) {
   const statusResist = (id) => Object.fromEntries(
     rows(statusRes).filter((r) => r.species_id === id).map((r) => [String(r.status_effect_id), r.level])
   );
-  const skillsOf = (id) => rows(speciesSkills).filter((r) => r.species_id === id).map((r) => r.skill_id);
-  return { byId, elementResist, statusResist, skillsOf };
+  return { byId, elementResist, statusResist };
 }
 async function loadSkillDefs(supabase, skillIds) {
   if (skillIds.length === 0) return [];
@@ -21749,13 +21864,27 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
   }
   const speciesIds = [.../* @__PURE__ */ new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
   const data = await loadSpeciesData(supabase, speciesIds);
-  const monsterSkills = rows(
-    await supabase.from("Monster_Skills").select("monster_id, slot, skill_id").in("monster_id", party.map((m) => m.id)).order("slot")
-  );
+  const unitSkills = await loadUnitSkills(supabase, [
+    ...party.map((m) => ({ key: `a${m.party_slot}`, monsterId: m.id, speciesId: m.species_id })),
+    ...enemies.map((e) => ({ key: e.id, monsterId: null, speciesId: e.species_id }))
+  ]);
+  const withPassives = (f) => {
+    const u = unitSkills.get(f.key);
+    if (!u) return f;
+    return {
+      ...f,
+      skillIds: u.active,
+      stats: applyPassiveStats(f.stats, u.passives),
+      elementResist: applyPassiveResist(f.elementResist, u.passives, "element_resist"),
+      statusResist: applyPassiveResist(f.statusResist, u.passives, "status_resist"),
+      skillMods: skillModsOf(u.passives),
+      expRate: expRateOf(u.passives),
+      passiveSkillIds: u.passive
+    };
+  };
   const allies = party.map((m) => {
     const s = data.byId.get(m.species_id);
-    const own = monsterSkills.filter((r) => r.monster_id === m.id).map((r) => r.skill_id);
-    return {
+    return withPassives({
       key: `a${m.party_slot}`,
       side: "ally",
       name: m.nickname ?? s.name,
@@ -21770,15 +21899,14 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       stats: statsAt(s, m),
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
-      // 個体の特技が 1 つでもあれば、そちらを優先
-      skillIds: own.length ? own : data.skillsOf(s.id),
+      skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id)
-    };
+    });
   });
   const foes = enemies.map((e, i) => {
     const s = data.byId.get(e.species_id);
-    return {
+    return withPassives({
       key: e.id,
       side: "enemy",
       name: s.name,
@@ -21791,15 +21919,15 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       isBoss: e.isBoss,
       slot: i + 1,
       stats: statsAt(s, { level: e.level, ...NO_ALLOC }),
-      skillIds: data.skillsOf(s.id),
+      skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id)
-    };
+    });
   });
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => f.skillIds))];
+  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
@@ -21901,7 +22029,9 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
         outcome: next.result === "won" ? "win" : "lose",
         recruited: recruit
       },
-      p_boss: next.boss
+      p_boss: next.boss,
+      // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
+      p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId) : 1
     })
   );
   return { state: next, finished: true, details: { ...details, exp, recruit } };
@@ -22131,13 +22261,18 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
     );
     return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId };
   }
+  const hasCurrency = plan.loot.some((l) => "currency_code" in l);
+  const rate = hasCurrency ? await partyPericaRate(supabase, userId) : 1;
+  const loot = plan.loot.map(
+    (l) => "currency_code" in l && l.currency_code === "perica" ? { ...l, quantity: Math.max(1, Math.floor(l.quantity * rate)) } : l
+  );
   check(
     await supabase.rpc("commit_expedition_step", {
       p_expedition_id: expeditionId,
       p_expected_position: exp.position,
       p_advance: plan.advance,
       p_event: plan.event,
-      p_loot: plan.loot,
+      p_loot: loot,
       p_recruit: null,
       p_finish: plan.finish
     })
@@ -22182,9 +22317,13 @@ async function loadMembers(supabase, userId, state) {
   const party = rows(
     await supabase.from("Player_Monsters").select("*, species:Monster_Species(*)").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
   );
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
+  );
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const max = statsAt(m.species, m);
+    const max = applyPassiveStats(statsAt(m.species, m), units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [
       {
@@ -22319,7 +22458,7 @@ function fusionBonuses(a, b) {
     }
   }
   const stat_bonus = {};
-  for (const stat of STATS) {
+  for (const stat of STATS2) {
     const gained = (a[`alloc_${stat}`] + b[`alloc_${stat}`]) * GROWTH.allocationGain[stat];
     const v = Math.floor(gained * FUSION.limitPointBonusRate);
     if (v > 0) stat_bonus[stat] = v;

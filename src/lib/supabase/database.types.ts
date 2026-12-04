@@ -559,6 +559,56 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Skill_Passives": {
+                  Row: {
+                    "effect_type": string,"element_id": number | null,"id": number,"level": string | null,"mode": string,"skill_id": number,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"mode"?: string,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Update: {
+                    "effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"mode"?: string,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Skill_Passives_element_id_fkey"
+      columns: ["element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Passives_level_fkey"
+      columns: ["level"]
+isOneToOne: false
+      referencedRelation: "Resistance_Levels"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Skill_Passives_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Passives_status_effect_id_fkey"
+      columns: ["status_effect_id"]
+isOneToOne: false
+      referencedRelation: "Status_Effects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Passives_target_element_id_fkey"
+      columns: ["target_element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Passives_target_skill_id_fkey"
+      columns: ["target_skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Skills": {
                   Row: {
                     "accuracy": number,"attack_stat": string,"category": string,"defense_stat": string,"description": string | null,"element_id": number | null,"id": number,"mp_cost": number,"name": string | null,"power": number,"slot_cost": number,"target": string
@@ -808,10 +858,10 @@ isOneToOne: false
 { Args: { "p_event": Json,"p_expected_position": number,"p_expedition_id": string,"p_state": Json }; Returns: string
                            },
 "commit_battle_turn":
-{ Args: { "p_battle_id": string,"p_boss"?: boolean,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
+{ Args: { "p_battle_id": string,"p_boss"?: boolean,"p_currency_multiplier"?: number,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
                            },
 "commit_expedition_step":
-{ Args: { "p_advance": boolean,"p_event": Json,"p_expected_position": number,"p_expedition_id": string,"p_finish"?: string,"p_loot"?: Json,"p_recruit"?: Json }; Returns: Json
+{ Args: { "p_advance": boolean,"p_currency_multiplier"?: number,"p_event": Json,"p_expected_position": number,"p_expedition_id": string,"p_finish"?: string,"p_loot"?: Json,"p_recruit"?: Json }; Returns: Json
                            },
 "consume_item":
 { Args: { "p_item_id": number,"p_owner_id": string,"p_quantity"?: number }; Returns: number
@@ -888,7 +938,7 @@ isOneToOne: false
 { Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
                            },
 "save_skill":
-{ Args: { "p_effects": Json,"p_skill": Json,"p_skill_id": number }; Returns: number
+{ Args: { "p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
                            },
 "save_species_skills":
 { Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined

@@ -1,0 +1,217 @@
+"use client";
+
+import { describePassive, PASSIVE_TYPE_LABELS, type PassiveRow } from "@/lib/game/passives";
+
+type Named = { id: number; name: string };
+export type PassivePayload = Omit<PassiveRow, "skill_id">;
+
+const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
+
+const EMPTY: PassivePayload = {
+  effect_type: "stat",
+  stat: "atk",
+  mode: "percent",
+  value: 10,
+  element_id: null,
+  status_effect_id: null,
+  level: null,
+  target_skill_id: null,
+  target_element_id: null,
+  target_category: null,
+};
+
+/** 種類を変えたときの初期値 */
+function reset(type: string, elements: Named[], statusEffects: Named[]): PassivePayload {
+  switch (type) {
+    case "stat":
+      return { ...EMPTY };
+    case "element_resist":
+      return { ...EMPTY, effect_type: type, stat: null, value: null, element_id: elements[0]?.id ?? null, level: "resist" };
+    case "status_resist":
+      return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects[0]?.id ?? null, level: "immune" };
+    case "skill_mp":
+      return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
+    case "skill_chance":
+      return { ...EMPTY, effect_type: type, stat: null, value: 20 };
+    default:
+      return { ...EMPTY, effect_type: type, stat: null, value: type === "skill_power" ? 20 : 50 };
+  }
+}
+
+/** 特技の強化の対象（特技 1 つ / 属性 / 種類 / すべて） */
+function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; onChange: (p: PassivePayload) => void; skills: Named[]; elements: Named[] }) {
+  const kind = p.target_skill_id !== null ? "skill" : p.target_element_id !== null ? "element" : p.target_category !== null ? "category" : "all";
+  const none = { target_skill_id: null, target_element_id: null, target_category: null };
+  return (
+    <span className="flex items-center gap-1">
+      <span className="text-xs opacity-70">対象</span>
+      <select
+        value={kind}
+        onChange={(e) => {
+          const k = e.target.value;
+          onChange({
+            ...p,
+            ...none,
+            ...(k === "skill" ? { target_skill_id: skills[0]?.id ?? null } : {}),
+            ...(k === "element" ? { target_element_id: elements[0]?.id ?? null } : {}),
+            ...(k === "category" ? { target_category: "attack" } : {}),
+          });
+        }}
+        className={box}
+      >
+        <option value="all">すべての特技</option>
+        <option value="skill">特技を 1 つ</option>
+        <option value="element">属性</option>
+        <option value="category">種類</option>
+      </select>
+      {kind === "skill" && (
+        <select value={p.target_skill_id ?? ""} onChange={(e) => onChange({ ...p, target_skill_id: Number(e.target.value) })} className={box}>
+          {skills.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      )}
+      {kind === "element" && (
+        <select value={p.target_element_id ?? ""} onChange={(e) => onChange({ ...p, target_element_id: Number(e.target.value) })} className={box}>
+          {elements.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}属性</option>
+          ))}
+        </select>
+      )}
+      {kind === "category" && (
+        <select value={p.target_category ?? "attack"} onChange={(e) => onChange({ ...p, target_category: e.target.value })} className={box}>
+          <option value="attack">攻撃</option>
+          <option value="heal">回復</option>
+          <option value="support">効果のみ</option>
+        </select>
+      )}
+    </span>
+  );
+}
+
+/** パッシブ特技の効果の一覧（1 つの特技に何個でも） */
+export function PassiveEffectsEditor({
+  value,
+  onChange,
+  skills,
+  elements,
+  statusEffects,
+  levels,
+}: {
+  value: PassivePayload[];
+  onChange: (v: PassivePayload[]) => void;
+  /** 強化の対象に選べる特技（パッシブ以外） */
+  skills: Named[];
+  elements: Named[];
+  statusEffects: Named[];
+  levels: { code: string; name: string }[];
+}) {
+  const update = (i: number, p: PassivePayload) => onChange(value.map((x, j) => (j === i ? p : x)));
+  const names = {
+    elements: Object.fromEntries(elements.map((e) => [e.id, e.name])),
+    statusEffects: Object.fromEntries(statusEffects.map((e) => [e.id, e.name])),
+    skills: Object.fromEntries(skills.map((e) => [e.id, e.name])),
+    levels: Object.fromEntries(levels.map((l) => [l.code, l.name])),
+  };
+  const num = (v: string) => (v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
+
+  return (
+    <section className="space-y-2 text-sm">
+      <h3 className="font-semibold">
+        パッシブの効果 <span className="text-xs font-normal opacity-60">（持っているだけで効く。戦闘のコマンドには出ない）</span>
+      </h3>
+      {value.length === 0 && <p className="text-xs opacity-60">まだ効果がありません</p>}
+      {value.map((p, i) => (
+        <div key={i} className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={p.effect_type} onChange={(e) => update(i, reset(e.target.value, elements, statusEffects))} className={box}>
+              {Object.entries(PASSIVE_TYPE_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+
+            {p.effect_type === "stat" && (
+              <>
+                <select value={p.stat ?? "atk"} onChange={(e) => update(i, { ...p, stat: e.target.value })} className={box}>
+                  {[["hp", "HP"], ["mp", "MP"], ["atk", "攻撃"], ["def", "防御"], ["int", "賢さ"], ["spd", "素早さ"]].map(([k, l]) => (
+                    <option key={k} value={k}>{l}</option>
+                  ))}
+                </select>
+                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <select value={p.mode} onChange={(e) => update(i, { ...p, mode: e.target.value })} className={box}>
+                  <option value="percent">%（割合）</option>
+                  <option value="fixed">（固定値）</option>
+                </select>
+                <span className="text-xs opacity-60">マイナスで下がる</span>
+              </>
+            )}
+
+            {(p.effect_type === "element_resist" || p.effect_type === "status_resist") && (
+              <>
+                {p.effect_type === "element_resist" ? (
+                  <select value={p.element_id ?? ""} onChange={(e) => update(i, { ...p, element_id: Number(e.target.value) })} className={box}>
+                    {elements.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}属性</option>
+                    ))}
+                  </select>
+                ) : (
+                  <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
+                    {statusEffects.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                )}
+                <span className="text-xs opacity-70">を</span>
+                <select value={p.level ?? "resist"} onChange={(e) => update(i, { ...p, level: e.target.value })} className={box}>
+                  {levels
+                    .filter((l) => p.effect_type === "element_resist" || l.code !== "absorb")
+                    .map((l) => (
+                      <option key={l.code} value={l.code}>{l.name}</option>
+                    ))}
+                </select>
+                <span className="text-xs opacity-60">にする（種族の耐性より優先）</span>
+              </>
+            )}
+
+            {p.effect_type === "skill_mp" && (
+              <>
+                <input type="number" min={0} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <select value={p.mode} onChange={(e) => update(i, { ...p, mode: e.target.value })} className={box}>
+                  <option value="percent">% 減らす</option>
+                  <option value="fixed">だけ減らす</option>
+                </select>
+              </>
+            )}
+            {(p.effect_type === "skill_power" || p.effect_type === "exp_rate" || p.effect_type === "perica_rate") && (
+              <>
+                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <span>%</span>
+              </>
+            )}
+            {p.effect_type === "skill_chance" && (
+              <>
+                <span className="text-xs opacity-70">付与率に</span>
+                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <span className="text-xs opacity-70">を足す（30% → 30 + 値 %。100% まで）</span>
+              </>
+            )}
+
+            <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="ml-auto text-xs text-red-600 underline">
+              外す
+            </button>
+          </div>
+          {(p.effect_type === "skill_mp" || p.effect_type === "skill_power" || p.effect_type === "skill_chance") && (
+            <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} />
+          )}
+          <p className="text-xs opacity-70">→ {describePassive({ ...p, skill_id: 0 }, names)}</p>
+        </div>
+      ))}
+      <button
+        onClick={() => onChange([...value, { ...EMPTY }])}
+        className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
+      >
+        ＋ 効果を足す
+      </button>
+    </section>
+  );
+}

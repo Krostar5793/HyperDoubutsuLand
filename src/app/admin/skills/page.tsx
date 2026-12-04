@@ -8,13 +8,15 @@ import { SkillEditor, type EditorSkill } from "./SkillEditor";
 export default function SkillsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }] =
+    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }] =
       await Promise.all([
         supabase.from("Skills").select("*").order("id"),
         supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance"),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name, stat, stages").order("id"),
         supabase.from("Species_Skills").select("skill_id, Monster_Species(name)"),
+        supabase.from("Skill_Passives").select("*").order("sort_order"),
+        supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
       ]);
 
     const list: EditorSkill[] = (skills ?? []).map((s) => ({
@@ -33,6 +35,20 @@ export default function SkillsPage() {
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
         .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+      passives: (passives ?? [])
+        .filter((p) => p.skill_id === s.id)
+        .map((p) => ({
+          effect_type: p.effect_type,
+          stat: p.stat,
+          mode: p.mode,
+          value: p.value === null ? null : Number(p.value),
+          element_id: p.element_id,
+          status_effect_id: p.status_effect_id,
+          level: p.level,
+          target_skill_id: p.target_skill_id,
+          target_element_id: p.target_element_id,
+          target_category: p.target_category,
+        })),
       usedBy: (speciesSkills ?? [])
         .filter((x) => x.skill_id === s.id)
         .map((x) => x.Monster_Species?.name ?? "?"),
@@ -46,7 +62,7 @@ export default function SkillsPage() {
             特技の中身を編集します。どのモンスターが最初から覚えているかは「図鑑」で設定します。
           </p>
         </header>
-        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} />
+        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} levels={levels ?? []} />
       </div>
     );
   });

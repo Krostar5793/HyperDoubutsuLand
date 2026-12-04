@@ -244,6 +244,31 @@ run("探索と戦闘（結合テスト）", () => {
     await retreatExpedition(db, userId, expeditionId);
   });
 
+  it("パッシブ特技: 戦闘のステータス・使う特技の一覧・ペリーカの倍率に効く", async () => {
+    const { buildBattle } = await import("./battle-server");
+    const { partyPericaRate } = await import("./passives");
+    const before = await buildBattle(db, userId, [{ id: "e1", species_id: slime, level: 1, isBoss: false }], false, {});
+    const heroBefore = before.fighters.find((f) => f.monsterId === heroId)!;
+
+    const skill = (await db.from("Skills").insert({ name: "テストかいりき", category: "passive" }).select("id").single()).data!;
+    ok(await db.from("Skill_Passives").insert([
+      { skill_id: skill.id, effect_type: "stat", stat: "atk", mode: "percent", value: 100 },
+      { skill_id: skill.id, effect_type: "perica_rate", value: 50 },
+      { skill_id: skill.id, effect_type: "exp_rate", value: 100 },
+    ], { defaultToNull: false }));
+    ok(await db.from("Monster_Skills").insert({ monster_id: heroId, slot: 1, skill_id: skill.id }));
+
+    const after = await buildBattle(db, userId, [{ id: "e1", species_id: slime, level: 1, isBoss: false }], false, {});
+    const hero = after.fighters.find((f) => f.monsterId === heroId)!;
+    expect(hero.stats.atk).toBe(heroBefore.stats.atk * 2);
+    expect(hero.skillIds).not.toContain(skill.id);
+    expect(hero.passiveSkillIds).toEqual([skill.id]);
+    expect(hero.expRate).toBe(2);
+    expect(await partyPericaRate(db, userId)).toBe(1.5);
+
+    ok(await db.from("Monster_Skills").delete().eq("monster_id", heroId));
+  });
+
   it("同じターンを 2 回送ると拒否される（二重送信対策）", async () => {
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });

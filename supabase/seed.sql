@@ -82,6 +82,18 @@ insert into public."Skills" (id, name, description, category, attack_stat, defen
   (7, 'いやしのしずく', '味方1体のHPを回復する。', 'heal', 'int', 'def', 150, 5, 'ally', 100, null),
   (8, 'ほのおのたてがみ', '燃えるたてがみで敵全体を焼く。火属性。', 'attack', 'atk', 'def', 110, 8, 'all_enemies', 100, 1)
   on conflict do nothing;
+-- パッシブ特技のサンプル（持っているだけで効く）
+insert into public."Skills" (id, name, description, category) values
+  (9, 'かたいこうら', '防御が 20% 上がり、草属性に強くなる。', 'passive'),
+  (10, 'ひのこ名人', '火属性の特技の威力が 30% 上がり、消費 MP が 1 減る。', 'passive'),
+  (11, 'まねきねこ', 'パーティが探索で得るペリーカが 50% 増える。', 'passive')
+  on conflict do nothing;
+insert into public."Skill_Passives" (skill_id, sort_order, effect_type, stat, mode, value, element_id, level, target_element_id) values
+  (9, 0, 'stat', 'def', 'percent', 20, null, null, null),
+  (9, 1, 'element_resist', null, 'percent', null, 3, 'resist', null),
+  (10, 0, 'skill_power', null, 'percent', 30, null, null, 1),
+  (10, 1, 'skill_mp', null, 'fixed', 1, null, null, 1),
+  (11, 0, 'perica_rate', null, 'percent', 50, null, null, null);
 select setval(pg_get_serial_sequence('public."Skills"', 'id'), 100);
 
 insert into public."Skill_Effects" (skill_id, status_effect_id, chance) values
@@ -91,9 +103,9 @@ insert into public."Skill_Effects" (skill_id, status_effect_id, chance) values
 
 insert into public."Species_Skills" (species_id, slot, skill_id) values
   (1, 1, 1), (1, 2, 3),
-  (2, 1, 1), (2, 2, 2), (2, 3, 6),
+  (2, 1, 1), (2, 2, 2), (2, 3, 6), (2, 4, 10),
   (3, 1, 1), (3, 2, 4), (3, 3, 7),
-  (4, 1, 5), (4, 2, 6),
+  (4, 1, 5), (4, 2, 6), (4, 3, 9),
   (5, 1, 1), (5, 2, 8), (5, 3, 6)
   on conflict do nothing;
 

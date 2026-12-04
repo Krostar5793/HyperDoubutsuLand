@@ -11,10 +11,13 @@ export function MonsterActions({
   monsterId,
   limitPoints,
   allocations,
+  note,
 }: {
   monsterId: string;
   limitPoints: number;
   allocations: Allocation[];
+  /** ステータスの表の下に出す注意書き */
+  note?: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +61,7 @@ export function MonsterActions({
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-xs opacity-60">LP は Lv51 以降、1 レベルごとに 5 もらえます。</p>
+        <p className="mt-2 text-xs opacity-60">LP は Lv51 以降、1 レベルごとに 5 もらえます。{note}</p>
       </section>
 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}

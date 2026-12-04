@@ -1,3 +1,4 @@
+import { chanceBonus, modifiedMpCost, modifiedPower, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -60,7 +61,7 @@ export type SkillTarget = "enemy" | "all_enemies" | "ally" | "all_allies" | "sel
 export type SkillDef = {
   id: number;
   name: string;
-  category: "attack" | "heal" | "support";
+  category: "attack" | "heal" | "support" | "passive";
   attack_stat: Stat;
   defense_stat: Stat;
   power: number;
@@ -105,6 +106,12 @@ export type Fighter = {
   /** ステータスアップ（アイテム）。段階と、残りのターン数。昔の戦闘のデータにはない */
   ups?: Partial<Record<DownStat, { stages: number; turns: number }>>;
   skillIds: number[];
+  /** パッシブ特技（効果はステータス・耐性・下の skillMods / expRate に反映済み。名前を出すためだけに持つ） */
+  passiveSkillIds?: number[];
+  /** パッシブ特技による特技の強化（消費 MP・威力・付与率） */
+  skillMods?: SkillMod[];
+  /** パッシブ特技による経験値の倍率（本人） */
+  expRate?: number;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -273,6 +280,11 @@ export function effectiveStat(f: Fighter, stat: Stat): number {
   return Math.floor((f.stats[stat] * percent) / 100);
 }
 
+/** その特技の消費 MP（パッシブ特技で減っていれば減ったあと） */
+export function mpCostOf(f: Pick<Fighter, "skillMods">, skill: SkillDef) {
+  return modifiedMpCost(f.skillMods, skill);
+}
+
 export function skillOf(s: BattleState, id: number): SkillDef | undefined {
   return id === 0 ? FIGHT : s.skills[id];
 }
@@ -297,7 +309,7 @@ function bringReserve(s: BattleState, log: Recorder) {
 /** 敵のコマンド: 使える特技と「戦う」からランダムに選ぶ */
 export function enemyCommands(s: BattleState, random: () => number): Command[] {
   return fieldOf(s, "enemy").map((e) => {
-    const usable = e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.mp_cost <= e.mp);
+    const usable = e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp);
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     return pick.id === 0
       ? { actor: e.key, type: "fight" as const }
@@ -521,13 +533,14 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       const skill = c.type === "fight" ? FIGHT : skillOf(s, c.skillId);
       if (!skill) return;
       log.begin(actor.key, skill.id === 0 ? "攻撃" : skill.name);
-      if (skill.mp_cost > actor.mp) {
+      const mpCost = mpCostOf(actor, skill);
+      if (mpCost > actor.mp) {
         log.push(`${actor.name} は ${skill.name} を使おうとしたが、MP が足りない！`);
         log.fx({ kind: "nomp", target: actor.key });
         return;
       }
-      actor.mp -= skill.mp_cost;
-      if (skill.mp_cost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
+      actor.mp -= mpCost;
+      if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
         if (t.fainted) continue;
@@ -547,7 +560,7 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
   if (skill.category === "heal") {
     const amount = Math.max(
       1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (skill.power / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2)),
+      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2)),
     );
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
@@ -557,7 +570,7 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
 
   if (skill.category === "attack") {
     let base =
-      (effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2;
+      (effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill)) / 100 - effectiveStat(target, skill.defense_stat) / 2;
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() < BATTLE.critRate;
     if (crit) {
@@ -586,7 +599,9 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
     const id = String(def.id);
-    applyHit(s, actor, target, "status", eff.chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
+    // パッシブ特技で付与率が上がる（100% まで）
+    const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill));
+    applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
         log.fx({ kind: "resist", target: f.key });
@@ -691,8 +706,9 @@ export function battleExp(s: BattleState, ranks: RankTable = DEFAULT_RANK_TABLE)
   if (field.length === 0) return [];
   const share = Math.floor(total);
   return [
-    ...field.map((f) => ({ monster_id: f.monsterId!, amount: share })),
-    ...reserves.map((f) => ({ monster_id: f.monsterId!, amount: Math.floor(share * BATTLE.standbyExpRate) })),
+    // パッシブ特技の経験値の倍率は、持っているモンスター本人だけにかかる
+    ...field.map((f) => ({ monster_id: f.monsterId!, amount: Math.floor(share * (f.expRate ?? 1)) })),
+    ...reserves.map((f) => ({ monster_id: f.monsterId!, amount: Math.floor(share * BATTLE.standbyExpRate * (f.expRate ?? 1)) })),
   ];
 }
 
