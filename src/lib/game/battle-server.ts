@@ -20,6 +20,7 @@ import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, multi
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { statsAt } from "./growth";
+import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
 import { resolveRecruit } from "./recruit";
 import type { ResistanceLevelCode, ResistanceLevel } from "./resistance";
@@ -128,9 +129,10 @@ export async function buildBattle(
   }
 
   const speciesIds = [...new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
-  const [data, statusIdRows] = await Promise.all([
+  const [data, statusIdRows, sizeRules] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
+    loadSizeRules(supabase),
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
@@ -169,7 +171,8 @@ export async function buildBattle(
       expMultiplier: Number(s.exp_multiplier),
       isBoss: false,
       slot: m.party_slot!,
-      stats: statsAt(s, m),
+      size: sizeOf(s),
+      stats: applySizeRates(statsAt(s, m), sizeOf(s), sizeRules),
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
       skillIds: [],
@@ -192,7 +195,8 @@ export async function buildBattle(
       expMultiplier: Number(s.exp_multiplier),
       isBoss: e.isBoss,
       slot: i + 1,
-      stats: statsAt(s, { level: e.level, ...NO_ALLOC }),
+      size: sizeOf(s),
+      stats: applySizeRates(statsAt(s, { level: e.level, ...NO_ALLOC }), sizeOf(s), sizeRules),
       skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id),

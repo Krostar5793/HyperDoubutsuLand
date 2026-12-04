@@ -6,6 +6,7 @@ import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { cardSize } from "@/lib/ui/types";
 import { BATTLE_SLOTS, STANDBY_SLOTS } from "@/lib/game/party";
+import { groupSize, PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { monsterPath, moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
 
 export type BoardMonster = {
@@ -17,6 +18,8 @@ export type BoardMonster = {
   level: number;
   slot: number | null;
   inStorage: boolean;
+  /** サイズ（バトル・スタンバイはそれぞれサイズの合計 PARTY_SIZE_LIMIT まで） */
+  size: number;
 };
 
 /**
@@ -42,10 +45,17 @@ export function MonsterBoard({
   const { monster: cardLayout } = useCardLayouts();
   const size = cardSize(cardLayout);
   const card = (m: BoardMonster) => (
-    <MonsterCardView
-      layout={cardLayout}
-      data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
-    />
+    <span className="relative block">
+      <MonsterCardView
+        layout={cardLayout}
+        data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
+      />
+      {m.size > 1 && (
+        <span className="pointer-events-none absolute -left-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white shadow">
+          サイズ {m.size}
+        </span>
+      )}
+    </span>
   );
 
   const bySlot = new Map(monsters.filter((m) => m.slot !== null).map((m) => [m.slot!, m]));
@@ -68,6 +78,18 @@ export function MonsterBoard({
   const moveTo = (slot: number | null) => {
     if (!selected) return;
     run(() => moveMonsterAction(selected, slot));
+  };
+
+  const party = monsters.map((m) => ({ slot: m.slot, size: m.size }));
+  /** 選んでいるモンスターをその枠へ動かした（入れ替えた）とき、両方のグループのサイズの合計が収まるか */
+  const fits = (slot: number) => {
+    if (!selectedMonster) return true;
+    const occupant = bySlot.get(slot);
+    const after = monsters.map((m) => ({
+      slot: m.id === selectedMonster.id ? slot : occupant && m.id === occupant.id ? selectedMonster.slot : m.slot,
+      size: m.size,
+    }));
+    return groupSize(after, true) <= PARTY_SIZE_LIMIT && groupSize(after, false) <= PARTY_SIZE_LIMIT;
   };
 
   const onSlotClick = (slot: number) => {
@@ -110,22 +132,36 @@ export function MonsterBoard({
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 
       {[
-        { title: "バトルメンバー", slots: BATTLE_SLOTS },
-        { title: "スタンバイメンバー", slots: STANDBY_SLOTS },
+        { title: "バトルメンバー", slots: BATTLE_SLOTS, battle: true },
+        { title: "スタンバイメンバー", slots: STANDBY_SLOTS, battle: false },
       ].map((group) => (
         <section key={group.title}>
-          <h2 className="mb-2 font-bold">{group.title}</h2>
+          <h2 className="mb-2 font-bold">
+            {group.title}{" "}
+            <span className="text-sm font-normal opacity-70">
+              サイズ {groupSize(party, group.battle)} / {PARTY_SIZE_LIMIT}
+            </span>
+          </h2>
           <div className="flex flex-wrap gap-2">
             {group.slots.map((slot) => {
               const m = bySlot.get(slot);
               const isSelected = m && m.id === selected;
+              // サイズが収まらない枠は、選べないことがわかるようにする
+              const blocked = !!selected && !isSelected && !fits(slot);
               return (
                 <button
                   key={slot}
-                  disabled={pending}
+                  disabled={pending || blocked}
+                  title={blocked ? "サイズの合計が上限を超えるので入れられません" : undefined}
                   onClick={() => onSlotClick(slot)}
                   className={`block rounded-xl text-left ${
-                    isSelected ? "ring-2 ring-emerald-500" : selected ? "outline-2 outline-dashed outline-emerald-500" : ""
+                    isSelected
+                      ? "ring-2 ring-emerald-500"
+                      : blocked
+                        ? "cursor-not-allowed opacity-40"
+                        : selected
+                          ? "outline-2 outline-dashed outline-emerald-500"
+                          : ""
                   }`}
                 >
                   {m ? (

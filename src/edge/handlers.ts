@@ -7,6 +7,7 @@ import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
 import { performFusion, previewFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
+import { placeInBattleIfRoom } from "@/lib/game/size";
 
 /**
  * Edge Function「game」の中身。ブラウザから { action, args } を受け取り、ゲームの処理を行う。
@@ -153,13 +154,6 @@ async function devAction(admin: Admin, userId: string, action: "dev_grant_monste
   const granted = check(
     await admin.rpc("grant_monster", { p_owner_id: userId, p_species_id: pick.id, p_level: 1, p_source: "dev" }),
   )?.[0];
-  if (granted && !granted.in_storage) {
-    const party = rows(
-      await admin.from("Player_Monsters").select("party_slot").eq("owner_id", userId).not("party_slot", "is", null),
-    );
-    const used = new Set(party.map((m) => m.party_slot));
-    const free = [1, 2, 3, 4].find((s) => !used.has(s));
-    if (free) check(await admin.from("Player_Monsters").update({ party_slot: free }).eq("id", granted.monster_id));
-  }
+  if (granted && !granted.in_storage) await placeInBattleIfRoom(admin, userId, granted.monster_id);
   return {};
 }

@@ -21278,7 +21278,9 @@ var BATTLE = {
   expGrowth: 1.08,
   /** スタンバイ（場に出ていない生存者）が受け取る割合 */
   standbyExpRate: 0.5,
-  fieldSize: 4
+  fieldSize: 4,
+  /** 味方の場に出られるサイズの合計 */
+  fieldCapacity: 4
 };
 var DOWN_STATS = ["atk", "def", "int", "spd"];
 function itemTargetSide(e) {
@@ -21340,11 +21342,20 @@ function createBattle(input) {
     log: [],
     events: []
   };
-  for (const f of state.fighters) {
-    f.onField = !f.fainted && (f.side === "enemy" || f.slot <= BATTLE.fieldSize);
+  let load = 0;
+  for (const f of [...state.fighters].sort((a, b) => a.slot - b.slot)) {
+    if (f.side === "enemy") {
+      f.onField = !f.fainted;
+      continue;
+    }
+    f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
+    if (f.onField) load += sizeOfFighter(f);
   }
-  const fallen = state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize && f.fainted).length;
-  for (let i = 0; i < fallen; i++) bringReserve(state, new Recorder());
+  state.allyCapacity = Math.min(
+    BATTLE.fieldCapacity,
+    state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0)
+  );
+  bringReserve(state, new Recorder());
   state.result = judge(state);
   return state;
 }
@@ -21372,12 +21383,19 @@ function judge(s) {
   if (s.fighters.filter((f) => f.side === "ally").every((f) => f.fainted)) return "lost";
   return null;
 }
+var sizeOfFighter = (f) => Math.max(1, f.size ?? 1);
+function fieldRoom(s, capacity = BATTLE.fieldCapacity) {
+  return capacity - fieldOf(s, "ally").reduce((sum, f) => sum + sizeOfFighter(f), 0);
+}
 function bringReserve(s, log) {
-  const next = reservesOf(s)[0];
-  if (!next) return;
-  next.onField = true;
-  log.push(`${next.name} が戦いに加わった！`);
-  log.fx({ kind: "enter", target: next.key });
+  for (; ; ) {
+    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, s.allyCapacity ?? BATTLE.fieldCapacity));
+    const next = reservesOf(s).find((f) => sizeOfFighter(f) <= room);
+    if (!next) return;
+    next.onField = true;
+    log.push(`${next.name} が戦いに加わった！`);
+    log.fx({ kind: "enter", target: next.key });
+  }
 }
 function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => {
@@ -21390,6 +21408,7 @@ function normalizeCommands(s, commands) {
   const result = [];
   let itemUsed = false;
   const switching = /* @__PURE__ */ new Set();
+  let room = fieldRoom(s);
   for (const ally of fieldOf(s, "ally")) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
@@ -21413,6 +21432,8 @@ function normalizeCommands(s, commands) {
       if (!w || w.side !== "ally" || w.onField || w.fainted || switching.has(w.key)) {
         throw new Error("交代できる相手ではありません");
       }
+      if (sizeOfFighter(w) > room + sizeOfFighter(ally)) throw new Error(`${w.name} は大きくて場に入りきりません`);
+      room += sizeOfFighter(ally) - sizeOfFighter(w);
       switching.add(w.key);
     }
     result.push(c);
@@ -21562,7 +21583,7 @@ function act(s, actor, c, log, random, extra = false) {
       return;
     case "switch": {
       const w = get2(s, c.with);
-      if (!w || w.fainted || w.onField) return;
+      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s) + sizeOfFighter(actor)) return;
       actor.onField = false;
       w.onField = true;
       log.begin(actor.key, "交代");
@@ -21662,7 +21683,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
     const id = String(def.id);
-    const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill));
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
     applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
@@ -21795,7 +21816,7 @@ function skillValue(s, actor, target, skill) {
     for (const eff of skill.effects) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
-      const chance = Math.min(100, eff.chance + chanceBonus(actor.skillMods, skill)) / 100;
+      const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
       const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
       v += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
@@ -21979,6 +22000,39 @@ function statsAt(species, monster) {
   return result;
 }
 
+// src/lib/game/size.ts
+var PARTY_SIZE_LIMIT = 4;
+var sizeOf = (species) => Math.max(1, Number(species.size ?? 1));
+function applySizeRates(stats, size, rules) {
+  const rule = rules instanceof Map ? rules.get(size) : rules.find((r) => r.size === size);
+  if (!rule) return stats;
+  const result = { ...stats };
+  for (const stat of STATS2) {
+    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor(stats[stat] * Number(rule[`${stat}_rate`] ?? 1)));
+  }
+  return result;
+}
+async function loadSizeRules(supabase) {
+  const { data, error } = await supabase.from("Size_Rules").select("*");
+  if (error) throw new Error(error.message);
+  return new Map((data ?? []).map((r) => [r.size, { ...r, hp_rate: Number(r.hp_rate), mp_rate: Number(r.mp_rate), atk_rate: Number(r.atk_rate), def_rate: Number(r.def_rate), int_rate: Number(r.int_rate), spd_rate: Number(r.spd_rate) }]));
+}
+async function placeInBattleIfRoom(supabase, userId, monsterId) {
+  const { data, error } = await supabase.from("Player_Monsters").select("id, party_slot, species:Monster_Species(size)").eq("owner_id", userId).not("party_slot", "is", null);
+  if (error) throw new Error(error.message);
+  const { data: me, error: meError } = await supabase.from("Player_Monsters").select("species:Monster_Species(size)").eq("id", monsterId).single();
+  if (meError) throw new Error(meError.message);
+  const party = (data ?? []).map((m) => ({ slot: m.party_slot, size: sizeOf(m.species ?? {}) }));
+  const used = new Set(party.map((m) => m.slot));
+  const free = [1, 2, 3, 4].find((s) => !used.has(s));
+  if (!free || groupSize(party, true) + sizeOf(me.species ?? {}) > PARTY_SIZE_LIMIT) return;
+  const res = await supabase.from("Player_Monsters").update({ party_slot: free }).eq("id", monsterId);
+  if (res.error) throw new Error(res.error.message);
+}
+function groupSize(members, battle) {
+  return members.filter((m) => m.slot !== null && m.slot <= 4 === battle).reduce((sum, m) => sum + m.size, 0);
+}
+
 // src/lib/game/recruit.ts
 var RECRUIT = {
   /** 同じ種族を持っているときの倍率 */
@@ -22082,9 +22136,10 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
     throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
   }
   const speciesIds = [.../* @__PURE__ */ new Set([...party.map((m) => m.species_id), ...enemies.map((e) => e.species_id)])];
-  const [data, statusIdRows] = await Promise.all([
+  const [data, statusIdRows, sizeRules] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
-    supabase.from("Status_Effects").select("id")
+    supabase.from("Status_Effects").select("id"),
+    loadSizeRules(supabase)
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   const unitSkills = await loadUnitSkills(supabase, [
@@ -22120,7 +22175,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       expMultiplier: Number(s.exp_multiplier),
       isBoss: false,
       slot: m.party_slot,
-      stats: statsAt(s, m),
+      size: sizeOf(s),
+      stats: applySizeRates(statsAt(s, m), sizeOf(s), sizeRules),
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
       skillIds: [],
@@ -22142,7 +22198,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       expMultiplier: Number(s.exp_multiplier),
       isBoss: e.isBoss,
       slot: i + 1,
-      stats: statsAt(s, { level: e.level, ...NO_ALLOC }),
+      size: sizeOf(s),
+      stats: applySizeRates(statsAt(s, { level: e.level, ...NO_ALLOC }), sizeOf(s), sizeRules),
       skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id)
@@ -22545,9 +22602,11 @@ async function loadMembers(supabase, userId, state) {
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
   );
+  const sizeRules = await loadSizeRules(supabase);
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const max = applyPassiveStats(statsAt(m.species, m), units.get(m.id)?.passives ?? []);
+    const sized = applySizeRates(statsAt(m.species, m), sizeOf(m.species), sizeRules);
+    const max = applyPassiveStats(sized, units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [
       {
@@ -22852,12 +22911,7 @@ async function chooseStarter(supabase, userId, speciesId) {
   const granted = res.data;
   const monsterId = granted?.[0]?.monster_id;
   if (monsterId) {
-    const party = rows(
-      await supabase.from("Player_Monsters").select("party_slot").eq("owner_id", userId).not("party_slot", "is", null)
-    );
-    const used = new Set(party.map((m) => m.party_slot));
-    const free = [1, 2, 3, 4].find((s) => !used.has(s));
-    if (free) check(await supabase.from("Player_Monsters").update({ party_slot: free }).eq("id", monsterId));
+    await placeInBattleIfRoom(supabase, userId, monsterId);
   }
   return monsterId;
 }
@@ -22967,14 +23021,7 @@ async function devAction(admin, userId, action) {
   const granted = check(
     await admin.rpc("grant_monster", { p_owner_id: userId, p_species_id: pick.id, p_level: 1, p_source: "dev" })
   )?.[0];
-  if (granted && !granted.in_storage) {
-    const party = rows(
-      await admin.from("Player_Monsters").select("party_slot").eq("owner_id", userId).not("party_slot", "is", null)
-    );
-    const used = new Set(party.map((m) => m.party_slot));
-    const free = [1, 2, 3, 4].find((s) => !used.has(s));
-    if (free) check(await admin.from("Player_Monsters").update({ party_slot: free }).eq("id", granted.monster_id));
-  }
+  if (granted && !granted.in_storage) await placeInBattleIfRoom(admin, userId, granted.monster_id);
   return {};
 }
 

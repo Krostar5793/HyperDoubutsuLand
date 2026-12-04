@@ -37,6 +37,8 @@ export const BATTLE = {
   /** スタンバイ（場に出ていない生存者）が受け取る割合 */
   standbyExpRate: 0.5,
   fieldSize: 4,
+  /** 味方の場に出られるサイズの合計 */
+  fieldCapacity: 4,
 } as const;
 
 export type DownStat = "atk" | "def" | "int" | "spd";
@@ -108,6 +110,8 @@ export type Fighter = {
   isBoss: boolean;
   /** 味方: パーティの枠（1〜8）/ 敵: 並び順 */
   slot: number;
+  /** サイズ（場に出られるのは味方のサイズの合計 BATTLE.fieldCapacity まで）。昔の戦闘のデータにはない（1） */
+  size?: number;
   /** 最大値（HP・MP は最大値、その他は能力値） */
   stats: Stats;
   hp: number;
@@ -142,6 +146,11 @@ export type BattleState = {
   skills: Record<string, SkillDef>;
   statusEffects: Record<string, StatusEffectDef>;
   resistance: ResistanceTable;
+  /**
+   * 味方の場の広さ（サイズ）。最初のバトルメンバーのサイズの合計（fieldCapacity まで）。
+   * 倒れた味方の代わりのスタンバイは、ここまで入れる。昔の戦闘のデータにはない（fieldCapacity）
+   */
+  allyCapacity?: number;
   /** 仲間になる確率を上げるアイテムの倍率（敵の key → 倍率の一覧）。その戦闘の間有効 */
   itemBoosts: Record<string, number[]>;
   /** won: 勝ち / lost: 全滅 / fled: 逃げた（探索をあきらめる） */
@@ -268,12 +277,22 @@ export function createBattle(input: {
     log: [],
     events: [],
   };
-  for (const f of state.fighters) {
-    f.onField = !f.fainted && (f.side === "enemy" || f.slot <= BATTLE.fieldSize);
+  // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す
+  let load = 0;
+  for (const f of [...state.fighters].sort((a, b) => a.slot - b.slot)) {
+    if (f.side === "enemy") {
+      f.onField = !f.fainted;
+      continue;
+    }
+    f.onField = !f.fainted && f.slot <= BATTLE.fieldSize && load + sizeOfFighter(f) <= BATTLE.fieldCapacity;
+    if (f.onField) load += sizeOfFighter(f);
   }
-  // 最初から倒れているバトルメンバーの代わりにスタンバイを出す
-  const fallen = state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize && f.fainted).length;
-  for (let i = 0; i < fallen; i++) bringReserve(state, new Recorder());
+  // 場の広さはバトルメンバーのサイズの合計。最初から倒れているバトルメンバーの代わりにスタンバイを出す
+  state.allyCapacity = Math.min(
+    BATTLE.fieldCapacity,
+    state.fighters.filter((f) => f.side === "ally" && f.slot <= BATTLE.fieldSize).reduce((sum, f) => sum + sizeOfFighter(f), 0),
+  );
+  bringReserve(state, new Recorder());
   state.result = judge(state);
   return state;
 }
@@ -315,13 +334,23 @@ function judge(s: BattleState): BattleState["result"] {
   return null;
 }
 
-/** スタンバイを 1 体、場に出す */
+export const sizeOfFighter = (f: Pick<Fighter, "size">) => Math.max(1, f.size ?? 1);
+
+/** 味方の場の空き（サイズ）。交代は場の広さ fieldCapacity まで、倒れた味方の補充は allyCapacity まで */
+export function fieldRoom(s: BattleState, capacity: number = BATTLE.fieldCapacity): number {
+  return capacity - fieldOf(s, "ally").reduce((sum, f) => sum + sizeOfFighter(f), 0);
+}
+
+/** 倒れた味方の代わりに、場の広さに収まるスタンバイを、枠の小さい順に出せるだけ出す */
 function bringReserve(s: BattleState, log: Recorder) {
-  const next = reservesOf(s)[0];
-  if (!next) return;
-  next.onField = true;
-  log.push(`${next.name} が戦いに加わった！`);
-  log.fx({ kind: "enter", target: next.key });
+  for (;;) {
+    const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, s.allyCapacity ?? BATTLE.fieldCapacity));
+    const next = reservesOf(s).find((f) => sizeOfFighter(f) <= room);
+    if (!next) return;
+    next.onField = true;
+    log.push(`${next.name} が戦いに加わった！`);
+    log.fx({ kind: "enter", target: next.key });
+  }
 }
 
 // ---------------------------------------------------------------- 敵の行動
@@ -344,6 +373,8 @@ export function normalizeCommands(s: BattleState, commands: Command[]): Command[
   const result: Command[] = [];
   let itemUsed = false;
   const switching = new Set<string>();
+  // 交代で場のサイズが合計を超えないように（同じターンの交代をまとめて数える）
+  let room = fieldRoom(s);
   for (const ally of fieldOf(s, "ally")) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
@@ -367,6 +398,8 @@ export function normalizeCommands(s: BattleState, commands: Command[]): Command[
       if (!w || w.side !== "ally" || w.onField || w.fainted || switching.has(w.key)) {
         throw new Error("交代できる相手ではありません");
       }
+      if (sizeOfFighter(w) > room + sizeOfFighter(ally)) throw new Error(`${w.name} は大きくて場に入りきりません`);
+      room += sizeOfFighter(ally) - sizeOfFighter(w);
       switching.add(w.key);
     }
     result.push(c);
@@ -539,7 +572,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       return;
     case "switch": {
       const w = get(s, c.with);
-      if (!w || w.fainted || w.onField) return;
+      if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s) + sizeOfFighter(actor)) return;
       actor.onField = false;
       w.onField = true;
       log.begin(actor.key, "交代");

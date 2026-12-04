@@ -521,14 +521,14 @@ isOneToOne: false
                   ]
                 },"Size_Rules": {
                   Row: {
-                    "size": number,"skill_slots": number
+                    "atk_rate": number,"def_rate": number,"hp_rate": number,"int_rate": number,"mp_rate": number,"size": number,"skill_slots": number,"spd_rate": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "size": number,"skill_slots"?: number
+                    "atk_rate"?: number,"def_rate"?: number,"hp_rate"?: number,"int_rate"?: number,"mp_rate"?: number,"size": number,"skill_slots"?: number,"spd_rate"?: number
                   }
                   Update: {
-                    "size"?: number,"skill_slots"?: number
+                    "atk_rate"?: number,"def_rate"?: number,"hp_rate"?: number,"int_rate"?: number,"mp_rate"?: number,"size"?: number,"skill_slots"?: number,"spd_rate"?: number
                   }
                   Relationships: [
                     
@@ -939,6 +939,9 @@ isOneToOne: false
               "currency_code": string,"currency_name": string,"item_id": number,"item_image_path": string,"item_name": string,"quantity": number
             }[]
                            },
+"party_size_limit":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "rank_exp_rate":
 { Args: { "p_rank": string }; Returns: number
                            },
@@ -956,6 +959,9 @@ isOneToOne: false
                            },
 "save_item":
 { Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
+                           },
+"save_size_rules":
+{ Args: { "p_rules": Json }; Returns: undefined
                            },
 "save_skill":
 { Args: { "p_buffs"?: Json,"p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number

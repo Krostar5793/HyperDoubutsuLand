@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
-import { check, one, rows } from "./db";
+import { check, one } from "./db";
+import { placeInBattleIfRoom } from "./size";
 
 /**
  * チュートリアルと最初のモンスター（サーバー専用）。
@@ -88,13 +89,8 @@ export async function chooseStarter(supabase: Admin, userId: string, speciesId: 
   const granted = res.data;
   const monsterId = granted?.[0]?.monster_id;
   if (monsterId) {
-    // バトルメンバーの空いている枠（なければ控えのまま）
-    const party = rows(
-      await supabase.from("Player_Monsters").select("party_slot").eq("owner_id", userId).not("party_slot", "is", null),
-    );
-    const used = new Set(party.map((m) => m.party_slot));
-    const free = [1, 2, 3, 4].find((s) => !used.has(s));
-    if (free) check(await supabase.from("Player_Monsters").update({ party_slot: free }).eq("id", monsterId));
+    // バトルメンバーの空いている枠（なければ・サイズが収まらなければ控えのまま）
+    await placeInBattleIfRoom(supabase, userId, monsterId);
   }
   return monsterId;
 }

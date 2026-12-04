@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { fieldOf, FIGHT, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { fieldOf, fieldRoom, FIGHT, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -174,6 +174,13 @@ export function BattleView({
   const itemChosen = commands.some((c) => c.type === "item");
   const switching = new Set(commands.flatMap((c) => (c.type === "switch" ? [c.with] : [])));
   const reserves = reservesOf(state).filter((r) => !switching.has(r.key));
+  // 場の空き（サイズ）。このターンにもう選んだ交代のぶんも数える
+  const byKey = (k: string) => state.fighters.find((f) => f.key === k);
+  const room = commands.reduce(
+    (r, c) => (c.type === "switch" ? r + sizeOfFighter(byKey(c.actor) ?? {}) - sizeOfFighter(byKey(c.with) ?? {}) : r),
+    fieldRoom(state),
+  );
+  const fitsIn = (r: { size?: number }) => !!current && sizeOfFighter(r) <= room + sizeOfFighter(current);
 
   /** カードの演出を 1 つ足す（ポップアップは時間がたつと消える） */
   const addFx = (key: string, patch: (c: CardFx) => CardFx) =>
@@ -357,7 +364,7 @@ export function BattleView({
                 アイテム
               </CommandButton>
               <CommandButton onClick={() => choose({ actor: current.key, type: "defend" })}>防御</CommandButton>
-              <CommandButton disabled={reserves.length === 0} onClick={() => setStep({ kind: "switch" })}>
+              <CommandButton disabled={!reserves.some(fitsIn)} onClick={() => setStep({ kind: "switch" })}>
                 交代
               </CommandButton>
               {canFlee && <CommandButton onClick={flee}>逃げる</CommandButton>}
@@ -432,10 +439,15 @@ export function BattleView({
               {reserves.map((r) => (
                 <li key={r.key}>
                   <button
+                    disabled={!fitsIn(r)}
                     onClick={() => choose({ actor: current.key, type: "switch", with: r.key })}
-                    className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-sm hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
+                    className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
                   >
-                    <span>{r.name}</span>
+                    <span>
+                      {r.name}
+                      {sizeOfFighter(r) > 1 && <span className="ml-1 text-xs opacity-70">サイズ {sizeOfFighter(r)}</span>}
+                      {!fitsIn(r) && <span className="ml-1 text-xs text-red-600">入りきらない</span>}
+                    </span>
                     <span className="opacity-70">
                       HP {r.hp}/{r.stats.hp}
                     </span>

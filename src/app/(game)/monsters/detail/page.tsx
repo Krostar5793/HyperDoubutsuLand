@@ -16,6 +16,7 @@ import {
   skillModsOf,
 } from "@/lib/game/passives";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
+import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { SLOT_LABEL, STAT_LABELS } from "@/lib/game/names";
 import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
@@ -84,12 +85,13 @@ function MonsterDetailContent() {
           }));
         })(),
       };
-      const allSkills = await supabase.from("Skills").select("id, name");
+      const [allSkills, sizeRules] = await Promise.all([supabase.from("Skills").select("id, name"), loadSizeRules(supabase)]);
       return {
         m: { ...m, species: m.species },
         ranks: ranks ?? [],
         unit,
         resist,
+        sizeRule: sizeRules.get(sizeOf(m.species)) ?? null,
         skills: ids.map((id) => (skills ?? []).find((k) => k.id === id)).filter((k) => !!k),
         names: {
           elements: Object.fromEntries((elements ?? []).map((e) => [e.id, e.name])),
@@ -108,10 +110,11 @@ function MonsterDetailContent() {
         ← モンスター一覧
       </Link>
       <Loaded state={state}>
-        {({ m, ranks, unit, resist, skills, names }) => {
+        {({ m, ranks, unit, resist, sizeRule, skills, names }) => {
           const species = m.species;
-          // パッシブ特技のステータスの変化も入れる（戦闘と同じ）
-          const stats = applyPassiveStats(statsAt(species, m), unit.passives);
+          // サイズの倍率 → パッシブ特技のステータスの変化（戦闘と同じ）
+          const size = sizeOf(species);
+          const stats = applyPassiveStats(applySizeRates(statsAt(species, m), size, sizeRule ? [sizeRule] : []), unit.passives);
           const mods = skillModsOf(unit.passives);
           const rankTable = toRankTable(ranks as Parameters<typeof toRankTable>[0]);
           const atCap = m.level >= m.level_cap;
@@ -132,7 +135,7 @@ function MonsterDetailContent() {
                   <h1 className="text-2xl font-bold">{m.nickname ?? species.name}</h1>
                   <p className="text-sm opacity-70">
                     {species.name}
-                    {species.rank && ` / ランク ${species.rank}`} / {SLOT_LABEL(m.party_slot, m.in_storage)}
+                    {species.rank && ` / ランク ${species.rank}`} / サイズ {size} / {SLOT_LABEL(m.party_slot, m.in_storage)}
                   </p>
                   <p className="mt-1 font-semibold">
                     Lv {m.level} <span className="text-sm font-normal opacity-70">/ 上限 {m.level_cap}</span>
@@ -218,7 +221,14 @@ function MonsterDetailContent() {
                 monsterId={m.id}
                 limitPoints={m.limit_points}
                 allocations={allocations}
-                note={unit.passives.some((p) => p.effect_type === "stat") ? "パッシブ特技のステータスの変化を含みます。" : undefined}
+                note={
+                  [
+                    sizeRule && ["hp", "mp", "atk", "def", "int", "spd"].some((k) => Number(sizeRule[`${k}_rate` as "hp_rate"]) !== 1)
+                      ? `サイズ ${size} の倍率を含みます。`
+                      : "",
+                    unit.passives.some((p) => p.effect_type === "stat") ? "パッシブ特技のステータスの変化を含みます。" : "",
+                  ].join("") || undefined
+                }
               />
             </>
           );

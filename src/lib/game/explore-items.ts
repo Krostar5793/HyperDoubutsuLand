@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { check, one, rows } from "./db";
 import { statsAt } from "./growth";
+import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { healAmount } from "./items";
 import { applyPassiveStats, loadUnitSkills } from "./passives";
 
@@ -54,9 +55,12 @@ async function loadMembers(supabase: Admin, userId: string, state: PartyState): 
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
   );
+  const sizeRules = await loadSizeRules(supabase);
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const max = applyPassiveStats(statsAt(m.species, m), units.get(m.id)?.passives ?? []);
+    // サイズの倍率 → パッシブ特技（戦闘と同じ順）
+    const sized = applySizeRates(statsAt(m.species, m), sizeOf(m.species), sizeRules);
+    const max = applyPassiveStats(sized, units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [
       {

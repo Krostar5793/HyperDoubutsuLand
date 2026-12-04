@@ -409,3 +409,42 @@ describe("演出用の記録（events）", () => {
     expect(effects).toContainEqual({ kind: "defend", target: "a2" });
   });
 });
+
+describe("サイズ（場に出られるのはサイズの合計 4 まで）", () => {
+  const onField = (st: ReturnType<typeof battle>) => st.fighters.filter((f) => f.side === "ally" && f.onField).map((f) => f.key);
+  const kill = (st: ReturnType<typeof battle>, key: string) => {
+    const f = st.fighters.find((x) => x.key === key)!;
+    f.hp = 1;
+    f.stats = { ...f.stats, def: 0 };
+  };
+  const strongFoe = () => enemy(1, { stats: stats({ hp: 99999, atk: 500, spd: 99 }) });
+
+  it("最初はバトルメンバーだけ。スタンバイは空きがあっても入らない", () => {
+    const st = battle([ally(1, { size: 2 }), ally(5, { size: 1 })], [enemy(1)]);
+    expect(onField(st)).toEqual(["a1"]);
+  });
+
+  it("サイズ 2 が倒れたら、サイズ 1 のスタンバイが 2 体入る", () => {
+    const st = battle([ally(1, { size: 2 }), ally(2, { size: 2 }), ally(5), ally(6)], [strongFoe()]);
+    kill(st, "a1");
+    const next = runTurn(st, [{ actor: "a2", type: "defend" }], () => 0); // 敵は a1 を狙う
+    expect(onField(next).sort()).toEqual(["a2", "a5", "a6"]);
+  });
+
+  it("サイズ 1 が 2 体倒れたら、サイズ 2 のスタンバイが入れる", () => {
+    const st = battle([ally(1), ally(2), ally(3), ally(4), ally(5, { size: 2 })], [strongFoe()]);
+    kill(st, "a1");
+    const t1 = runTurn(st, [], () => 0);
+    expect(onField(t1)).not.toContain("a5");
+    kill(t1, "a2");
+    const t2 = runTurn(t1, [], () => 0);
+    expect(onField(t2)).toContain("a5");
+  });
+
+  it("交代は場に収まる相手だけ", () => {
+    const st = battle([ally(1, { size: 3 }), ally(2), ally(5, { size: 2 })], [enemy(1)]);
+    expect(() => runTurn(st, [{ actor: "a2", type: "switch", with: "a5" }], mid)).toThrow("入りきりません");
+    const t = runTurn(st, [{ actor: "a1", type: "switch", with: "a5" }], mid);
+    expect(onField(t).sort()).toEqual(["a2", "a5"]);
+  });
+});

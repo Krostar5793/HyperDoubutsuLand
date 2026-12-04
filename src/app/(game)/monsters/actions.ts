@@ -5,6 +5,7 @@ import type { Stat } from "@/lib/game/growth";
 import { currentUserId, notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 import type { BoardMonster } from "./MonsterBoard";
+import { sizeOf } from "@/lib/game/size";
 
 export type ActionResult = { error?: string };
 
@@ -50,7 +51,7 @@ export async function loadBoardAction(): Promise<{ monsters: BoardMonster[]; box
   const [{ data: monsters, error }, { data: profile }] = await Promise.all([
     supabase
       .from("Player_Monsters")
-      .select("id, nickname, level, party_slot, in_storage, species:Monster_Species(name, rank, image_path)")
+      .select("id, nickname, level, party_slot, in_storage, species:Monster_Species(name, rank, image_path, size)")
       .eq("owner_id", userId)
       .order("obtained_at"),
     supabase.from("profiles").select("box_capacity").eq("id", userId).maybeSingle(),
@@ -66,6 +67,7 @@ export async function loadBoardAction(): Promise<{ monsters: BoardMonster[]; box
       level: m.level,
       slot: m.party_slot,
       inStorage: m.in_storage,
+      size: sizeOf(m.species ?? {}),
     })),
     boxCapacity: profile?.box_capacity ?? 0,
   };
