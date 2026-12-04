@@ -164,6 +164,22 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - **SQL で書くときの注意**: テーブル名に大文字が入っているので、`"Monster_Species"` のようにダブルクォートで囲みます（アプリの `supabase.from("Monster_Species")` ではそのままで OK）。
 - **列を増やすときの注意**: Table Editor ではなく、`supabase/migrations/` に SQL を追加して変更してください。
 
+### パッシブ特技（`Skills.category = 'passive'` / `Skill_Passives`）
+持っているだけで効く特技です。通常の特技と同じ枠を使い、戦闘のコマンドには出ません。特技エディタで種類「パッシブ」を選ぶと効果を追加できます（1 つの特技に何個でも）。
+
+| 効果（`effect_type`） | 内容 |
+| --- | --- |
+| `stat` | ステータスが変わる（% か固定値。マイナスも可。HP は 1 未満にならない） |
+| `element_resist` / `status_resist` | 属性・状態異常への耐性が変わる（種族の耐性を上書き。複数あれば一番強いものが効く） |
+| `skill_mp` | 特技の消費 MP が減る（% か固定値） |
+| `skill_power` | 特技の威力（ダメージ・回復量）が % 上がる |
+| `skill_chance` | 特技の追加効果の付与率がポイント上がる（上限 100%） |
+| `exp_rate` | 持っているモンスターが得る経験値が % 増える |
+| `perica_rate` | パーティ（バトル・スタンバイ）の誰かが持っていれば、探索で得るペリーカが % 増える（拾ったもの・クリア報酬） |
+
+- `skill_mp` / `skill_power` / `skill_chance` の対象は、特技 1 つ・属性・種類（攻撃・回復・効果のみ）のどれか 1 つ。空ならすべての特技（「戦う」は除く）。
+- 効果の計算は `src/lib/game/passives.ts`。モンスターが個別に覚えている特技（`Monster_Skills`）があればそちら、なければ種族の特技（`Species_Skills`）が使われます。
+
 ### 所持モンスター（`Player_Monsters`）
 | `party_slot` | 扱い |
 | --- | --- |
