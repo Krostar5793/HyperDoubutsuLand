@@ -4,6 +4,7 @@ import type { Database } from "@/lib/supabase/database.types";
 import { check, one, rows } from "./db";
 import { statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
+import { toRankTable, type RankData } from "./ranks";
 import { healAmount } from "./items";
 import { applyPassiveStats, loadUnitSkills } from "./passives";
 
@@ -55,11 +56,15 @@ async function loadMembers(supabase: Admin, userId: string, state: PartyState): 
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
   );
-  const sizeRules = await loadSizeRules(supabase);
+  const [sizeRules, rankRows] = await Promise.all([
+    loadSizeRules(supabase),
+    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+  ]);
+  const ranks = toRankTable(rows(rankRows) as RankData[]);
   return party.flatMap((m) => {
     if (!m.species) return [];
     // サイズの倍率 → パッシブ特技（戦闘と同じ順）
-    const sized = applySizeRates(statsAt(m.species, m), sizeOf(m.species), sizeRules);
+    const sized = applySizeRates(statsAt(m.species, m, ranks), sizeOf(m.species), sizeRules);
     const max = applyPassiveStats(sized, units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [

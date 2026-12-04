@@ -555,14 +555,14 @@ isOneToOne: false
                   ]
                 },"Ranks": {
                   Row: {
-                    "code": string,"exp_rate": number,"fusion_item_id": number | null,"fusion_item_quantity": number,"fusion_rankup_level_sum": number | null,"recruit_rate": number,"sort_order": number
+                    "code": string,"exp_rate": number,"fusion_item_id": number | null,"fusion_item_quantity": number,"fusion_rankup_level_sum": number | null,"growth_rate": number,"recruit_rate": number,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"exp_rate": number,"fusion_item_id"?: number | null,"fusion_item_quantity"?: number,"fusion_rankup_level_sum"?: number | null,"recruit_rate": number,"sort_order"?: number
+                    "code": string,"exp_rate": number,"fusion_item_id"?: number | null,"fusion_item_quantity"?: number,"fusion_rankup_level_sum"?: number | null,"growth_rate"?: number,"recruit_rate": number,"sort_order"?: number
                   }
                   Update: {
-                    "code"?: string,"exp_rate"?: number,"fusion_item_id"?: number | null,"fusion_item_quantity"?: number,"fusion_rankup_level_sum"?: number | null,"recruit_rate"?: number,"sort_order"?: number
+                    "code"?: string,"exp_rate"?: number,"fusion_item_id"?: number | null,"fusion_item_quantity"?: number,"fusion_rankup_level_sum"?: number | null,"growth_rate"?: number,"recruit_rate"?: number,"sort_order"?: number
                   }
                   Relationships: [
                     {

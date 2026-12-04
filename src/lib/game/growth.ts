@@ -1,4 +1,4 @@
-import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
+import { DEFAULT_RANK_TABLE, getRank, growthRateOf, type RankTable } from "./ranks";
 
 /**
  * 育成（レベル・経験値・ステータス・リミットポイント（LP））の計算。
@@ -15,7 +15,7 @@ export const GROWTH = {
   /** レベルごとの必要経験値の増加率（1.1 = 毎レベル1割増） */
   expGrowth: 1.1,
   /**
-   * Lv50 までに増える量 = (flat + 図鑑の初期値 × rate) × 49。途中の伸び方は curveExponent で決まる
+   * Lv50 までに増える量 = (flat + 図鑑の初期値 × rate) × 49 × ランクの成長倍率（Ranks.growth_rate）。途中の伸び方は curveExponent で決まる
    * Lv50 の目安: HP 初期値10〜50 → 約500〜1000 / MP 10〜50 → 100〜500 /
    *             その他 5〜30 → 約200〜500（atk〜spd の合計は 588 + 初期値合計 × 11.8）
    */
@@ -98,12 +98,15 @@ export function toBonusMap(value: unknown): StatBonusMap {
  * 指定レベルのステータス（LP を振った分・合成のボーナスを含む）
  *   growth_bonus: Lv50 までの成長量を何割増やすか（0.2 なら 2 割増）
  *   stat_bonus  : ステータスに足す値
+ *   ranks       : ランクの表（成長倍率 growth_rate を使う。省略すると初期値）
  */
 export function statsAt(
   species: SpeciesGrowthData,
   monster: Pick<MonsterGrowthData, "level"> &
     Record<`alloc_${Stat}`, number> & { growth_bonus?: unknown; stat_bonus?: unknown },
+  ranks: RankTable = DEFAULT_RANK_TABLE,
 ): Stats {
+  const rankRate = growthRateOf(species.rank, ranks);
   const growthBonus = toBonusMap(monster.growth_bonus);
   const statBonus = toBonusMap(monster.stat_bonus);
   const grownLevels = Math.min(monster.level, GROWTH.growthStopLevel) - 1;
@@ -113,7 +116,7 @@ export function statsAt(
     const { flat, rate } = GROWTH.statGrowth[stat];
     // Lv50 までの成長量を、カーブに沿って配分する。切り捨ては最後に 1 回
     const span = GROWTH.growthStopLevel - 1;
-    const total = (flat + base * rate) * span * (1 + (growthBonus[stat] ?? 0));
+    const total = (flat + base * rate) * span * rankRate * (1 + (growthBonus[stat] ?? 0));
     const curved = Math.floor(total * Math.pow(grownLevels / span, GROWTH.curveExponent));
     const growth = Math.max(curved, GROWTH.minGrowthPerLevel * grownLevels);
     const bonus = monster[`alloc_${stat}`] * GROWTH.allocationGain[stat] + Math.floor(statBonus[stat] ?? 0);

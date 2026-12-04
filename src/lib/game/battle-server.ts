@@ -127,12 +127,14 @@ type Unit = {
 /** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
 async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInput[]> {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, sizeRules] = await Promise.all([
+  const [data, statusIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
     loadSizeRules(supabase),
+    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
+  const ranks = toRankTable(rows(rankRows) as RankData[]);
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
   const unitSkills = await loadUnitSkills(
     supabase,
@@ -140,7 +142,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
   );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId)!;
-    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC });
+    const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC }, ranks);
     const f: FighterInput = {
       key: u.key,
       side: u.side,

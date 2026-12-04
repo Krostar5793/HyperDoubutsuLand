@@ -40,7 +40,7 @@ function MonsterDetailContent() {
     async (supabase) => {
       const [{ data: m, error }, { data: ranks }] = await Promise.all([
         supabase.from("Player_Monsters").select("*, species:Monster_Species(*)").eq("id", id).eq("owner_id", user.id).maybeSingle(),
-        supabase.from("Ranks").select("code, exp_rate, recruit_rate"),
+        supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
       ]);
       if (error) throw new Error(error.message);
       if (!m || !m.species) throw new Error("モンスターが見つかりません");

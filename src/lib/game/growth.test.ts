@@ -9,7 +9,8 @@ import {
 
 const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 const sp = (over: Partial<SpeciesGrowthData> = {}): SpeciesGrowthData => ({
-  rank: "C", hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5, ...over,
+  // 成長倍率 1 倍のランク（B）を基準にする
+  rank: "B", hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5, ...over,
 });
 
 describe("expToNext", () => {
@@ -54,6 +55,15 @@ describe("statsAt", () => {
     const sum = (s: ReturnType<typeof statsAt>) => s.atk + s.def + s.int + s.spd;
     expect(sum(statsAt(sp({ atk: 5, def: 5, int: 10, spd: 15 }), { level: 50, ...noAlloc }))).toBe(997);
     expect(sum(statsAt(sp({ atk: 30, def: 30, int: 20, spd: 15 }), { level: 50, ...noAlloc }))).toBe(1705);
+  });
+  it("低いランクほどよく伸びる（初期値はそのまま。成長量にランクの成長倍率をかける）", () => {
+    const lv = (rank: string, level: number) => statsAt(sp({ rank }), { level, ...noAlloc }).atk;
+    expect(lv("E", 1)).toBe(lv("SS", 1));
+    // 成長量 (3 + 5 × 0.22) × 49 = 200.9 に、E は 1.3 倍（261.2）、SS は 0.85 倍（170.8）
+    expect(lv("E", 50)).toBe(5 + 261);
+    expect(lv("SS", 50)).toBe(5 + 170);
+    // ランクが空なら 1 倍
+    expect(statsAt(sp({ rank: null }), { level: 50, ...noAlloc }).atk).toBe(205);
   });
   it("Lv50 で成長が止まる", () => {
     expect(statsAt(sp(), { level: 99, ...noAlloc })).toEqual(statsAt(sp(), { level: 50, ...noAlloc }));
