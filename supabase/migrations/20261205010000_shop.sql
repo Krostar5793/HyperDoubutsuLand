@@ -132,7 +132,7 @@ begin
   if not public.is_admin() then
     raise exception '管理者だけがショップを編集できます';
   end if;
-  delete from public."Shop_Items";
+  delete from public."Shop_Items" where true;
   insert into public."Shop_Items" (item_id, equipment_id, price, sort_order)
   select x.item_id, x.equipment_id, x.price, (x.ord - 1)::int
     from rows from (jsonb_to_recordset(coalesce(p_listing, '[]'::jsonb)) as (item_id bigint, equipment_id bigint, price int))

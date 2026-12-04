@@ -149,3 +149,11 @@ insert into public."Shop_Items" (item_id, equipment_id, price, sort_order) value
   (3, null, 20, 0),
   (null, 1, 100, 1),
   (null, 2, 150, 2);
+
+-- 鍛冶工房のサンプル（ローカルだけ）: 木の剣はやくそう 2 個 + 50 P で作れて、強化はやくそう 1 個 × 強化値 + 20 P × 強化値
+update public."Equipments" set craft_cost = 50, upgrade_cost = 20 where id = 1;
+update public."Equipments" set upgrade_cost = 30 where id = 2;
+insert into public."Equipment_Materials" (equipment_id, purpose, item_id, quantity) values
+  (1, 'craft', 3, 2),
+  (1, 'upgrade', 3, 1),
+  (2, 'upgrade', 4, 1);

@@ -8,7 +8,7 @@ import type { EquipmentSlot } from "@/lib/game/equipment";
 /** 装備エディタ（管理者のみ）: 装備の作成・編集・削除。効果はパッシブ特技と同じ */
 export default function EquipmentsAdminPage() {
   const state = useLoad(async (supabase) => {
-    const [{ data: equipments }, { data: effects }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: owned }] =
+    const [{ data: equipments }, { data: effects }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: owned }, { data: materials }, { data: items }] =
       await Promise.all([
         supabase.from("Equipments").select("*").order("id"),
         supabase.from("Equipment_Effects").select("*").order("sort_order"),
@@ -17,6 +17,8 @@ export default function EquipmentsAdminPage() {
         supabase.from("Status_Effects").select("id, name").order("id"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
         supabase.rpc("equipment_holder_stats"),
+        supabase.from("Equipment_Materials").select("*"),
+        supabase.from("Items").select("id, name").order("id"),
       ]);
     const list: EditorEquipment[] = (equipments ?? []).map((e) => {
       const stat = (owned ?? []).find((o) => o.equipment_id === e.id);
@@ -44,6 +46,12 @@ export default function EquipmentsAdminPage() {
             min_count: x.min_count,
             max_count: x.max_count,
           })),
+        forge: {
+          craft_cost: e.craft_cost,
+          upgrade_cost: e.upgrade_cost,
+          craft: (materials ?? []).filter((m) => m.equipment_id === e.id && m.purpose === "craft").map((m) => ({ item_id: m.item_id, quantity: m.quantity })),
+          upgrade: (materials ?? []).filter((m) => m.equipment_id === e.id && m.purpose === "upgrade").map((m) => ({ item_id: m.item_id, quantity: m.quantity })),
+        },
         holders: Number(stat?.holders ?? 0),
         total: Number(stat?.total ?? 0),
       };
@@ -60,6 +68,7 @@ export default function EquipmentsAdminPage() {
           elements={elements ?? []}
           statusEffects={statusEffects ?? []}
           levels={levels ?? []}
+          items={items ?? []}
         />
       </div>
     );

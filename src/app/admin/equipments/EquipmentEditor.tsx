@@ -18,11 +18,15 @@ export type EditorEquipment = {
   growth_per_level: number;
   sell_price: number | null;
   effects: PassivePayload[];
+  /** 鍛冶工房: 作る・強化の費用と素材（費用が null なら作れない / 強化できない） */
+  forge: ForgeSettings;
   holders: number;
   total: number;
 };
 
 type Named = { id: number; name: string };
+type Material = { item_id: number; quantity: number };
+export type ForgeSettings = { craft_cost: number | null; upgrade_cost: number | null; craft: Material[]; upgrade: Material[] };
 
 const NEW: EditorEquipment = {
   id: null,
@@ -33,6 +37,7 @@ const NEW: EditorEquipment = {
   growth_per_level: 10,
   sell_price: null,
   effects: [],
+  forge: { craft_cost: null, upgrade_cost: null, craft: [], upgrade: [] },
   holders: 0,
   total: 0,
 };
@@ -75,12 +80,15 @@ export function EquipmentEditor({
   elements,
   statusEffects,
   levels,
+  items,
 }: {
   equipments: EditorEquipment[];
   skills: Named[];
   elements: Named[];
   statusEffects: Named[];
   levels: { code: string; name: string }[];
+  /** 素材に選べるアイテム */
+  items: Named[];
 }) {
   const [draft, setDraft] = useState<EditorEquipment | null>(equipments[0] ?? null);
   const [filter, setFilter] = useState("");
@@ -122,15 +130,26 @@ export function EquipmentEditor({
           error: true,
         });
       }
+      const id = data ?? draft.id;
+      const forge = await createClient().rpc("save_equipment_forge", { p_equipment_id: id!, p_settings: draft.forge as unknown as Json });
+      if (forge.error) return setMessage({ text: forge.error.message, error: true });
       notifyChanged();
-      setDraft({ ...draft, id: data ?? draft.id });
+      setDraft({ ...draft, id });
       setMessage({ text: `「${draft.name}」を保存しました` });
     });
   };
 
   const duplicate = () => {
     if (!draft) return;
-    setDraft({ ...draft, id: null, name: `${draft.name}のコピー`, effects: draft.effects.map((e) => ({ ...e })), holders: 0, total: 0 });
+    setDraft({
+      ...draft,
+      id: null,
+      name: `${draft.name}のコピー`,
+      effects: draft.effects.map((e) => ({ ...e })),
+      forge: { ...draft.forge, craft: draft.forge.craft.map((m) => ({ ...m })), upgrade: draft.forge.upgrade.map((m) => ({ ...m })) },
+      holders: 0,
+      total: 0,
+    });
     setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい装備として追加されます` });
   };
 
@@ -264,6 +283,7 @@ export function EquipmentEditor({
                 {draft.effects.map((p) => describePassive(scaleEquipmentEffect({ ...p, skill_id: 0 }, MAX_PLUS, draft.growth_per_level), names)).join(" / ")}
               </p>
             )}
+            <ForgeEditor value={draft.forge} onChange={(v) => set("forge", v)} items={items} />
             {draft.id && (
               <p className="text-xs opacity-70">
                 持っているプレイヤー: {draft.holders} 人（合計 {draft.total} 個）
@@ -288,5 +308,86 @@ export function EquipmentEditor({
         )}
       </main>
     </div>
+  );
+}
+
+/** 鍛冶工房の設定（作る・強化の費用と素材） */
+function ForgeEditor({ value, onChange, items }: { value: ForgeSettings; onChange: (v: ForgeSettings) => void; items: Named[] }) {
+  const materials = (key: "craft" | "upgrade") => (
+    <div className="space-y-1">
+      {value[key].map((m, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <select
+            value={m.item_id}
+            onChange={(e) => onChange({ ...value, [key]: value[key].map((x, j) => (j === i ? { ...x, item_id: Number(e.target.value) } : x)) })}
+            className={`${box} min-w-0 flex-1`}
+          >
+            {items.map((it) => (
+              <option key={it.id} value={it.id}>{it.name}</option>
+            ))}
+          </select>
+          <span>×</span>
+          <input
+            type="number"
+            min={1}
+            value={m.quantity}
+            onChange={(e) => onChange({ ...value, [key]: value[key].map((x, j) => (j === i ? { ...x, quantity: Math.max(1, Math.trunc(Number(e.target.value) || 1)) } : x)) })}
+            className={`${box} w-16`}
+          />
+          <button onClick={() => onChange({ ...value, [key]: value[key].filter((_, j) => j !== i) })} className="text-xs text-red-600 underline">
+            外す
+          </button>
+        </div>
+      ))}
+      {items.length > 0 && (
+        <button
+          onClick={() => onChange({ ...value, [key]: [...value[key], { item_id: items[0].id, quantity: 1 }] })}
+          className="rounded border border-emerald-600 px-2 py-0.5 text-xs text-emerald-700 dark:text-emerald-400"
+        >
+          ＋ 素材
+        </button>
+      )}
+    </div>
+  );
+  const cost = (key: "craft_cost" | "upgrade_cost", label: string) => (
+    <label className="flex items-center gap-2">
+      <input type="checkbox" checked={value[key] !== null} onChange={(e) => onChange({ ...value, [key]: e.target.checked ? 0 : null })} />
+      {label}
+      {value[key] !== null && (
+        <>
+          <input
+            type="number"
+            min={0}
+            value={value[key] ?? 0}
+            onChange={(e) => onChange({ ...value, [key]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
+            className={`${box} w-24`}
+          />
+          <span>P</span>
+        </>
+      )}
+    </label>
+  );
+  return (
+    <section className="space-y-3 text-sm">
+      <h3 className="font-semibold">鍛冶工房</h3>
+      <div className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
+        {cost("craft_cost", "作れる。費用")}
+        {value.craft_cost !== null && (
+          <>
+            <p className="text-xs opacity-70">作るのに使う素材</p>
+            {materials("craft")}
+          </>
+        )}
+      </div>
+      <div className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
+        {cost("upgrade_cost", "強化できる（+10 まで）。1 回の費用の基準")}
+        {value.upgrade_cost !== null && (
+          <>
+            <p className="text-xs opacity-70">強化 1 回の素材の基準（+n にするときは、費用も素材も n 倍。例: +3 にするには 3 倍）</p>
+            {materials("upgrade")}
+          </>
+        )}
+      </div>
+    </section>
   );
 }

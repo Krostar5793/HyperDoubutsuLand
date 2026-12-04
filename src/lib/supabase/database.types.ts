@@ -345,16 +345,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"Equipments": {
+                },"Equipment_Materials": {
                   Row: {
-                    "description": string | null,"growth_per_level": number,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"slot": string
+                    "equipment_id": number,"item_id": number,"purpose": string,"quantity": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"slot"?: string
+                    "equipment_id": number,"item_id": number,"purpose": string,"quantity": number
                   }
                   Update: {
-                    "description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"slot"?: string
+                    "equipment_id"?: number,"item_id"?: number,"purpose"?: string,"quantity"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Equipment_Materials_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Equipment_Materials_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Equipments": {
+                  Row: {
+                    "craft_cost": number | null,"description": string | null,"growth_per_level": number,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"slot": string,"upgrade_cost": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"slot"?: string,"upgrade_cost"?: number | null
+                  }
+                  Update: {
+                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"slot"?: string,"upgrade_cost"?: number | null
                   }
                   Relationships: [
                     
@@ -1105,6 +1131,12 @@ isOneToOne: false
 "fix_party_sizes":
 { Args: { "p_owner_id"?: string }; Returns: number
                            },
+"forge_craft":
+{ Args: { "p_equipment_id": number }; Returns: string
+                           },
+"forge_upgrade":
+{ Args: { "p_player_equipment_id": string }; Returns: number
+                           },
 "fuse_monsters":
 { Args: { "p_child_species_id": number,"p_growth_bonus": Json,"p_item_id"?: number,"p_item_quantity"?: number,"p_owner_id": string,"p_parent_a": string,"p_parent_b": string,"p_skill_ids": (number)[],"p_stat_bonus": Json }; Returns: {
               "in_storage": boolean,"monster_id": string
@@ -1160,6 +1192,9 @@ isOneToOne: false
                            },
 "save_equipment":
 { Args: { "p_effects": Json,"p_equipment": Json,"p_id": number }; Returns: number
+                           },
+"save_equipment_forge":
+{ Args: { "p_equipment_id": number,"p_settings": Json }; Returns: undefined
                            },
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined
