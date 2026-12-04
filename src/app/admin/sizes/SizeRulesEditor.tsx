@@ -28,11 +28,47 @@ export function SizeRulesEditor({ rules, speciesBySize }: { rules: SizeRule[]; s
   const [pending, startTransition] = useTransition();
   const sizes = [...new Set([...list.map((r) => r.size), ...Object.keys(speciesBySize).map(Number)])].sort((a, b) => a - b);
 
+  // 入力中の文字（空にしたり「1.」と打ったりできるように、数字にする前の文字を持っておく）。キーは「サイズ:項目」
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const invalid = Object.values(drafts).some((v) => v.trim() === "" || !Number.isFinite(Number(v)));
+
+  /** 数値の入力欄。正しい数字のときだけ反映し、欄から離れたら（空・不正なら元の値に）戻す */
+  const numberInput = (size: number, field: keyof Omit<SizeRule, "size">, value: number, opts: { min: number; max?: number; step?: number; int?: boolean; width: string }) => {
+    const key = `${size}:${field}`;
+    return (
+      <input
+        type="number"
+        min={opts.min}
+        max={opts.max}
+        step={opts.step}
+        value={drafts[key] ?? String(value)}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDrafts((d) => ({ ...d, [key]: text }));
+          const n = Number(text);
+          if (text.trim() !== "" && Number.isFinite(n)) {
+            const v = Math.min(opts.max ?? Infinity, Math.max(opts.min, opts.int ? Math.trunc(n) : n));
+            update(size, { [field]: v });
+          }
+        }}
+        onBlur={() =>
+          setDrafts((d) => {
+            const next = { ...d };
+            delete next[key];
+            return next;
+          })
+        }
+        className={`${box} ${opts.width} ${drafts[key] !== undefined && (drafts[key].trim() === "" || !Number.isFinite(Number(drafts[key]))) ? "border-red-500" : ""}`}
+      />
+    );
+  };
+
   const update = (size: number, patch: Partial<SizeRule>) =>
     setList((l) => (l.some((r) => r.size === size) ? l : [...l, newRule(size)]).map((r) => (r.size === size ? { ...r, ...patch } : r)));
 
   const save = () => {
     setMessage(null);
+    if (invalid) return setMessage({ text: "空（または数字でない）の欄があります。数字を入れてください", error: true });
     startTransition(async () => {
       const { error } = await createClient().rpc("save_size_rules", { p_rules: list as unknown as Json });
       if (error) return setMessage({ text: error.message, error: true });
@@ -71,18 +107,11 @@ export function SizeRulesEditor({ rules, speciesBySize }: { rules: SizeRule[]; s
                 <tr key={size} className={`border-t border-black/10 dark:border-white/10 ${rule ? "" : "opacity-60"}`}>
                   <td className="px-2 py-1 font-bold">{size}</td>
                   <td className="px-2 py-1">
-                    <input type="number" min={1} max={20} value={r.skill_slots} onChange={(e) => update(size, { skill_slots: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })} className={`${box} w-16`} />
+                    {numberInput(size, "skill_slots", r.skill_slots, { min: 1, max: 20, int: true, width: "w-16" })}
                   </td>
                   {STATS.map((k) => (
                     <td key={k} className="px-2 py-1">
-                      <input
-                        type="number"
-                        min={0.01}
-                        step={0.05}
-                        value={r[`${k}_rate`]}
-                        onChange={(e) => update(size, { [`${k}_rate`]: Math.max(0.01, Number(e.target.value) || 0.01) })}
-                        className={`${box} w-20`}
-                      />
+                      {numberInput(size, `${k}_rate`, r[`${k}_rate`], { min: 0.01, step: 0.05, width: "w-20" })}
                     </td>
                   ))}
                   <td className="max-w-64 truncate px-2 py-1 text-xs opacity-70" title={(speciesBySize[size] ?? []).join("・")}>
