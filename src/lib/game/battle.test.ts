@@ -579,3 +579,26 @@ describe("回避率と会心率", () => {
     expect(log(make({ skillMods: mods }), [{ actor: "a1", type: "fight", target: "e1" }])).toContain("会心の一撃");
   });
 });
+
+describe("特技のタイプへの耐性", () => {
+  const blow: SkillDef = { ...fire, id: 12, name: "パンチ", attack_stat: "atk", defense_stat: "def", power: 100, element_id: null, typeId: 1 };
+  const curse: SkillDef = { ...weaken, id: 13, name: "のろいのおどり", target: "enemy", typeId: 2, effects: [{ status_effect_id: 10, chance: 80 }] };
+  const make = (e: Partial<FighterInput>) =>
+    createBattle({ allies: [ally(1, { skillIds: [12, 13] })], enemies: [enemy(1, { stats: stats({ hp: 999 }), ...e })], skills: [blow, curse], statusEffects: effects, boss: false });
+  const dmg = (e: Partial<FighterInput>) => 999 - runTurn(make(e), [{ actor: "a1", type: "skill", skillId: 12, target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.hp;
+
+  it("耐性があればそのタイプの特技のダメージが減り、無効なら効かない", () => {
+    expect(dmg({})).toBe(40);
+    expect(dmg({ typeResist: { "1": "resist" } })).toBe(24); // 40 × 0.6
+    expect(dmg({ typeResist: { "1": "weak" } })).toBe(80);
+    expect(dmg({ typeResist: { "1": "immune" } })).toBe(0);
+    expect(dmg({ typeResist: { "2": "immune" } })).toBe(40); // 別のタイプには関係ない
+  });
+
+  it("ステータスダウンの付与率も下がる", () => {
+    const down = (e: Partial<FighterInput>) =>
+      runTurn(make(e), [{ actor: "a1", type: "skill", skillId: 13, target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.downs.atk;
+    expect(down({})).toBe(1); // 80% > 乱数 50
+    expect(down({ typeResist: { "2": "resist" } })).toBe(0); // 80 × 0.6 = 48% < 50
+  });
+});

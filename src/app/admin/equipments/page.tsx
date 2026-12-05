@@ -7,7 +7,7 @@ import { EquipmentEditor, type EditorEquipment } from "./EquipmentEditor";
 /** 装備エディタ（管理者のみ）: 装備の作成・編集・削除。効果はパッシブ特技と同じ */
 export default function EquipmentsAdminPage() {
   const state = useLoad(async (supabase) => {
-    const [{ data: equipments }, { data: effects }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: owned }, { data: materials }, { data: items }] =
+    const [{ data: equipments }, { data: effects }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: owned }, { data: materials }, { data: items }, { data: skillTypes }] =
       await Promise.all([
         supabase.from("Equipments").select("*").order("id"),
         supabase.from("Equipment_Effects").select("*").order("sort_order"),
@@ -18,6 +18,7 @@ export default function EquipmentsAdminPage() {
         supabase.rpc("equipment_holder_stats"),
         supabase.from("Equipment_Materials").select("*"),
         supabase.from("Items").select("id, name").order("id"),
+        supabase.from("Skill_Types").select("id, name").order("sort_order"),
       ]);
     const list: EditorEquipment[] = (equipments ?? []).map((e) => {
       const stat = (owned ?? []).find((o) => o.equipment_id === e.id);
@@ -43,6 +44,7 @@ export default function EquipmentsAdminPage() {
             target_category: x.target_category,
             min_count: x.min_count,
             max_count: x.max_count,
+            skill_type_id: x.skill_type_id,
           })),
         forge: {
           craft_cost: e.craft_cost,
@@ -67,6 +69,7 @@ export default function EquipmentsAdminPage() {
           statusEffects={statusEffects ?? []}
           levels={levels ?? []}
           items={items ?? []}
+          skillTypes={skillTypes ?? []}
         />
       </div>
     );

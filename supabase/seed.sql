@@ -157,3 +157,10 @@ insert into public."Equipment_Materials" (equipment_id, purpose, item_id, quanti
   (1, 'craft', 3, 2),
   (1, 'upgrade', 3, 1),
   (2, 'upgrade', 4, 1);
+
+-- 特技のタイプのサンプル（ローカルだけ）
+insert into public."Skill_Types" (id, name, sort_order) values (1, '打撃', 1), (2, '魔法', 2), (3, '踊り', 3) on conflict do nothing;
+select setval(pg_get_serial_sequence('public."Skill_Types"', 'id'), (select max(id) from public."Skill_Types"));
+update public."Skills" set skill_type_id = 1 where name = 'たいあたり';
+update public."Skills" set skill_type_id = 2 where name in ('ひのこ', 'みずでっぽう');
+insert into public."Species_Type_Resistances" (species_id, skill_type_id, level) values (4, 1, 'resist'), (1, 2, 'weak');

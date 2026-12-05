@@ -36,6 +36,7 @@ const NEW_SKILL: EditorSkill = {
   hits_chance: 0,
   hits_only: false,
   crit_rate: null,
+  skill_type_id: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -57,11 +58,13 @@ export function SkillEditor({
   elements,
   statusEffects,
   levels,
+  skillTypes,
 }: {
   skills: EditorSkill[];
   elements: Named[];
   statusEffects: StatusEffect[];
   levels: { code: string; name: string }[];
+  skillTypes: Named[];
 }) {
   const [draft, setDraft] = useState<EditorSkill | null>(skills[0] ?? null);
   const [filter, setFilter] = useState("");
@@ -98,6 +101,7 @@ export function SkillEditor({
       hits_chance: rest.hits_chance,
       hits_only: rest.hits_only,
       crit_rate: rest.crit_rate,
+      skill_type_id: rest.skill_type_id,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -310,6 +314,21 @@ export function SkillEditor({
               </label>
               {!isPassive && (
               <label className="space-y-1">
+                <span className="font-semibold">タイプ</span>
+                <select
+                  value={draft.skill_type_id ?? ""}
+                  onChange={(e) => set("skill_type_id", e.target.value === "" ? null : Number(e.target.value))}
+                  className={input}
+                >
+                  <option value="">タイプなし</option>
+                  {skillTypes.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </label>
+              )}
+              {!isPassive && (
+              <label className="space-y-1">
                 <span className="font-semibold">属性</span>
                 <select
                   value={draft.element_id ?? ""}
@@ -333,6 +352,7 @@ export function SkillEditor({
                 elements={elements}
                 statusEffects={statusEffects}
                 levels={levels}
+                skillTypes={skillTypes}
               />
             )}
 

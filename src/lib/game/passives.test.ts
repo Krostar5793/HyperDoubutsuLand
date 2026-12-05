@@ -210,3 +210,15 @@ describe("回避率・会心率の効果", () => {
     expect(describePassive(row({ effect_type: "evasion", value: 10 }))).toBe("攻撃の回避率 +10%");
   });
 });
+
+describe("特技のタイプへの耐性（パッシブ・装備）", () => {
+  it("指定した耐性にする（一番強いもの）。説明", () => {
+    const r = applyPassiveResist(
+      { "1": "weak" },
+      [row({ effect_type: "type_resist", skill_type_id: 1, level: "resist" }), row({ effect_type: "type_resist", skill_type_id: 1, level: "adapt" })],
+      "type_resist",
+    );
+    expect(r).toEqual({ "1": "adapt" });
+    expect(describePassive(row({ effect_type: "type_resist", skill_type_id: 1, level: "resist" }), { skillTypes: { 1: "打撃" }, levels: { resist: "耐性" } })).toBe("打撃タイプに「耐性」");
+  });
+});

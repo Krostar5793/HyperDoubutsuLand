@@ -79,6 +79,7 @@ export function EquipmentEditor({
   statusEffects,
   levels,
   items,
+  skillTypes,
 }: {
   equipments: EditorEquipment[];
   skills: Named[];
@@ -87,6 +88,7 @@ export function EquipmentEditor({
   levels: { code: string; name: string }[];
   /** 素材に選べるアイテム */
   items: Named[];
+  skillTypes: Named[];
 }) {
   const [draft, setDraft] = useState<EditorEquipment | null>(equipments[0] ?? null);
   const [filter, setFilter] = useState("");
@@ -99,6 +101,7 @@ export function EquipmentEditor({
     statusEffects: Object.fromEntries(statusEffects.map((e) => [e.id, e.name])),
     skills: Object.fromEntries(skills.map((e) => [e.id, e.name])),
     levels: Object.fromEntries(levels.map((l) => [l.code, l.name])),
+    skillTypes: Object.fromEntries(skillTypes.map((t) => [t.id, t.name])),
   };
 
   const open = (e: EditorEquipment) => {
@@ -262,6 +265,7 @@ export function EquipmentEditor({
               elements={elements}
               statusEffects={statusEffects}
               levels={levels}
+              skillTypes={skillTypes}
               title="装備の効果"
               note="（身に着けたモンスターに効く。パッシブ特技と同じ効果が使える）"
             />

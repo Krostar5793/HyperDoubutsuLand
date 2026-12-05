@@ -51,7 +51,7 @@ function MonsterDetailContent() {
       // 特技（使う特技とパッシブ特技）
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
-      const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes] = await Promise.all([
+      const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
         ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name").order("id"),
@@ -59,6 +59,8 @@ function MonsterDetailContent() {
         supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
         supabase.from("Species_Element_Resistances").select("species_id, element_id, level").eq("species_id", m.species_id),
         supabase.from("Species_Status_Resistances").select("status_effect_id, level").eq("species_id", m.species_id),
+        supabase.from("Skill_Types").select("id, name").order("sort_order"),
+        supabase.from("Species_Type_Resistances").select("skill_type_id, level").eq("species_id", m.species_id),
       ]);
       // 耐性: 種族の耐性 → パッシブ特技（指定 → 段階）の順に重ねる（戦闘と同じ）
       const elementBase = speciesElementResist(m.species, matchups.data ?? [], elementOverrides.data ?? []);
@@ -86,6 +88,19 @@ function MonsterDetailContent() {
             base: statusBase[String(e.id)] ?? "normal",
             level: final[String(e.id)]?.level ?? "normal",
             over: final[String(e.id)]?.over ?? 0,
+          }));
+        })(),
+        types: (() => {
+          const base: Record<string, ResistanceLevelCode> = Object.fromEntries(
+            (typeRes.data ?? []).map((r) => [String(r.skill_type_id), r.level as ResistanceLevelCode]),
+          );
+          const final = applyPassiveResist(base, unit.passives, "type_resist");
+          return (skillTypes.data ?? []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            base: base[String(t.id)] ?? "normal",
+            level: final[String(t.id)] ?? "normal",
+            over: 0,
           }));
         })(),
       };
@@ -124,6 +139,7 @@ function MonsterDetailContent() {
           statusEffects: Object.fromEntries((statusEffects ?? []).map((e) => [e.id, e.name])),
           skills: Object.fromEntries((allSkills.data ?? []).map((e) => [e.id, e.name ?? ""])),
           levels: Object.fromEntries((levels ?? []).map((l) => [l.code, l.name])),
+          skillTypes: Object.fromEntries((skillTypes.data ?? []).map((t) => [t.id, t.name])),
         },
       };
     },
@@ -214,6 +230,7 @@ function MonsterDetailContent() {
                 {[
                   { title: "属性", list: resist.elements },
                   { title: "状態異常", list: resist.statuses },
+                  ...(resist.types.length ? [{ title: "特技のタイプ", list: resist.types }] : []),
                 ].map(({ title, list }) => (
                   <div key={title} className="mb-2">
                     <h3 className="mb-1 text-xs font-semibold opacity-70">{title}</h3>
@@ -239,7 +256,7 @@ function MonsterDetailContent() {
                     )}
                   </div>
                 ))}
-                {[...resist.elements, ...resist.statuses].some((r) => r.level !== r.base || r.over > 0) && (
+                {[...resist.elements, ...resist.statuses, ...resist.types].some((r) => r.level !== r.base || r.over > 0) && (
                   <p className="text-xs opacity-60">★ はパッシブ特技で変わった耐性です。「無効+1」は無効を超えたぶんで、耐性が下がるのをそのぶん防ぎます。</p>
                 )}
               </section>

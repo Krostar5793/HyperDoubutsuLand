@@ -16,17 +16,19 @@ export type PassiveNames = NonNullable<Parameters<typeof describePassive>[1]>;
 
 /** 効果の説明に使う名前（属性・状態異常・特技・耐性段階） */
 export async function loadPassiveNames(supabase: Client): Promise<PassiveNames> {
-  const [elements, statusEffects, skills, levels] = await Promise.all([
+  const [elements, statusEffects, skills, levels, skillTypes] = await Promise.all([
     supabase.from("Elements").select("id, name"),
     supabase.from("Status_Effects").select("id, name"),
     supabase.from("Skills").select("id, name"),
     supabase.from("Resistance_Levels").select("code, name"),
+    supabase.from("Skill_Types").select("id, name"),
   ]);
   return {
     elements: Object.fromEntries((elements.data ?? []).map((e) => [e.id, e.name])),
     statusEffects: Object.fromEntries((statusEffects.data ?? []).map((e) => [e.id, e.name])),
     skills: Object.fromEntries((skills.data ?? []).map((e) => [e.id, e.name ?? ""])),
     levels: Object.fromEntries((levels.data ?? []).map((l) => [l.code, l.name])),
+    skillTypes: Object.fromEntries((skillTypes.data ?? []).map((t) => [t.id, t.name])),
   };
 }
 

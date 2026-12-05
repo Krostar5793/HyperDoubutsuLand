@@ -22,6 +22,8 @@ export type SkillPayload = {
   hits_only: boolean;
   /** 会心率（%）。null なら標準の 5% */
   crit_rate: number | null;
+  /** 特技のタイプ（空ならタイプなし） */
+  skill_type_id: number | null;
 };
 
 export type SkillEffectPayload = { status_effect_id: number; chance: number };

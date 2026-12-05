@@ -297,14 +297,14 @@ isOneToOne: false
                   ]
                 },"Equipment_Effects": {
                   Row: {
-                    "effect_type": string,"element_id": number | null,"equipment_id": number,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                    "effect_type": string,"element_id": number | null,"equipment_id": number,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "effect_type": string,"element_id"?: number | null,"equipment_id": number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "effect_type": string,"element_id"?: number | null,"equipment_id": number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "effect_type"?: string,"element_id"?: number | null,"equipment_id"?: number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "effect_type"?: string,"element_id"?: number | null,"equipment_id"?: number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     {
@@ -325,6 +325,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "Resistance_Levels"
       referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Equipment_Effects_skill_type_id_fkey"
+      columns: ["skill_type_id"]
+isOneToOne: false
+      referencedRelation: "Skill_Types"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "Equipment_Effects_status_effect_id_fkey"
       columns: ["status_effect_id"]
@@ -791,14 +797,14 @@ isOneToOne: false
                   ]
                 },"Skill_Passives": {
                   Row: {
-                    "effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                    "effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     {
@@ -820,6 +826,12 @@ isOneToOne: false
       referencedRelation: "Skills"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "Skill_Passives_skill_type_id_fkey"
+      columns: ["skill_type_id"]
+isOneToOne: false
+      referencedRelation: "Skill_Types"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "Skill_Passives_status_effect_id_fkey"
       columns: ["status_effect_id"]
 isOneToOne: false
@@ -839,16 +851,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"Skills": {
+                },"Skill_Types": {
                   Row: {
-                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"mp_cost": number,"name": string | null,"power": number,"slot_cost": number,"target": string
+                    "id": number,"name": string,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
+                    "id"?: number,"name": string,"sort_order"?: number
                   }
                   Update: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"slot_cost"?: number,"target"?: string
+                    "id"?: number,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"Skills": {
+                  Row: {
+                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"mp_cost": number,"name": string | null,"power": number,"skill_type_id": number | null,"slot_cost": number,"target": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
+                  }
+                  Update: {
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
                   }
                   Relationships: [
                     {
@@ -856,6 +882,12 @@ isOneToOne: false
       columns: ["element_id"]
 isOneToOne: false
       referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skills_skill_type_id_fkey"
+      columns: ["skill_type_id"]
+isOneToOne: false
+      referencedRelation: "Skill_Types"
       referencedColumns: ["id"]
     }
                   ]
@@ -946,6 +978,32 @@ isOneToOne: false
       columns: ["status_effect_id"]
 isOneToOne: false
       referencedRelation: "Status_Effects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Species_Type_Resistances": {
+                  Row: {
+                    "level": string,"skill_type_id": number,"species_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "level": string,"skill_type_id": number,"species_id": number
+                  }
+                  Update: {
+                    "level"?: string,"skill_type_id"?: number,"species_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Species_Type_Resistances_skill_type_id_fkey"
+      columns: ["skill_type_id"]
+isOneToOne: false
+      referencedRelation: "Skill_Types"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Species_Type_Resistances_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
       referencedColumns: ["id"]
     }
                   ]
@@ -1217,11 +1275,17 @@ isOneToOne: false
 "save_skill":
 { Args: { "p_buffs"?: Json,"p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
                            },
+"save_skill_types":
+{ Args: { "p_types": Json }; Returns: undefined
+                           },
 "save_species_skills":
 { Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined
                            },
 "save_status_effect":
 { Args: { "p_effect": Json,"p_id": number,"p_resistances": Json }; Returns: number
+                           },
+"save_type_resistances":
+{ Args: { "p_levels": Json,"p_skill_type_id": number }; Returns: undefined
                            },
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined

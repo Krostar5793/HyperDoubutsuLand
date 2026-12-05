@@ -40,11 +40,12 @@ type SpeciesRow = Database["public"]["Tables"]["Monster_Species"]["Row"];
 
 /** 戦闘に必要な種族の情報（ステータス・特技・耐性）をまとめて読み込む */
 async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
-  const [species, statusRes, elementOverrides, matchups] = await Promise.all([
+  const [species, statusRes, elementOverrides, matchups, typeRes] = await Promise.all([
     supabase.from("Monster_Species").select("*").in("id", speciesIds),
     supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level").in("species_id", speciesIds),
     supabase.from("Species_Element_Resistances").select("species_id, element_id, level").in("species_id", speciesIds),
     supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
+    supabase.from("Species_Type_Resistances").select("species_id, skill_type_id, level").in("species_id", speciesIds),
   ]);
   const byId = new Map(rows(species).map((s) => [s.id, s]));
 
@@ -54,7 +55,9 @@ async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
     Object.fromEntries(
       rows(statusRes).filter((r) => r.species_id === id).map((r) => [String(r.status_effect_id), r.level as ResistanceLevelCode]),
     );
-  return { byId, elementResist, statusResist };
+  const typeResist = (id: number): Record<string, ResistanceLevelCode> =>
+    Object.fromEntries(rows(typeRes).filter((r) => r.species_id === id).map((r) => [String(r.skill_type_id), r.level as ResistanceLevelCode]));
+  return { byId, elementResist, statusResist, typeResist };
 }
 
 async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<SkillDef[]> {
@@ -78,6 +81,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     hitsOnly: s.hits_only,
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
+    typeId: s.skill_type_id,
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -168,6 +172,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       skillIds: [],
       elementResist: data.elementResist(s),
       statusResist: data.statusResist(s.id),
+      typeResist: data.typeResist(s.id),
     };
     // パッシブ特技の効果（ステータス・耐性・特技の強化・経験値・複数回行動）を反映する
     const k = unitSkills.get(u.key);
@@ -178,6 +183,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       stats: applyPassiveStats(f.stats, k.passives),
       elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
       statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist"),
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),

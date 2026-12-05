@@ -21025,7 +21025,7 @@ function applyPassiveResist(base, passives, kind, allStatusIds = []) {
   const overrides = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(kind === "element_resist" ? p.element_id : p.status_effect_id);
+    const id = String(kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id : p.status_effect_id);
     const level = p.level;
     const cur = overrides[id];
     if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
@@ -21113,10 +21113,10 @@ async function loadUnitSkills(supabase, units) {
   const allIds = [...new Set(units.flatMap(idsOf))];
   const [skills, passives, equipped] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
-    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
     // 身に着けている装備の効果（パッシブ特技の効果と同じように扱う）
     monsterIds.length ? supabase.from("Player_Equipments").select(
-      "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, sort_order))"
+      "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, sort_order))"
     ).in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null })
   ]);
   if (skills.error) throw new Error(skills.error.message);
@@ -21315,6 +21315,12 @@ var DOWN_STATS = ["atk", "def", "int", "spd"];
 function itemTargetSide(e) {
   if (e.kind === "recruit_boost") return "enemy";
   return e.target === "all" ? "none" : "ally";
+}
+function typeFactor(s, target, skill) {
+  if (skill.typeId === null || skill.typeId === void 0) return 1;
+  const level = target.typeResist?.[String(skill.typeId)] ?? "normal";
+  const r = s.resistance[level];
+  return r && r.effect === "damage" ? r.multiplier : 1;
 }
 function critRateOf(actor, skill) {
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
@@ -21734,7 +21740,13 @@ function applySkillTo(s, actor, target, skill, log, random) {
       log.push("会心の一撃！");
     }
     if (target.defending) base *= BATTLE.defendMultiplier;
-    base = Math.max(1, Math.floor(base));
+    const tf = typeFactor(s, target, skill);
+    if (tf === 0) {
+      log.push(`${target.name} には効かない！`);
+      log.fx({ kind: "resist", target: target.key });
+      return;
+    }
+    base = Math.max(1, Math.floor(base * tf));
     const el = skill.element_id === null ? null : String(skill.element_id);
     const level = (f) => el === null ? "normal" : f.elementResist[el] ?? "normal";
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
@@ -21752,7 +21764,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
     const id = String(def.id);
-    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
@@ -21865,7 +21877,7 @@ function estimateDamage(s, actor, target, skill) {
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
   const level = skill.element_id === null ? "normal" : target.elementResist[String(skill.element_id)] ?? "normal";
-  return base * resistFactor(s, level);
+  return base * resistFactor(s, level) * typeFactor(s, target, skill);
 }
 function skillValueParts(s, actor, target, skill) {
   const foe = target.side !== actor.side;
@@ -21886,7 +21898,7 @@ function skillValueParts(s, actor, target, skill) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
+      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal") * typeFactor(s, target, skill);
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
       v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
@@ -22156,18 +22168,20 @@ function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
 // src/lib/game/battle-server.ts
 var NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 async function loadSpeciesData(supabase, speciesIds) {
-  const [species, statusRes, elementOverrides, matchups] = await Promise.all([
+  const [species, statusRes, elementOverrides, matchups, typeRes] = await Promise.all([
     supabase.from("Monster_Species").select("*").in("id", speciesIds),
     supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level").in("species_id", speciesIds),
     supabase.from("Species_Element_Resistances").select("species_id, element_id, level").in("species_id", speciesIds),
-    supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level")
+    supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
+    supabase.from("Species_Type_Resistances").select("species_id, skill_type_id, level").in("species_id", speciesIds)
   ]);
   const byId = new Map(rows(species).map((s) => [s.id, s]));
   const elementResist = (s) => speciesElementResist(s, rows(matchups), rows(elementOverrides));
   const statusResist = (id) => Object.fromEntries(
     rows(statusRes).filter((r) => r.species_id === id).map((r) => [String(r.status_effect_id), r.level])
   );
-  return { byId, elementResist, statusResist };
+  const typeResist = (id) => Object.fromEntries(rows(typeRes).filter((r) => r.species_id === id).map((r) => [String(r.skill_type_id), r.level]));
+  return { byId, elementResist, statusResist, typeResist };
 }
 async function loadSkillDefs(supabase, skillIds) {
   if (skillIds.length === 0) return [];
@@ -22190,6 +22204,7 @@ async function loadSkillDefs(supabase, skillIds) {
     hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     hitsOnly: s.hits_only,
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
+    typeId: s.skill_type_id,
     effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
       (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
@@ -22252,7 +22267,8 @@ async function buildFighters(supabase, units) {
       mp: u.mp,
       skillIds: [],
       elementResist: data.elementResist(s),
-      statusResist: data.statusResist(s.id)
+      statusResist: data.statusResist(s.id),
+      typeResist: data.typeResist(s.id)
     };
     const k = unitSkills.get(u.key);
     if (!k) return f;
@@ -22262,6 +22278,7 @@ async function buildFighters(supabase, units) {
       stats: applyPassiveStats(f.stats, k.passives),
       elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
       statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist"),
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
@@ -22833,13 +22850,14 @@ function fusionCandidates(a, b, allSpecies, recipes, rankRules) {
   const add = (s, kind) => {
     if (!result.has(s.id)) result.set(s.id, { speciesId: s.id, kind });
   };
+  const selectable = (s) => s.fusion_selectable || s.id === a.species.id || s.id === b.species.id;
   for (const s of allSpecies) {
-    if (s.fusion_selectable && elements.has(s.element_id) && rankIndex(s.rank) === lower) add(s, "normal");
+    if (selectable(s) && elements.has(s.element_id) && rankIndex(s.rank) === lower) add(s, "normal");
   }
   const rule = rankRules.find((r) => r.code === a.species.rank);
   if (ia === ib && lower > 0 && rule?.fusion_rankup_level_sum && a.level + b.level >= rule.fusion_rankup_level_sum) {
     for (const s of allSpecies) {
-      if (s.fusion_selectable && elements.has(s.element_id) && rankIndex(s.rank) === lower - 1) add(s, "rankup");
+      if (selectable(s) && elements.has(s.element_id) && rankIndex(s.rank) === lower - 1) add(s, "rankup");
     }
   }
   const pair = [a.species.id, b.species.id].sort((x, y) => x - y).join("-");

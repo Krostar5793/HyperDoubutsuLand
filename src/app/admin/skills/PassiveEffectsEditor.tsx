@@ -20,10 +20,11 @@ const EMPTY: PassivePayload = {
   target_category: null,
   min_count: null,
   max_count: null,
+  skill_type_id: null,
 };
 
 /** 種類を変えたときの初期値 */
-function reset(type: string, elements: Named[], statusEffects: Named[]): PassivePayload {
+function reset(type: string, elements: Named[], statusEffects: Named[], skillTypes: Named[]): PassivePayload {
   switch (type) {
     case "stat":
       return { ...EMPTY };
@@ -31,6 +32,8 @@ function reset(type: string, elements: Named[], statusEffects: Named[]): Passive
       return { ...EMPTY, effect_type: type, stat: null, value: null, element_id: elements[0]?.id ?? null, level: "resist" };
     case "status_resist":
       return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects[0]?.id ?? null, level: "immune" };
+    case "type_resist":
+      return { ...EMPTY, effect_type: type, stat: null, value: null, skill_type_id: skillTypes[0]?.id ?? null, level: "resist" };
     case "status_resist_step":
       return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: statusEffects[0]?.id ?? null };
     case "skill_mp":
@@ -122,6 +125,7 @@ export function PassiveEffectsEditor({
   elements,
   statusEffects,
   levels,
+  skillTypes = [],
   title = "パッシブの効果",
   note = "（持っているだけで効く。戦闘のコマンドには出ない）",
 }: {
@@ -132,6 +136,8 @@ export function PassiveEffectsEditor({
   elements: Named[];
   statusEffects: Named[];
   levels: { code: string; name: string }[];
+  /** 特技のタイプ */
+  skillTypes?: Named[];
   /** 見出し（装備エディタでも使う） */
   title?: string;
   note?: string;
@@ -142,6 +148,7 @@ export function PassiveEffectsEditor({
     statusEffects: Object.fromEntries(statusEffects.map((e) => [e.id, e.name])),
     skills: Object.fromEntries(skills.map((e) => [e.id, e.name])),
     levels: Object.fromEntries(levels.map((l) => [l.code, l.name])),
+    skillTypes: Object.fromEntries(skillTypes.map((t) => [t.id, t.name])),
   };
   const num = (v: string) => (v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 
@@ -154,7 +161,7 @@ export function PassiveEffectsEditor({
       {value.map((p, i) => (
         <div key={i} className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
           <div className="flex flex-wrap items-center gap-2">
-            <select value={p.effect_type} onChange={(e) => update(i, reset(e.target.value, elements, statusEffects))} className={box}>
+            <select value={p.effect_type} onChange={(e) => update(i, reset(e.target.value, elements, statusEffects, skillTypes))} className={box}>
               {Object.entries(PASSIVE_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
@@ -203,6 +210,28 @@ export function PassiveEffectsEditor({
               </>
             )}
 
+            {p.effect_type === "type_resist" && (
+              <>
+                {skillTypes.length === 0 ? (
+                  <span className="text-xs text-red-600">特技のタイプがまだありません（「特技のタイプ」タブで作れます）</span>
+                ) : (
+                  <select value={p.skill_type_id ?? ""} onChange={(e) => update(i, { ...p, skill_type_id: Number(e.target.value) })} className={box}>
+                    {skillTypes.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                )}
+                <span className="text-xs opacity-70">タイプへの耐性を</span>
+                <select value={p.level ?? "resist"} onChange={(e) => update(i, { ...p, level: e.target.value })} className={box}>
+                  {levels
+                    .filter((l) => ["weak", "normal", "resist", "adapt", "immune"].includes(l.code))
+                    .map((l) => (
+                      <option key={l.code} value={l.code}>{l.name}</option>
+                    ))}
+                </select>
+                <span className="text-xs opacity-60">にする（種族の耐性より優先。ダメージとステータスダウンの付与率に効く）</span>
+              </>
+            )}
             {p.effect_type === "status_resist_step" && (
               <>
                 <select

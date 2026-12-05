@@ -8,7 +8,7 @@ import { SkillEditor, type EditorSkill } from "./SkillEditor";
 export default function SkillsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }] =
+    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }, { data: skillTypes }] =
       await Promise.all([
         supabase.from("Skills").select("*").order("id"),
         supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance"),
@@ -18,6 +18,7 @@ export default function SkillsPage() {
         supabase.from("Skill_Passives").select("*").order("sort_order"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
         supabase.from("Skill_Buffs").select("*").order("sort_order"),
+        supabase.from("Skill_Types").select("id, name").order("sort_order"),
       ]);
 
     const list: EditorSkill[] = (skills ?? []).map((s) => ({
@@ -38,6 +39,7 @@ export default function SkillsPage() {
       hits_chance: Number(s.hits_chance),
       hits_only: s.hits_only,
       crit_rate: s.crit_rate === null ? null : Number(s.crit_rate),
+      skill_type_id: s.skill_type_id,
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
         .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -56,6 +58,7 @@ export default function SkillsPage() {
           target_category: p.target_category,
           min_count: p.min_count,
           max_count: p.max_count,
+          skill_type_id: p.skill_type_id,
         })),
       buffs: (buffs ?? [])
         .filter((b) => b.skill_id === s.id)
@@ -81,7 +84,7 @@ export default function SkillsPage() {
             特技の中身を編集します。どのモンスターが最初から覚えているかは「図鑑」で設定します。
           </p>
         </header>
-        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} levels={levels ?? []} />
+        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} levels={levels ?? []} skillTypes={skillTypes ?? []} />
       </div>
     );
   });

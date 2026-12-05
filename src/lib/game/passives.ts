@@ -23,6 +23,8 @@ export type PassiveRow = {
   /** 複数回行動・複数回ヒット: 最小・最大回数（value は追加の確率 %） */
   min_count?: number | null;
   max_count?: number | null;
+  /** type_resist: 特技のタイプ */
+  skill_type_id?: number | null;
 };
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
@@ -115,14 +117,14 @@ const STRENGTH: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "i
 export function applyPassiveResist(
   base: Record<string, ResistanceLevelCode>,
   passives: PassiveRow[],
-  kind: "element_resist" | "status_resist",
+  kind: "element_resist" | "status_resist" | "type_resist",
   /** 状態異常の段階変化で「すべての状態異常」を対象にするときの、状態異常の id の一覧 */
   allStatusIds: number[] = [],
 ): Record<string, ResistanceLevelCode> {
   const overrides: Record<string, ResistanceLevelCode> = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(kind === "element_resist" ? p.element_id : p.status_effect_id);
+    const id = String(kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id : p.status_effect_id);
     const level = p.level as ResistanceLevelCode;
     const cur = overrides[id];
     if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
@@ -266,7 +268,7 @@ export async function loadUnitSkills(
     allIds.length
       ? supabase
           .from("Skill_Passives")
-          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count")
+          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id")
           .in("skill_id", allIds)
           .order("sort_order")
       : Promise.resolve({ data: [], error: null }),
@@ -275,7 +277,7 @@ export async function loadUnitSkills(
       ? supabase
           .from("Player_Equipments")
           .select(
-            "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, sort_order))",
+            "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, sort_order))",
           )
           .in("monster_id", monsterIds)
       : Promise.resolve({ data: [], error: null }),
@@ -343,6 +345,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   element_resist: "属性への耐性",
   status_resist: "状態異常への耐性（指定）",
   status_resist_step: "状態異常への耐性（段階）",
+  type_resist: "特技のタイプへの耐性",
   skill_mp: "消費MPの増減",
   skill_power: "威力の変化",
   skill_chance: "特技の追加効果が付きやすくなる",
@@ -360,7 +363,13 @@ const CATEGORY_NAMES: Record<string, string> = { attack: "攻撃", heal: "回復
 /** パッシブ特技の効果 1 つの説明（例: 攻撃 +20% / 火属性の特技の威力 +30%） */
 export function describePassive(
   p: PassiveRow,
-  names: { elements?: Record<string, string>; statusEffects?: Record<string, string>; skills?: Record<string, string>; levels?: Record<string, string> } = {},
+  names: {
+    elements?: Record<string, string>;
+    statusEffects?: Record<string, string>;
+    skills?: Record<string, string>;
+    levels?: Record<string, string>;
+    skillTypes?: Record<string, string>;
+  } = {},
 ): string {
   const v = num(p.value);
   const sign = (x: number) => (x >= 0 ? `+${x}` : `${x}`);
@@ -382,6 +391,8 @@ export function describePassive(
       return `${names.elements?.[p.element_id ?? ""] ?? "？"}属性に「${level(p.level)}」`;
     case "status_resist":
       return `${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}に「${level(p.level)}」`;
+    case "type_resist":
+      return `${names.skillTypes?.[p.skill_type_id ?? ""] ?? "？"}タイプに「${level(p.level)}」`;
     case "status_resist_step":
       return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "skill_mp":

@@ -82,7 +82,20 @@ export type SkillDef = {
   hitsOnly?: boolean;
   /** 会心率（%）。なければ BATTLE.critRate */
   critRate?: number | null;
+  /** 特技のタイプ（Skill_Types.id）。なければタイプなし */
+  typeId?: number | null;
 };
+
+/**
+ * 特技のタイプへの耐性の倍率（ダメージと、ステータスダウンの付与率にかける）。タイプなしなら 1。
+ * 段階は 弱点・普通・耐性・適応・無効（倍率は Resistance_Levels）
+ */
+export function typeFactor(s: Pick<BattleState, "resistance">, target: Pick<Fighter, "typeResist">, skill: SkillDef): number {
+  if (skill.typeId === null || skill.typeId === undefined) return 1;
+  const level = target.typeResist?.[String(skill.typeId)] ?? "normal";
+  const r = s.resistance[level];
+  return r && r.effect === "damage" ? r.multiplier : 1;
+}
 
 /** その特技の会心率（%。特技の会心率 + パッシブ特技・装備のぶん。0〜100） */
 export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef): number {
@@ -170,6 +183,8 @@ export type Fighter = {
   autoOff?: number[];
   /** 攻撃の回避率（ポイント。パッシブ特技・装備）。攻撃の命中率からこのぶん引く */
   evasion?: number;
+  /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
+  typeResist?: Record<string, ResistanceLevelCode>;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -776,7 +791,14 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
       log.push("会心の一撃！");
     }
     if (target.defending) base *= BATTLE.defendMultiplier;
-    base = Math.max(1, Math.floor(base));
+    // 特技のタイプへの耐性（無効なら効かない）
+    const tf = typeFactor(s, target, skill);
+    if (tf === 0) {
+      log.push(`${target.name} には効かない！`);
+      log.fx({ kind: "resist", target: target.key });
+      return;
+    }
+    base = Math.max(1, Math.floor(base * tf));
 
     const el = skill.element_id === null ? null : String(skill.element_id);
     const level = (f: Fighter): ResistanceLevelCode => (el === null ? "normal" : (f.elementResist[el] ?? "normal"));
@@ -797,8 +819,8 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
     const id = String(def.id);
-    // パッシブ特技で付与率が上がる（100% まで）
-    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
+    // パッシブ特技で付与率が上がる（100% まで）。特技のタイプへの耐性のぶん下がる
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
@@ -952,7 +974,7 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
   const level = skill.element_id === null ? "normal" : (target.elementResist[String(skill.element_id)] ?? "normal");
-  return base * resistFactor(s, level);
+  return base * resistFactor(s, level) * typeFactor(s, target, skill);
 }
 
 /** 特技を 1 体に使ったときの価値の内訳（与えるダメージ・回復量・ステータスアップ・ステータスダウンの見込み。命中率込み） */
@@ -980,7 +1002,7 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
       const def = s.statusEffects[eff.status_effect_id];
       if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal");
+      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal") * typeFactor(s, target, skill);
       const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
       v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
     }
