@@ -373,14 +373,14 @@ isOneToOne: false
                   ]
                 },"Equipments": {
                   Row: {
-                    "craft_cost": number | null,"description": string | null,"growth_per_level": number,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"slot": string,"upgrade_cost": number | null
+                    "craft_cost": number | null,"description": string | null,"growth_per_level": number,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"upgrade_cost": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"slot"?: string,"upgrade_cost"?: number | null
+                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"upgrade_cost"?: number | null
                   }
                   Update: {
-                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"slot"?: string,"upgrade_cost"?: number | null
+                    "craft_cost"?: number | null,"description"?: string | null,"growth_per_level"?: number,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"upgrade_cost"?: number | null
                   }
                   Relationships: [
                     

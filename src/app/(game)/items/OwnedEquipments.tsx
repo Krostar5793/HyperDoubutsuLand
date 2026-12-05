@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
-import { describeEquipmentEffects, EQUIPMENT_SLOTS, equipmentName, loadPassiveNames, type EquipmentSlot } from "@/lib/game/equipment";
+import { describeEquipmentEffects, equipmentName, loadPassiveNames } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { monsterPath } from "../monsters/actions";
@@ -15,7 +15,7 @@ export function OwnedEquipments() {
       supabase
         .from("Player_Equipments")
         .select(
-          "id, plus, monster_id, equipment:Equipments(name, slot, image_path, growth_per_level, effects:Equipment_Effects(*)), monster:Player_Monsters(nickname, species:Monster_Species(name))",
+          "id, plus, monster_id, equipment:Equipments(name, image_path, growth_per_level, effects:Equipment_Effects(*)), monster:Player_Monsters(nickname, species:Monster_Species(name))",
         )
         .eq("owner_id", user.id)
         .order("obtained_at"),
@@ -36,11 +36,10 @@ export function OwnedEquipments() {
               {list.map((e) =>
                 e.equipment ? (
                   <li key={e.id} className="flex items-center gap-3 p-3">
-                    <EquipmentIcon path={e.equipment.image_path} slot={e.equipment.slot as EquipmentSlot} size={40} />
+                    <EquipmentIcon path={e.equipment.image_path} size={40} />
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold">
-                        {equipmentName(e.equipment.name, e.plus)}{" "}
-                        <span className="text-xs font-normal opacity-70">{EQUIPMENT_SLOTS[e.equipment.slot as EquipmentSlot]}</span>
+                        {equipmentName(e.equipment.name, e.plus)}
                       </div>
                       <div className="text-xs text-amber-700 dark:text-amber-300">
                         {describeEquipmentEffects(

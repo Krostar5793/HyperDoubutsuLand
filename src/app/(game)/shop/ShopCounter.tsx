@@ -4,10 +4,8 @@ import { useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import {
   describeEquipmentEffects,
-  EQUIPMENT_SLOTS,
   equipmentName,
   equipmentSellPrice,
-  type EquipmentSlot,
   type PassiveNames,
 } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
@@ -27,13 +25,12 @@ export type ShopData = {
         name: string;
         description: string | null;
         imagePath: string | null;
-        slot: EquipmentSlot;
         growth: number;
         effects: Omit<PassiveRow, "skill_id">[];
       }
   )[];
   items: { id: number; name: string; imagePath: string | null; quantity: number; sellPrice: number | null }[];
-  equipments: { id: string; name: string; imagePath: string | null; slot: EquipmentSlot; plus: number; equipped: boolean; sellPrice: number | null }[];
+  equipments: { id: string; name: string; imagePath: string | null; plus: number; equipped: boolean; sellPrice: number | null }[];
 };
 
 function ItemPicture({ path, name, size }: { path: string | null; name: string; size: number }) {
@@ -111,11 +108,11 @@ export function ShopCounter({ data }: { data: ShopData }) {
               const total = r.price * q(key);
               return (
                 <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/15">
-                  {r.kind === "item" ? <ItemPicture path={r.imagePath} name={r.name} size={40} /> : <EquipmentIcon path={r.imagePath} slot={r.slot} size={40} />}
+                  {r.kind === "item" ? <ItemPicture path={r.imagePath} name={r.name} size={40} /> : <EquipmentIcon path={r.imagePath} size={40} />}
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold">
                       {r.name}
-                      {r.kind === "equipment" && <span className="ml-2 text-xs opacity-70">{EQUIPMENT_SLOTS[r.slot]}</span>}
+                      {r.kind === "equipment" && <span className="ml-2 text-xs opacity-70">装備</span>}
                     </p>
                     {r.description && <p className="text-xs opacity-70">{r.description}</p>}
                     {r.kind === "equipment" && <p className="text-xs text-amber-700 dark:text-amber-300">{describeEquipmentEffects(r.effects, 0, r.growth, data.names)}</p>}
@@ -198,9 +195,9 @@ export function ShopCounter({ data }: { data: ShopData }) {
                   const price = eq.sellPrice === null ? null : equipmentSellPrice(eq.sellPrice, eq.plus);
                   return (
                     <li key={eq.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/15">
-                      <EquipmentIcon path={eq.imagePath} slot={eq.slot} size={32} />
+                      <EquipmentIcon path={eq.imagePath} size={32} />
                       <span className="flex-1 font-semibold">
-                        {name} <span className="text-xs font-normal opacity-70">{EQUIPMENT_SLOTS[eq.slot]}</span>
+                        {name}
                       </span>
                       {price === null ? (
                         <span className="text-xs opacity-60">売れません</span>

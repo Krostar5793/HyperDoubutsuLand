@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { EQUIPMENT_SLOTS, MAX_PLUS, type EquipmentSlot } from "@/lib/game/equipment";
+import { MAX_PLUS } from "@/lib/game/equipment";
 import { describePassive, scaleEquipmentEffect } from "@/lib/game/passives";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged } from "@/lib/session";
@@ -14,7 +14,6 @@ export type EditorEquipment = {
   name: string;
   description: string;
   image_path: string | null;
-  slot: EquipmentSlot;
   growth_per_level: number;
   sell_price: number | null;
   effects: PassivePayload[];
@@ -33,7 +32,6 @@ const NEW: EditorEquipment = {
   name: "",
   description: "",
   image_path: null,
-  slot: "weapon",
   growth_per_level: 10,
   sell_price: null,
   effects: [],
@@ -57,8 +55,8 @@ async function uploadEquipmentImage(file: File): Promise<string> {
   return path;
 }
 
-/** 装備のアイコン（画像がなければ種類の頭文字） */
-export function EquipmentIcon({ path, slot, size }: { path: string | null; slot: EquipmentSlot; size: number }) {
+/** 装備のアイコン（画像がなければ「装」） */
+export function EquipmentIcon({ path, size }: { path: string | null; size: number }) {
   const url = publicImageUrl(path);
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element
@@ -69,7 +67,7 @@ export function EquipmentIcon({ path, slot, size }: { path: string | null; slot:
       className="flex shrink-0 items-center justify-center rounded bg-amber-100 font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-100"
       style={{ width: size, height: size, fontSize: size * 0.45 }}
     >
-      {EQUIPMENT_SLOTS[slot][0]}
+      装
     </span>
   );
 }
@@ -118,7 +116,6 @@ export function EquipmentEditor({
           name: draft.name,
           description: draft.description,
           image_path: draft.image_path,
-          slot: draft.slot,
           growth_per_level: draft.growth_per_level,
           sell_price: draft.sell_price,
         } as unknown as Json,
@@ -198,9 +195,8 @@ export function EquipmentEditor({
                   draft?.id === e.id ? "bg-emerald-600 text-white" : "bg-white hover:bg-black/5 dark:bg-neutral-950 dark:hover:bg-white/10"
                 }`}
               >
-                <EquipmentIcon path={e.image_path} slot={e.slot} size={24} />
+                <EquipmentIcon path={e.image_path} size={24} />
                 <span className="flex-1 truncate font-semibold">{e.name}</span>
-                <span className="text-xs opacity-70">{EQUIPMENT_SLOTS[e.slot]}</span>
               </button>
             </li>
           ))}
@@ -218,7 +214,7 @@ export function EquipmentEditor({
           <div className="max-w-3xl space-y-4 rounded-xl bg-white p-4 dark:bg-neutral-950">
             <h2 className="text-lg font-bold">{draft.id ? `装備 #${draft.id}` : "新しい装備"}</h2>
             <div className="flex items-center gap-3">
-              <EquipmentIcon path={draft.image_path} slot={draft.slot} size={72} />
+              <EquipmentIcon path={draft.image_path} size={72} />
               <label className="cursor-pointer rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white">
                 {uploading ? "アップロード中…" : draft.image_path ? "画像を変える" : "画像を選ぶ"}
                 <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={(e) => pickImage(e.target.files?.[0])} />
@@ -237,14 +233,6 @@ export function EquipmentEditor({
               <label className="col-span-2 space-y-1">
                 <span className="font-semibold">説明</span>
                 <textarea value={draft.description} onChange={(e) => set("description", e.target.value)} rows={2} className={input} />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">種類</span>
-                <select value={draft.slot} onChange={(e) => set("slot", e.target.value as EquipmentSlot)} className={input}>
-                  {(Object.keys(EQUIPMENT_SLOTS) as EquipmentSlot[]).map((k) => (
-                    <option key={k} value={k}>{EQUIPMENT_SLOTS[k]}</option>
-                  ))}
-                </select>
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">強化 1 回ごとの伸び（%）</span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { GameScreen } from "@/components/stage/GameScreen";
-import { loadPassiveNames, type EquipmentSlot } from "@/lib/game/equipment";
+import { loadPassiveNames } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { ShopCounter, type ShopData } from "./ShopCounter";
@@ -15,13 +15,13 @@ function ShopContent() {
       supabase
         .from("Shop_Items")
         .select(
-          "id, price, item:Items(id, name, description, image_path), equipment:Equipments(id, name, description, image_path, slot, growth_per_level, effects:Equipment_Effects(*))",
+          "id, price, item:Items(id, name, description, image_path), equipment:Equipments(id, name, description, image_path, growth_per_level, effects:Equipment_Effects(*))",
         )
         .order("sort_order"),
       supabase.from("Player_Items").select("quantity, item:Items(id, name, image_path, sell_price)").eq("owner_id", user.id).gt("quantity", 0).order("item_id"),
       supabase
         .from("Player_Equipments")
-        .select("id, plus, monster_id, equipment:Equipments(name, image_path, slot, sell_price)")
+        .select("id, plus, monster_id, equipment:Equipments(name, image_path, sell_price)")
         .eq("owner_id", user.id)
         .order("obtained_at"),
       supabase.from("Player_Currencies").select("amount").eq("owner_id", user.id).eq("currency_code", "perica").maybeSingle(),
@@ -42,7 +42,6 @@ function ShopContent() {
               name: r.equipment.name,
               description: r.equipment.description,
               imagePath: r.equipment.image_path,
-              slot: r.equipment.slot as EquipmentSlot,
               growth: Number(r.equipment.growth_per_level),
               effects: [...(r.equipment.effects ?? [])].sort((a, b) => a.sort_order - b.sort_order) as Effect[],
             },
@@ -59,8 +58,7 @@ function ShopContent() {
                 id: r.id,
                 name: r.equipment.name,
                 imagePath: r.equipment.image_path,
-                slot: r.equipment.slot as EquipmentSlot,
-                plus: r.plus,
+                  plus: r.plus,
                 equipped: r.monster_id !== null,
                 sellPrice: r.equipment.sell_price,
               },

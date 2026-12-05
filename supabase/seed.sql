@@ -131,10 +131,10 @@ insert into public."Starter_Options" (species_id, level, message, sort_order) va
   on conflict do nothing;
 
 -- 装備のサンプル（ローカルだけ）
-insert into public."Equipments" (id, name, description, slot, growth_per_level, sell_price) values
-  (1, '木の剣', '手になじむ木の剣。', 'weapon', 10, 30),
-  (2, '革のよろい', 'じょうぶな革のよろい。', 'armor', 10, 40),
-  (3, 'まもりのお守り', '状態異常から身を守るお守り。', 'accessory', 0, 50)
+insert into public."Equipments" (id, name, description, growth_per_level, sell_price) values
+  (1, '木の剣', '手になじむ木の剣。', 10, 30),
+  (2, '革のよろい', 'じょうぶな革のよろい。', 10, 40),
+  (3, 'まもりのお守り', '状態異常から身を守るお守り。', 0, 50)
   on conflict do nothing;
 select setval(pg_get_serial_sequence('public."Equipments"', 'id'), (select max(id) from public."Equipments"));
 insert into public."Equipment_Effects" (equipment_id, sort_order, effect_type, stat, mode, value, status_effect_id) values

@@ -10,7 +10,7 @@ export default function ShopAdminPage() {
     const [{ data: listing }, { data: items }, { data: equipments }] = await Promise.all([
       supabase.from("Shop_Items").select("item_id, equipment_id, price").order("sort_order"),
       supabase.from("Items").select("id, name, sell_price").order("id"),
-      supabase.from("Equipments").select("id, name, slot, sell_price").order("id"),
+      supabase.from("Equipments").select("id, name, sell_price").order("id"),
     ]);
     return (
       <div className="min-h-screen bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">

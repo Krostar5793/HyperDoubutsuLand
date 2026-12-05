@@ -2,9 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { describePassive, scaleEquipmentEffect, type PassiveRow } from "./passives";
 
-/** 装備の種類（Equipments.slot）。モンスター 1 体につき、種類ごとに 1 つまで身に着けられる */
-export const EQUIPMENT_SLOTS = { weapon: "武器", armor: "防具", accessory: "アクセサリ" } as const;
-export type EquipmentSlot = keyof typeof EQUIPMENT_SLOTS;
+/** 装備はモンスター 1 体につき 1 つまで身に着けられる（種類の区別はない） */
 
 /** 強化値の上限 */
 export const MAX_PLUS = 10;

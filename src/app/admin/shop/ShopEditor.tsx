@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { EQUIPMENT_SLOTS, type EquipmentSlot } from "@/lib/game/equipment";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
@@ -14,7 +13,7 @@ const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white
 /** "i3"（アイテム 3）/ "e2"（装備 2） */
 const keyOf = (r: Row) => (r.item_id !== null ? `i${r.item_id}` : `e${r.equipment_id}`);
 
-export function ShopEditor({ listing, items, equipments }: { listing: Row[]; items: Named[]; equipments: (Named & { slot: string })[] }) {
+export function ShopEditor({ listing, items, equipments }: { listing: Row[]; items: Named[]; equipments: Named[] }) {
   const [rows, setRows] = useState<Row[]>(listing);
   // 売値の入力中の文字（空なら売れない）
   const [itemSell, setItemSell] = useState<Record<number, string>>(() => Object.fromEntries(items.map((i) => [i.id, i.sell_price === null ? "" : String(i.sell_price)])));
@@ -24,7 +23,7 @@ export function ShopEditor({ listing, items, equipments }: { listing: Row[]; ite
 
   const options = [
     ...items.map((i) => ({ key: `i${i.id}`, label: `アイテム: ${i.name}` })),
-    ...equipments.map((e) => ({ key: `e${e.id}`, label: `装備（${EQUIPMENT_SLOTS[e.slot as EquipmentSlot] ?? e.slot}）: ${e.name}` })),
+    ...equipments.map((e) => ({ key: `e${e.id}`, label: `装備: ${e.name}` })),
   ];
   const fromKey = (k: string, price: number): Row => (k.startsWith("i") ? { item_id: Number(k.slice(1)), equipment_id: null, price } : { item_id: null, equipment_id: Number(k.slice(1)), price });
   const toPrice = (t: string) => (t.trim() === "" ? null : Math.max(0, Math.trunc(Number(t))));

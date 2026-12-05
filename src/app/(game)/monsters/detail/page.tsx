@@ -23,7 +23,6 @@ import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
 import { AutoSettings } from "./AutoSettings";
 import { EquipmentSection, type OwnedEquipment } from "./EquipmentSection";
-import type { EquipmentSlot } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
 import type { Tactic } from "@/lib/game/battle";
 
@@ -95,7 +94,7 @@ function MonsterDetailContent() {
         loadSizeRules(supabase),
         supabase
           .from("Player_Equipments")
-          .select("id, plus, monster_id, equipment:Equipments(name, slot, growth_per_level, image_path, effects:Equipment_Effects(*))")
+          .select("id, plus, monster_id, equipment:Equipments(name, growth_per_level, image_path, effects:Equipment_Effects(*))")
           .eq("owner_id", user.id)
           .order("obtained_at"),
       ]);
@@ -104,7 +103,6 @@ function MonsterDetailContent() {
         .map((e) => ({
           id: e.id,
           name: e.equipment!.name,
-          slot: e.equipment!.slot as EquipmentSlot,
           plus: e.plus,
           growth: Number(e.equipment!.growth_per_level),
           imagePath: e.equipment!.image_path,

@@ -20992,9 +20992,18 @@ var specOf = (p) => {
 function multiActionOf(passives) {
   return mergeSpecs(passives.filter((p) => p.effect_type === "multi_action").map(specOf));
 }
+function matchesWithFight(m, skill) {
+  return skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack" || m.category === "fight") : modMatches(m, skill);
+}
+function critBonus(mods, skill) {
+  return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+function evasionOf(passives) {
+  return passives.filter((p) => p.effect_type === "evasion").reduce((s, p) => s + num(p.value), 0);
+}
 function hitSpecOf(mods, skill) {
   const list = (mods ?? []).filter(
-    (m) => m.kind === "hits" && (skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack" || m.category === "fight") : modMatches(m, skill))
+    (m) => m.kind === "hits" && matchesWithFight(m, skill)
   );
   return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
 }
@@ -21049,7 +21058,7 @@ function stepResistDetail(level, n) {
   return { level: LADDER[Math.max(0, i)], over: 0 };
 }
 function skillModsOf(passives) {
-  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits" };
+  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit" };
   return passives.filter((p) => p.effect_type in kinds).map((p) => ({
     kind: kinds[p.effect_type],
     mode: p.mode === "fixed" ? "fixed" : "percent",
@@ -21132,7 +21141,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -21306,6 +21315,13 @@ var DOWN_STATS = ["atk", "def", "int", "spd"];
 function itemTargetSide(e) {
   if (e.kind === "recruit_boost") return "enemy";
   return e.target === "all" ? "none" : "ally";
+}
+function critRateOf(actor, skill) {
+  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
+}
+function hitRateOf(actor, target, skill) {
+  const evade = skill.category === "attack" && actor.side !== target.side ? target.evasion ?? 0 : 0;
+  return Math.min(100, Math.max(0, skill.accuracy - evade));
 }
 function hitSpecsFor(actor, skill) {
   const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
@@ -21694,7 +21710,7 @@ function act(s, actor, c, log, random, extra = false) {
   }
 }
 function applySkillTo(s, actor, target, skill, log, random) {
-  if (random() * 100 >= skill.accuracy) {
+  if (random() * 100 >= hitRateOf(actor, target, skill)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
@@ -21712,7 +21728,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
   if (skill.category === "attack") {
     let base = effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill) / 100 - effectiveStat(target, skill.defense_stat) / 2;
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
-    const crit = random() < BATTLE.critRate;
+    const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
       base *= BATTLE.critMultiplier;
       log.push("会心の一撃！");
@@ -21876,7 +21892,7 @@ function skillValueParts(s, actor, target, skill) {
     }
   }
   if (!foe) v.buff += buffValue(s, target, skill) * hits;
-  const acc = skill.accuracy / 100;
+  const acc = hitRateOf(actor, target, skill) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
 var sumParts = (v) => v.damage + v.heal + v.buff + v.debuff;
@@ -22173,6 +22189,7 @@ async function loadSkillDefs(supabase, skillIds) {
     element_id: s.element_id,
     hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     hitsOnly: s.hits_only,
+    critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
       (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
@@ -22248,6 +22265,7 @@ async function buildFighters(supabase, units) {
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
+      evasion: evasionOf(k.passives),
       passiveSkillIds: k.passive
     };
   });

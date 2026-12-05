@@ -33,7 +33,7 @@ run("装備（結合テスト）", () => {
 
   it("身に着けた装備の効果がステータスに入る（強化値で伸びる）", async () => {
     const base = await atk();
-    const eq = (await db.from("Equipments").insert({ name: "テストの剣", slot: "weapon", growth_per_level: 10 }).select("id").single()).data!.id;
+    const eq = (await db.from("Equipments").insert({ name: "テストの剣", growth_per_level: 10 }).select("id").single()).data!.id;
     await db.from("Equipment_Effects").insert({ equipment_id: eq, effect_type: "stat", stat: "atk", mode: "fixed", value: 10 });
     const owned = (await db.rpc("grant_equipment", { p_owner_id: userId, p_equipment_id: eq, p_plus: 2 })).data!;
     expect(await atk()).toBe(base); // 持っているだけでは効かない

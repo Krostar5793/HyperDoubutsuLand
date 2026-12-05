@@ -3,7 +3,6 @@
 import { AdminNav } from "@/components/admin/AdminNav";
 import { Loaded, useLoad } from "@/lib/session";
 import { EquipmentEditor, type EditorEquipment } from "./EquipmentEditor";
-import type { EquipmentSlot } from "@/lib/game/equipment";
 
 /** 装備エディタ（管理者のみ）: 装備の作成・編集・削除。効果はパッシブ特技と同じ */
 export default function EquipmentsAdminPage() {
@@ -27,7 +26,6 @@ export default function EquipmentsAdminPage() {
         name: e.name,
         description: e.description ?? "",
         image_path: e.image_path,
-        slot: e.slot as EquipmentSlot,
         growth_per_level: Number(e.growth_per_level),
         sell_price: e.sell_price,
         effects: (effects ?? [])

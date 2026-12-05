@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
-import { describeEquipmentEffects, EQUIPMENT_SLOTS, equipmentName, MAX_PLUS, type EquipmentSlot, type PassiveNames } from "@/lib/game/equipment";
+import { describeEquipmentEffects, equipmentName, MAX_PLUS, type PassiveNames } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -13,7 +13,6 @@ type Def = {
   name: string;
   description: string | null;
   imagePath: string | null;
-  slot: EquipmentSlot;
   growth: number;
   craftCost: number | null;
   upgradeCost: number | null;
@@ -111,10 +110,10 @@ export function ForgeWorkshop({ data }: { data: ForgeData }) {
               const ok = enough(d.craft, 1, d.craftCost!, data.have, data.perica);
               return (
                 <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/15">
-                  <EquipmentIcon path={d.imagePath} slot={d.slot} size={40} />
+                  <EquipmentIcon path={d.imagePath} size={40} />
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="font-semibold">
-                      {d.name} <span className="text-xs font-normal opacity-70">{EQUIPMENT_SLOTS[d.slot]}</span>
+                      {d.name}
                     </p>
                     {d.description && <p className="text-xs opacity-70">{d.description}</p>}
                     <p className="text-xs text-amber-700 dark:text-amber-300">{describeEquipmentEffects(d.effects, 0, d.growth, data.names)}</p>
@@ -140,7 +139,7 @@ export function ForgeWorkshop({ data }: { data: ForgeData }) {
             const ok = !max && enough(d.upgrade, next, cost, data.have, data.perica);
             return (
               <li key={o.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/15">
-                <EquipmentIcon path={d.imagePath} slot={d.slot} size={40} />
+                <EquipmentIcon path={d.imagePath} size={40} />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="font-semibold">
                     {equipmentName(d.name, o.plus)}
