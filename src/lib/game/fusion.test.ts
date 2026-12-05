@@ -39,6 +39,14 @@ describe("fusionCandidates", () => {
     const c = fusionCandidates(parent("a", ALL[0], 50), parent("b", ALL[3], 50), ALL, [], RULES);
     expect(c.some((x) => x.kind === "rankup")).toBe(false);
   });
+  it("通常は選べない種族でも、親と同じ種族なら通常の候補になる（育て直せる）", () => {
+    // 種7（火 D・通常は選べない）＋ 種3（火 D）→ 火の D: 種3 と、親と同じ 種7
+    const c = fusionCandidates(parent("a", ALL[6]), parent("b", ALL[2]), ALL, [], RULES);
+    expect(c.map((x) => `${x.speciesId}:${x.kind}`).sort()).toEqual(["3:normal", "7:normal"]);
+    // 親にいなければ出ない
+    const other = fusionCandidates(parent("a", ALL[2]), parent("b", ALL[2]), ALL, [], RULES);
+    expect(other.some((x) => x.speciesId === 7)).toBe(false);
+  });
   it("特別な組み合わせ（親の順番は問わない。通常は選べない種族も出る）", () => {
     const recipes = [{ parent_a_species_id: 2, parent_b_species_id: 1, child_species_id: 8 }];
     const c = fusionCandidates(parent("a", ALL[0]), parent("b", ALL[1]), ALL, recipes, RULES);

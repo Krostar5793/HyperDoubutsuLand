@@ -6,7 +6,8 @@ import { RANKS, type Rank } from "./ranks";
  *
  *   ・親は Lv10 以上の 2 体（同じ種族どうしも可）
  *   ・子の候補: 属性が親のどちらかと同じ（属性なしの親がいれば属性なしも）で、
- *              ランクが親の低い方とちょうど同じもの（Monster_Species.fusion_selectable = true のみ）
+ *              ランクが親の低い方とちょうど同じもの（Monster_Species.fusion_selectable = true のもの。
+ *              false でも、親のどちらかと同じ種族なら候補になる。特別な組み合わせで生まれた種族も、合成で育て直せるように）
  *   ・親が同じランクで、レベル合計が Ranks.fusion_rankup_level_sum 以上なら、1 つ上のランクも候補
  *   ・特別な組み合わせ（Fusion_Recipes）なら、その子も候補（fusion_selectable に関係なく）
  *   ・子の特技: 両親の特技から選ぶ。使用枠（Skills.slot_cost）の合計が子の枠の数まで
@@ -87,15 +88,17 @@ export function fusionCandidates(
     if (!result.has(s.id)) result.set(s.id, { speciesId: s.id, kind });
   };
 
+  // 通常の候補にできるか（fusion_selectable が false でも、親と同じ種族なら）
+  const selectable = (s: FusionSpecies) => s.fusion_selectable || s.id === a.species.id || s.id === b.species.id;
   for (const s of allSpecies) {
-    if (s.fusion_selectable && elements.has(s.element_id) && rankIndex(s.rank) === lower) add(s, "normal");
+    if (selectable(s) && elements.has(s.element_id) && rankIndex(s.rank) === lower) add(s, "normal");
   }
 
   // ランクアップ: 同じランクで、レベル合計が基準以上
   const rule = rankRules.find((r) => r.code === a.species.rank);
   if (ia === ib && lower > 0 && rule?.fusion_rankup_level_sum && a.level + b.level >= rule.fusion_rankup_level_sum) {
     for (const s of allSpecies) {
-      if (s.fusion_selectable && elements.has(s.element_id) && rankIndex(s.rank) === lower - 1) add(s, "rankup");
+      if (selectable(s) && elements.has(s.element_id) && rankIndex(s.rank) === lower - 1) add(s, "rankup");
     }
   }
 
