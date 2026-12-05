@@ -20,6 +20,8 @@ export type SkillPayload = {
   hits_chance: number;
   /** true なら特技のヒット数だけを使う（パッシブの複数回ヒットと掛け算しない） */
   hits_only: boolean;
+  /** 会心率（%）。null なら標準の 5% */
+  crit_rate: number | null;
 };
 
 export type SkillEffectPayload = { status_effect_id: number; chance: number };

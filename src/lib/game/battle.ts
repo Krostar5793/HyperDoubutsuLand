@@ -1,4 +1,4 @@
-import { chanceBonus, hitSpecOf, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { chanceBonus, critBonus, hitSpecOf, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -80,7 +80,20 @@ export type SkillDef = {
   hits?: CountSpec | null;
   /** true なら特技のヒット数だけを使う（パッシブ特技の複数回ヒットはかけない） */
   hitsOnly?: boolean;
+  /** 会心率（%）。なければ BATTLE.critRate */
+  critRate?: number | null;
 };
+
+/** その特技の会心率（%。特技の会心率 + パッシブ特技・装備のぶん。0〜100） */
+export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef): number {
+  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
+}
+
+/** 命中率（%。攻撃は、相手の回避率のぶん下がる。0〜100） */
+export function hitRateOf(actor: Pick<Fighter, "side">, target: Pick<Fighter, "side" | "evasion">, skill: SkillDef): number {
+  const evade = skill.category === "attack" && actor.side !== target.side ? (target.evasion ?? 0) : 0;
+  return Math.min(100, Math.max(0, skill.accuracy - evade));
+}
 
 /**
  * その特技のヒット数の決め方。特技のヒット数と、パッシブ特技の複数回ヒットを、それぞれ回数を決めて掛け算する
@@ -155,6 +168,8 @@ export type Fighter = {
   tactic?: Tactic;
   /** オートスイッチ: 自動で行動するときに使わない特技 */
   autoOff?: number[];
+  /** 攻撃の回避率（ポイント。パッシブ特技・装備）。攻撃の命中率からこのぶん引く */
+  evasion?: number;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -734,7 +749,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
 }
 
 function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
-  if (random() * 100 >= skill.accuracy) {
+  if (random() * 100 >= hitRateOf(actor, target, skill)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
@@ -755,7 +770,7 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
     let base =
       (effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill)) / 100 - effectiveStat(target, skill.defense_stat) / 2;
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
-    const crit = random() < BATTLE.critRate;
+    const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
       base *= BATTLE.critMultiplier;
       log.push("会心の一撃！");
@@ -971,7 +986,7 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
     }
   }
   if (!foe) v.buff += buffValue(s, target, skill) * hits;
-  const acc = skill.accuracy / 100;
+  const acc = hitRateOf(actor, target, skill) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
 

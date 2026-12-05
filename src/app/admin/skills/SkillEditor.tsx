@@ -35,6 +35,7 @@ const NEW_SKILL: EditorSkill = {
   hits_max: 1,
   hits_chance: 0,
   hits_only: false,
+  crit_rate: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -96,6 +97,7 @@ export function SkillEditor({
       hits_max: rest.hits_max,
       hits_chance: rest.hits_chance,
       hits_only: rest.hits_only,
+      crit_rate: rest.crit_rate,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -235,6 +237,19 @@ export function SkillEditor({
               <label className="space-y-1">
                 <span className="font-semibold">命中率（%）</span>
                 <input type="number" min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />
+              </label>
+              <label className={`space-y-1 ${isAttack ? "" : "opacity-40"}`}>
+                <span className="font-semibold">会心率（%。空なら標準の 5%。攻撃のみ）</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  disabled={!isAttack}
+                  value={draft.crit_rate ?? ""}
+                  placeholder="5"
+                  onChange={(e) => set("crit_rate", e.target.value === "" ? null : Math.min(100, Math.max(0, num(e.target.value))))}
+                  className={input}
+                />
               </label>
               <div className="col-span-2 space-y-1">
                 <span className="font-semibold">ヒット数</span>

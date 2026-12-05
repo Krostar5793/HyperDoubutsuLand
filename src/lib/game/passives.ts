@@ -27,7 +27,7 @@ export type PassiveRow = {
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
 export type SkillMod = {
-  kind: "mp" | "power" | "chance" | "hits";
+  kind: "mp" | "power" | "chance" | "hits" | "crit";
   mode: "percent" | "fixed";
   value: number;
   skillId?: number;
@@ -66,13 +66,28 @@ export function multiActionOf(passives: PassiveRow[]): CountSpec | null {
 }
 
 /** その特技のヒット数の決め方（multi_hit）。「戦う」は対象が すべて・攻撃 のときに含む。なければ null（1 回） */
+/** 「戦う」も対象にする効果（複数回ヒット・会心率）の対象の判定: 「戦う」は対象が すべて・攻撃・「戦う」のとき */
+function matchesWithFight(m: SkillMod, skill: { id: number; element_id: number | null; category: string }) {
+  return skill.id === 0
+    ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack" || m.category === "fight")
+    : modMatches(m, skill);
+}
+
+/** 会心率に足すポイント（パッシブ特技・装備。「戦う」も すべて・攻撃 のときに含む） */
+export function critBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+  return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+
+/** 攻撃の回避率（ポイント。パッシブ特技・装備の evasion の合計） */
+export function evasionOf(passives: PassiveRow[]) {
+  return passives.filter((p) => p.effect_type === "evasion").reduce((s, p) => s + num(p.value), 0);
+}
+
 export function hitSpecOf(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }): CountSpec | null {
   const list = (mods ?? []).filter(
     (m) =>
       m.kind === "hits" &&
-      (skill.id === 0
-        ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack" || m.category === "fight")
-        : modMatches(m, skill)),
+      matchesWithFight(m, skill),
   );
   return mergeSpecs(list.map((m) => ({ min: m.min ?? 1, max: m.max ?? m.min ?? 1, chance: m.value })));
 }
@@ -165,7 +180,7 @@ export function stepResist(level: ResistanceLevelCode, n: number): ResistanceLev
 }
 
 export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
-  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits" };
+  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit" };
   return passives
     .filter((p) => p.effect_type in kinds)
     .map((p) => ({
@@ -294,7 +309,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -333,6 +348,8 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   skill_chance: "特技の追加効果が付きやすくなる",
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
+  evasion: "回避率",
+  crit_rate: "会心率",
   multi_action: "複数回行動",
   multi_hit: "複数回ヒット",
 };
@@ -377,6 +394,13 @@ export function describePassive(
       return `得る経験値 ${sign(v)}%`;
     case "perica_rate":
       return `パーティが得るペリーカ ${sign(v)}%`;
+    case "evasion":
+      return `攻撃の回避率 ${sign(v)}%`;
+    case "crit_rate": {
+      const who =
+        p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
+      return `${who}の会心率 ${sign(v)}%`;
+    }
     case "multi_action":
     case "multi_hit": {
       const { min, max, chance } = specOf(p);

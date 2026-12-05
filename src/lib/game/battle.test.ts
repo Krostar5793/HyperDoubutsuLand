@@ -558,3 +558,24 @@ describe("戦闘中にまとめて切り替えた作戦", () => {
     expect(runTurn(st, [{ actor: "a1", type: "fight", target: "e1", tactic: "no_skills" }], mid).log[0].join()).not.toContain("にらみつける");
   });
 });
+
+describe("回避率と会心率", () => {
+  const strike: SkillDef = { ...fire, id: 11, name: "きりさく", attack_stat: "atk", defense_stat: "def", power: 100, element_id: null, critRate: 100 };
+  const make = (a: Partial<FighterInput> = {}, e: Partial<FighterInput> = {}) =>
+    createBattle({ allies: [ally(1, { skillIds: [11], ...a })], enemies: [enemy(1, { stats: stats({ hp: 999 }), ...e })], skills: [strike], statusEffects: effects, boss: false });
+  const log = (st: ReturnType<typeof make>, cmd: Parameters<typeof runTurn>[1]) => runTurn(st, cmd, mid).log[0].join();
+
+  it("回避率のぶん、攻撃が当たりにくくなる", () => {
+    // 命中 100 − 回避 60 = 40%。乱数 0.5（50）なので外れる
+    expect(log(make({}, { evasion: 60 }), [{ actor: "a1", type: "fight", target: "e1" }])).toContain("当たらなかった");
+    expect(log(make({}, { evasion: 40 }), [{ actor: "a1", type: "fight", target: "e1" }])).not.toContain("当たらなかった");
+  });
+
+  it("特技の会心率と、パッシブ・装備の会心率", () => {
+    expect(log(make(), [{ actor: "a1", type: "skill", skillId: 11, target: "e1" }])).toContain("会心の一撃");
+    // 「戦う」は標準 5%。+50 で 55% になり、乱数 0.5（50）なら会心
+    expect(log(make(), [{ actor: "a1", type: "fight", target: "e1" }])).not.toContain("会心の一撃");
+    const mods = [{ kind: "crit" as const, mode: "percent" as const, value: 50 }];
+    expect(log(make({ skillMods: mods }), [{ actor: "a1", type: "fight", target: "e1" }])).toContain("会心の一撃");
+  });
+});

@@ -3,6 +3,8 @@ import {
   applyPassiveResist,
   applyPassiveStats,
   chanceBonus,
+  critBonus,
+  evasionOf,
   describePassive,
   expRateOf,
   modifiedMpCost,
@@ -193,5 +195,18 @@ describe("装備の強化値", () => {
     expect(scaleEquipmentEffect(row({ effect_type: "skill_power", value: 20 }), 10, 5).value).toBe(30);
     expect(scaleEquipmentEffect(row({ effect_type: "status_resist_step", value: 1 }), 5, 10).value).toBe(1);
     expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", value: 10 }), 0, 10).value).toBe(10);
+  });
+});
+
+describe("回避率・会心率の効果", () => {
+  it("回避率は合計。会心率は対象を選べ、すべて・攻撃なら「戦う」にも効く", () => {
+    expect(evasionOf([row({ effect_type: "evasion", value: 10 }), row({ effect_type: "evasion", value: 5 })])).toBe(15);
+    const all = skillModsOf([row({ effect_type: "crit_rate", value: 20 })]);
+    expect(critBonus(all, { id: 0, element_id: null, category: "attack" })).toBe(20);
+    expect(critBonus(all, fire)).toBe(20);
+    const fireOnly = skillModsOf([row({ effect_type: "crit_rate", value: 20, target_element_id: 1 })]);
+    expect(critBonus(fireOnly, { id: 0, element_id: null, category: "attack" })).toBe(0);
+    expect(describePassive(row({ effect_type: "crit_rate", value: 20 }))).toBe("すべての特技と「戦う」の会心率 +20%");
+    expect(describePassive(row({ effect_type: "evasion", value: 10 }))).toBe("攻撃の回避率 +10%");
   });
 });

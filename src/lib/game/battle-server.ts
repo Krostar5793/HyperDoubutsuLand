@@ -17,7 +17,7 @@ import {
   type DownStat,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { applyPassiveResist, applyPassiveStats, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { applyPassiveResist, applyPassiveStats, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { statsAt } from "./growth";
@@ -77,6 +77,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     element_id: s.element_id,
     hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
     hitsOnly: s.hits_only,
+    critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -180,6 +181,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
+      evasion: evasionOf(k.passives),
       passiveSkillIds: k.passive,
     };
   });
