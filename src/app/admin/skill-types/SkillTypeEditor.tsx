@@ -24,6 +24,8 @@ export function SkillTypeEditor({
   usedBy: { name: string; typeId: number }[];
 }) {
   const [list, setList] = useState<Type[]>(types);
+  // 保存済みのタイプ（消したかどうかの比較に使う。保存するたびに読み直す）
+  const [savedTypes, setSavedTypes] = useState(types);
   const [current, setCurrent] = useState<number | null>(types[0]?.id ?? null);
   // タイプ id → 種族 id → 段階
   const [grid, setGrid] = useState<Record<number, Record<number, string>>>(() => {
@@ -37,11 +39,18 @@ export function SkillTypeEditor({
   const saveTypes = () => {
     setMessage(null);
     if (list.some((t) => !t.name.trim())) return setMessage({ text: "タイプの名前を入れてください", error: true });
-    const removed = types.filter((t) => !list.some((x) => x.id === t.id));
+    const removed = savedTypes.filter((t) => !list.some((x) => x.id === t.id));
     if (removed.length && !confirm(`${removed.map((t) => t.name).join("・")} を消します。そのタイプの特技はタイプなしになり、耐性の設定も消えます。よろしいですか？`)) return;
     startTransition(async () => {
-      const { error } = await createClient().rpc("save_skill_types", { p_types: list as unknown as Json });
+      const supabase = createClient();
+      const { error } = await supabase.rpc("save_skill_types", { p_types: list as unknown as Json });
       if (error) return setMessage({ text: error.message, error: true });
+      // 新しく足したタイプに付いた番号を読み直す（次に保存するとき、同じタイプを作り直さないように）
+      const { data } = await supabase.from("Skill_Types").select("id, name").order("sort_order");
+      const fresh = data ?? [];
+      setList(fresh);
+      setSavedTypes(fresh);
+      if (current === null || !fresh.some((t) => t.id === current)) setCurrent(fresh[0]?.id ?? null);
       notifyChanged();
       setMessage({ text: "タイプを保存しました" });
     });
