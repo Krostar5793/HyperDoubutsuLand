@@ -751,14 +751,14 @@ isOneToOne: false
                   ]
                 },"Skill_Buffs": {
                   Row: {
-                    "chance": number,"id": number,"kind": string,"percent": number | null,"skill_id": number,"sort_order": number,"stat": string | null,"stats": (string)[] | null,"turns_max": number | null,"turns_min": number | null
+                    "chance": number,"id": number,"kind": string,"percent": number | null,"skill_id": number,"sort_order": number,"stat": string | null,"stats": (string)[] | null,"status_ids": (number)[] | null,"turns_max": number | null,"turns_min": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance"?: number,"id"?: never,"kind": string,"percent"?: number | null,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                    "chance"?: number,"id"?: never,"kind": string,"percent"?: number | null,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
                   }
                   Update: {
-                    "chance"?: number,"id"?: never,"kind"?: string,"percent"?: number | null,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                    "chance"?: number,"id"?: never,"kind"?: string,"percent"?: number | null,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
                   }
                   Relationships: [
                     {
@@ -1029,14 +1029,14 @@ isOneToOne: true
                   ]
                 },"Status_Effects": {
                   Row: {
-                    "description": string | null,"effect_type": string,"id": number,"name": string,"stages": number,"stat": string | null
+                    "chance": number | null,"description": string | null,"effect_type": string,"id": number,"name": string,"stages": number,"stat": string | null,"turns_max": number | null,"turns_min": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"effect_type"?: string,"id"?: number,"name": string,"stages"?: number,"stat"?: string | null
+                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"id"?: number,"name": string,"stages"?: number,"stat"?: string | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "description"?: string | null,"effect_type"?: string,"id"?: number,"name"?: string,"stages"?: number,"stat"?: string | null
+                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"id"?: number,"name"?: string,"stages"?: number,"stat"?: string | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     

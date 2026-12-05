@@ -46,6 +46,7 @@ export function StatusBadges({
   ups,
   upTurns,
   buffs,
+  ailments,
   size,
 }: {
   downs?: Record<string, number>;
@@ -53,6 +54,8 @@ export function StatusBadges({
   upTurns?: Record<string, number>;
   /** 特技のステータスアップ（%）。あれば数字は「+30%」のように % で出す（段階 1 = 20% として差し引き） */
   buffs?: Record<string, { percent: number; turns: number }>;
+  /** 状態異常（混乱・毒など）。名前の札で出す */
+  ailments?: { name: string; turns: number | null; stages?: number }[];
   size: number;
 }) {
   const icons = useContext(Ctx);
@@ -76,7 +79,7 @@ export function StatusBadges({
     if (percent === 0) return [];
     return [{ stat, dir: percent > 0 ? "up" : "down", stages: Math.abs(v), turns: v > 0 ? upTurns?.[stat] : undefined, buff, label: `${Math.abs(percent)}%` }];
   });
-  if (badges.length === 0) return null;
+  if (badges.length === 0 && !ailments?.length) return null;
 
   const detail = (b: Badge) => {
     const name = STAT_NAME[b.stat] ?? b.stat;
@@ -89,7 +92,19 @@ export function StatusBadges({
   };
 
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex flex-wrap items-center gap-1">
+      {ailments?.map((a) => (
+        <span
+          key={a.name}
+          title={`${a.name}${a.stages ? `（${a.stages} 段階）` : ""}${a.turns != null ? `（あと ${a.turns} ターン）` : ""}`}
+          className="rounded bg-purple-600 px-1 font-bold leading-tight text-white"
+          style={{ fontSize: Math.max(9, Math.floor(size * 0.5)) }}
+        >
+          {a.name}
+          {a.stages ? `${a.stages}` : ""}
+          {a.turns != null ? <span className="ml-0.5 opacity-80">{a.turns}</span> : null}
+        </span>
+      ))}
       {badges.map((b) => {
         const key = iconKey(b.stat, b.dir);
         return (

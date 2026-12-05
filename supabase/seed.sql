@@ -69,7 +69,7 @@ insert into public."Status_Effects" (id, name, description, effect_type, stat, s
   (3, '賢さダウン', '賢さが1段階下がる', 'stat_down', 'int', 1),
   (4, '素早さダウン', '素早さが1段階下がる', 'stat_down', 'spd', 1)
   on conflict do nothing;
-select setval(pg_get_serial_sequence('public."Status_Effects"', 'id'), 100);
+select setval(pg_get_serial_sequence('public."Status_Effects"', 'id'), greatest(100, (select max(id) from public."Status_Effects")));
 
 -- 特技
 insert into public."Skills" (id, name, description, category, attack_stat, defense_stat, power, mp_cost, target, accuracy, element_id) values

@@ -89,7 +89,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
       .filter((b) => b.skill_id === s.id)
       .map((b): SkillBuff =>
         b.kind === "cure"
-          ? { kind: "cure", stats: (b.stats ?? []) as DownStat[], chance: Number(b.chance) }
+          ? { kind: "cure", stats: (b.stats ?? []) as DownStat[], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) }
           : {
               kind: "stat_up",
               stat: b.stat as DownStat,
@@ -193,22 +193,38 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
   });
 }
 
+/** Status_Effects の行を戦闘で使う形にする */
+function toStatusEffectDef(e: {
+  id: number; name: string; effect_type: string; stat: string | null; stages: number;
+  turns_min: number | null; turns_max: number | null; value: number | null; chance: number | null;
+}): StatusEffectDef {
+  if (e.effect_type === "stat_down")
+    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages };
+  return {
+    id: e.id,
+    name: e.name,
+    effect_type: e.effect_type as StatusEffectDef["effect_type"],
+    turnsMin: e.turns_min ?? undefined,
+    turnsMax: e.turns_max ?? undefined,
+    value: e.value == null ? undefined : Number(e.value),
+    chance: e.chance == null ? undefined : Number(e.chance),
+  };
+}
+
 /** 特技・状態異常・耐性の定義を読み込んで、戦闘の状態を作る */
 async function assembleBattle(supabase: Admin, allies: FighterInput[], foes: FighterInput[], opts: { boss: boolean; pvp?: boolean }) {
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
   ]);
   return createBattle({
     allies,
     enemies: foes,
     skills,
-    statusEffects: rows(effects)
-      .filter((e) => e.stat)
-      .map((e) => ({ id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages })),
+    statusEffects: rows(effects).map((e) => toStatusEffectDef(e)),
     resistance: toResistanceTable(rows(levels) as ResistanceLevel[]),
     boss: opts.boss,
     pvp: opts.pvp,

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
-import { deleteStatusEffectAction, saveStatusEffectAction, type StatusEffectPayload } from "./actions";
+import { deleteStatusEffectAction, saveStatusEffectAction, type StatusEffectPayload, type StatusEffectType } from "./actions";
 
 export type EditorStatusEffect = StatusEffectPayload & {
   id: number | null;
@@ -25,9 +25,62 @@ const NEW_EFFECT: EditorStatusEffect = {
   effect_type: "stat_down",
   stat: "atk",
   stages: 1,
+  turns_min: null,
+  turns_max: null,
+  value: null,
+  chance: null,
   resistances: {},
   usedBy: [],
 };
+
+/** 種類ごとの名前・説明と、使う設定 */
+const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boolean; value?: string; chance?: string }> = {
+  stat_down: { label: "ステータスダウン", help: "ステータスを段階で下げる。戦闘が終わるまで続く" },
+  confusion: { label: "混乱", help: "特技を使えず、味方も含めたランダムな相手を攻撃する。ターンの終わりに一定の確率で治る", chance: "ターンの終わりに治る確率（%）" },
+  poison: { label: "毒", help: "自分が行動したあと、最大 HP の割合のダメージを受ける", turns: true, value: "ダメージ（最大 HP の %）" },
+  seal: { label: "封印", help: "特技が使えない（「特技」を選べなくなる）", turns: true },
+  paralysis: { label: "麻痺", help: "一切の行動ができない", turns: true },
+  resist_down: { label: "耐性低下", help: "状態異常・属性・タイプへの耐性が下がる（重ねると足し算。4 段階まで）", turns: true, value: "下げる段階（1〜4）" },
+  sleep: { label: "眠り", help: "一切の行動ができない。ダメージを受けると一定の確率で目が覚める", turns: true, chance: "ダメージで目が覚める確率（%）" },
+};
+
+/** 種類を変えたときの初期値（空のところだけ埋める） */
+function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusEffect {
+  const spec = TYPES[t];
+  return {
+    ...d,
+    effect_type: t,
+    turns_min: spec.turns ? (d.turns_min ?? 2) : d.turns_min,
+    turns_max: spec.turns ? (d.turns_max ?? 4) : d.turns_max,
+    value: spec.value ? (d.value ?? (t === "poison" ? 10 : 1)) : d.value,
+    chance: spec.chance ? (d.chance ?? (t === "sleep" ? 50 : 30)) : d.chance,
+  };
+}
+
+/** 一覧に出す短い説明 */
+function summary(e: EditorStatusEffect) {
+  if (e.effect_type === "stat_down") return `${STAT_LABELS[e.stat]}−${e.stages}`;
+  const spec = TYPES[e.effect_type];
+  const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : "";
+  return `${spec.label}${turns}`;
+}
+
+/** 数の入力（空にできる） */
+function NumField({ label, value, onChange, min, max }: { label: string; value: number | null; onChange: (v: number | null) => void; min?: number; max?: number }) {
+  return (
+    <label className="space-y-1">
+      <span className="font-semibold">{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+        className={input}
+      />
+    </label>
+  );
+}
 
 /** 耐性の段階ごとの色（一覧で目立たせる） */
 const LEVEL_COLORS: Record<string, string> = {
@@ -71,6 +124,10 @@ export function StatusEffectEditor({
       effect_type: draft.effect_type,
       stat: draft.stat,
       stages: draft.stages,
+      turns_min: TYPES[draft.effect_type].turns ? draft.turns_min : null,
+      turns_max: TYPES[draft.effect_type].turns ? draft.turns_max : null,
+      value: TYPES[draft.effect_type].value ? draft.value : null,
+      chance: TYPES[draft.effect_type].chance ? draft.chance : null,
     };
     const resistances = Object.entries(draft.resistances)
       .filter(([, level]) => level !== "normal")
@@ -124,9 +181,7 @@ export function StatusEffectEditor({
                 }`}
               >
                 <span className="flex-1 truncate font-semibold">{e.name}</span>
-                <span className="text-xs opacity-70">
-                  {STAT_LABELS[e.stat]}−{e.stages}
-                </span>
+                <span className="text-xs opacity-70">{summary(e)}</span>
               </button>
             </li>
           ))}
@@ -162,27 +217,60 @@ export function StatusEffectEditor({
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">種類</span>
-                <select value={draft.effect_type} disabled className={`${input} opacity-70`}>
-                  <option value="stat_down">ステータスダウン</option>
-                </select>
-              </label>
-              <div />
-              <label className="space-y-1">
-                <span className="font-semibold">下げるステータス</span>
-                <select value={draft.stat} onChange={(e) => set("stat", e.target.value as StatusEffectPayload["stat"])} className={input}>
-                  {DOWN_STATS.map((k) => (
-                    <option key={k} value={k}>{STAT_LABELS[k]}</option>
+                <select
+                  value={draft.effect_type}
+                  onChange={(e) => setDraft(withDefaults(draft, e.target.value as StatusEffectType))}
+                  className={input}
+                >
+                  {(Object.keys(TYPES) as StatusEffectType[]).map((t) => (
+                    <option key={t} value={t}>{TYPES[t].label}</option>
                   ))}
                 </select>
               </label>
-              <label className="space-y-1">
-                <span className="font-semibold">下げる段階（1 段階 = 20%、最大 4 段階まで重なる）</span>
-                <select value={draft.stages} onChange={(e) => set("stages", Number(e.target.value))} className={input}>
-                  {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n}>{n} 段階（−{n * 20}%）</option>
-                  ))}
-                </select>
-              </label>
+              <p className="self-end text-xs opacity-70">{TYPES[draft.effect_type].help}</p>
+              {draft.effect_type === "stat_down" && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-semibold">下げるステータス</span>
+                    <select value={draft.stat} onChange={(e) => set("stat", e.target.value as StatusEffectPayload["stat"])} className={input}>
+                      {DOWN_STATS.map((k) => (
+                        <option key={k} value={k}>{STAT_LABELS[k]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold">下げる段階（1 段階 = 20%、最大 4 段階まで重なる）</span>
+                    <select value={draft.stages} onChange={(e) => set("stages", Number(e.target.value))} className={input}>
+                      {[1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>{n} 段階（−{n * 20}%）</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+              {TYPES[draft.effect_type].turns && (
+                <>
+                  <NumField label="続くターン数（最小）" value={draft.turns_min} onChange={(v) => set("turns_min", v)} min={1} max={99} />
+                  <NumField label="続くターン数（最大。この間でランダム）" value={draft.turns_max} onChange={(v) => set("turns_max", v)} min={1} max={99} />
+                </>
+              )}
+              {TYPES[draft.effect_type].value && (
+                <NumField
+                  label={TYPES[draft.effect_type].value!}
+                  value={draft.value}
+                  onChange={(v) => set("value", v)}
+                  min={1}
+                  max={draft.effect_type === "resist_down" ? 4 : 100}
+                />
+              )}
+              {TYPES[draft.effect_type].chance && (
+                <NumField label={TYPES[draft.effect_type].chance!} value={draft.chance} onChange={(v) => set("chance", v)} min={0} max={100} />
+              )}
+              {TYPES[draft.effect_type].turns && (
+                <p className="col-span-2 text-xs opacity-60">
+                  もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。ターンは、かかったモンスター自身の番で数えます{draft.effect_type === "resist_down" ? "（耐性低下はターンの終わりに数えます）" : ""}。
+                </p>
+              )}
             </div>
 
             {/* 種族ごとの耐性 */}

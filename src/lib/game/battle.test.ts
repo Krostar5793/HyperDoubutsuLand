@@ -252,7 +252,7 @@ describe("runTurn", () => {
       Object.assign(a1(s1).downs, { atk: 2, def: 1, spd: 3 });
       const s2 = use(s1, 8);
       expect(a1(s2).downs).toEqual({ atk: 0, def: 1, int: 0, spd: 0 });
-      expect(s2.log[0].join()).toContain("攻撃・素早さダウンが治った");
+      expect(s2.log[0].join()).toContain("攻撃ダウン・素早さダウンが治った");
     });
 
     it("確率でかからないこともある", () => {
@@ -600,5 +600,93 @@ describe("特技のタイプへの耐性", () => {
       runTurn(make(e), [{ actor: "a1", type: "skill", skillId: 13, target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.downs.atk;
     expect(down({})).toBe(1); // 80% > 乱数 50
     expect(down({ typeResist: { "2": "resist" } })).toBe(0); // 80 × 0.6 = 48% < 50
+  });
+});
+
+describe("新しい状態異常（混乱・毒・封印・麻痺・耐性低下・眠り）", () => {
+  const defs: StatusEffectDef[] = [
+    ...effects,
+    { id: 20, name: "混乱", effect_type: "confusion", chance: 0 },
+    { id: 21, name: "毒", effect_type: "poison", turnsMin: 2, turnsMax: 2, value: 10 },
+    { id: 22, name: "封印", effect_type: "seal", turnsMin: 2, turnsMax: 2 },
+    { id: 23, name: "麻痺", effect_type: "paralysis", turnsMin: 1, turnsMax: 1 },
+    { id: 24, name: "耐性ダウン", effect_type: "resist_down", turnsMin: 3, turnsMax: 3, value: 1 },
+    { id: 25, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3, chance: 100 },
+  ];
+  // 状態異常をかける特技（必中・ダメージなし）
+  const inflict = (id: number, statusId: number): SkillDef => ({
+    ...weaken, id, name: `かける${statusId}`, target: "enemy", accuracy: 100, effects: [{ status_effect_id: statusId, chance: 100 }],
+  });
+  const skills = [fire, heal, ...[20, 21, 22, 23, 24, 25].map((x) => inflict(100 + x, x))];
+  // 味方（速い）が先に動き、敵（遅い）にかける
+  const make = (e: Partial<FighterInput> = {}, extraAllies: FighterInput[] = []) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }), skillIds: skills.map((k) => k.id) }), ...extraAllies],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), skillIds: [1], ...e })],
+      skills,
+      statusEffects: defs,
+      boss: false,
+    });
+  const use = (st: ReturnType<typeof make>, statusId: number, random = mid) =>
+    runTurn(st, [{ actor: "a1", type: "skill", skillId: 100 + statusId, target: "e1" }], random);
+  const foe = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!;
+
+  it("麻痺: 自分の番 turns 回ぶん行動できない", () => {
+    const t1 = use(make(), 23);
+    expect(t1.log[0].join()).toContain("麻痺で動けない");
+    expect(foe(t1).ailments?.["23"]).toBeUndefined(); // 1 回ぶんで治る
+  });
+
+  it("毒: 自分の番のあとに最大 HP の割合ダメージ。turns 回で治る", () => {
+    const t1 = use(make(), 21);
+    expect(t1.log[0].join()).toContain("毒に苦しんでいる");
+    expect(foe(t1).hp).toBeLessThanOrEqual(999 - 99); // 999 × 10%
+    expect(foe(t1).ailments?.["21"]?.turns).toBe(1);
+    const t2 = runTurn(t1, [{ actor: "a1", type: "defend" }], mid);
+    expect(foe(t2).ailments?.["21"]).toBeUndefined();
+  });
+
+  it("封印: 特技を使おうとしても「戦う」になる", () => {
+    const st = make();
+    foe(st).ailments = { "22": { turns: 2 } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }], mid);
+    expect(t.log[0].join()).not.toContain("ひのこ");
+  });
+
+  it("眠り: 行動できず、ダメージを受けると chance % で目が覚める", () => {
+    const t1 = use(make(), 25);
+    expect(t1.log[0].join()).toContain("眠りで動けない");
+    const t2 = runTurn(t1, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(t2.log[1].join()).toContain("目を覚ました");
+  });
+
+  it("混乱: 特技を使えず、味方も含めた相手を攻撃する。chance % で治る", () => {
+    const st = make({}, []);
+    const self = st.fighters.find((f) => f.key === "a1")!;
+    self.ailments = { "20": { turns: null } };
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], () => 0.99);
+    expect(t.log[0].join()).toContain("混乱している");
+    expect(t.log[0].join()).not.toMatch(/味方1 の ひのこ|味方1 は ひのこ/);
+  });
+
+  it("耐性低下: 状態異常・属性・タイプへの耐性が下がる。重ねると足し算", () => {
+    const t1 = use(make({ statusResist: { "23": "immune" } }), 24);
+    expect(foe(t1).ailments?.["24"]?.stages).toBe(1);
+    // 麻痺は無効 → 1 段階下がって適応（20%）。乱数 0.1 なら効く
+    const t2 = runTurn(t1, [{ actor: "a1", type: "skill", skillId: 123, target: "e1" }], () => 0.1);
+    expect(t2.log[1].join()).toContain("麻痺");
+    const t3 = use(t1, 24);
+    expect(foe(t3).ailments?.["24"]?.stages).toBe(2);
+  });
+
+  it("デバフ解除で選んだ状態異常が治り、アイテムの状態異常解除はすべて治す", () => {
+    const cure: SkillDef = { ...weaken, id: 200, name: "なおす", category: "support", target: "self", effects: [], buffs: [{ kind: "cure", stats: [], statuses: [21], chance: 100 }] };
+    const st = createBattle({ allies: [ally(1, { skillIds: [200] })], enemies: [enemy(1)], skills: [cure], statusEffects: defs, boss: false });
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    me.ailments = { "21": { turns: 3 }, "24": { turns: 3, stages: 1 } };
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 200 }], mid);
+    expect(Object.keys(t.fighters.find((f) => f.key === "a1")!.ailments ?? {})).toEqual(["24"]);
+    const t2 = runTurn(t, [{ actor: "a1", type: "item", itemId: 1, effect: { kind: "cure", target: "one" }, target: "a1" }], mid);
+    expect(t2.fighters.find((f) => f.key === "a1")!.ailments).toEqual({});
   });
 });

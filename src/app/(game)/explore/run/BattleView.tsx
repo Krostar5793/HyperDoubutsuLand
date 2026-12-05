@@ -5,7 +5,7 @@ import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -80,6 +80,25 @@ function applyEffect(view: BattleState, e: BattleEffect) {
         const downs = { ...f.downs };
         for (const k of e.stats ?? (["atk", "def", "int", "spd"] as const)) downs[k] = 0;
         f.downs = downs;
+        if (f.ailments) {
+          const ailments = { ...f.ailments };
+          for (const id of e.statuses ?? []) delete ailments[String(id)];
+          f.ailments = ailments;
+        }
+      }
+      break;
+    }
+    case "ailment": {
+      const f = get(e.target);
+      if (f) f.ailments = { ...f.ailments, [String(e.statusId)]: { name: e.name, turns: e.turns, ...(e.stages ? { stages: e.stages } : {}) } };
+      break;
+    }
+    case "ailment_end": {
+      const f = get(e.target);
+      if (f?.ailments) {
+        const ailments = { ...f.ailments };
+        delete ailments[String(e.statusId)];
+        f.ailments = ailments;
       }
       break;
     }
@@ -239,7 +258,11 @@ export function BattleView({
   const logEnd = useRef<HTMLLIElement>(null);
 
   const allies = state.fighters.filter((f) => f.side === "ally");
-  const field = fieldOf(state, "ally").sort((a, b) => a.slot - b.slot);
+  // コマンドを選べる味方（麻痺・眠り・混乱は選べない。サーバーが自動で動かす）
+  const field = fieldOf(state, "ally")
+    .filter((f) => canChoose(state, f))
+    .sort((a, b) => a.slot - b.slot);
+  const sealed = (f: { ailments?: BattleState["fighters"][number]["ailments"] }) => hasAilment(state, f, "seal");
   const current = field[commands.length] ?? null;
   const itemChosen = commands.some((c) => c.type === "item");
   const switching = new Set(commands.flatMap((c) => (c.type === "switch" ? [c.with] : [])));
@@ -416,6 +439,14 @@ export function BattleView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, teamTactic, busy, playing, waiting, state, error]);
 
+  // 全員が行動できない（麻痺・眠り・混乱）ときは、そのままターンを進める
+  useEffect(() => {
+    if (auto !== "off" || field.length > 0 || busy || playing || waiting || state.result || error) return;
+    const t = setTimeout(() => send([]), 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auto, busy, playing, waiting, state, error]);
+
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [state.log.length]);
@@ -504,8 +535,8 @@ export function BattleView({
               <CommandButton onClick={() => setStep({ kind: "target", side: "enemy", make: (t) => ({ actor: current.key, type: "fight", target: t }) })}>
                 戦う
               </CommandButton>
-              <CommandButton disabled={skills.length === 0} onClick={() => setStep({ kind: "skills" })}>
-                特技
+              <CommandButton disabled={skills.length === 0 || sealed(current)} onClick={() => setStep({ kind: "skills" })}>
+                {sealed(current) ? "特技（封印）" : "特技"}
               </CommandButton>
               {allowItems && (
                 <CommandButton disabled={itemChosen || itemStock.length === 0} onClick={() => setStep({ kind: "items" })}>

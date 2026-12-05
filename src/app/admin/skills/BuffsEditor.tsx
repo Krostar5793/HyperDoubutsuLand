@@ -5,6 +5,8 @@ export type BuffPayload = {
   kind: "stat_up" | "cure";
   stat: string | null;
   stats: string[] | null;
+  /** デバフ解除で治す状態異常（ステータスダウン以外。Status_Effects の id） */
+  status_ids: number[] | null;
   percent: number | null;
   turns_min: number | null;
   turns_max: number | null;
@@ -21,18 +23,35 @@ const NAME: Record<string, string> = Object.fromEntries(STATS);
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
 
-const STAT_UP: BuffPayload = { kind: "stat_up", stat: "atk", stats: null, percent: 30, turns_min: 3, turns_max: 3, chance: 100 };
-const CURE: BuffPayload = { kind: "cure", stat: null, stats: ["atk", "def", "int", "spd"], percent: null, turns_min: null, turns_max: null, chance: 100 };
+const STAT_UP: BuffPayload = { kind: "stat_up", stat: "atk", stats: null, status_ids: null, percent: 30, turns_min: 3, turns_max: 3, chance: 100 };
+const CURE: BuffPayload = { kind: "cure", stat: null, stats: ["atk", "def", "int", "spd"], status_ids: [], percent: null, turns_min: null, turns_max: null, chance: 100 };
 
-/** 1 つの説明（例: 攻撃 +30%（2〜4 ターン）/ 攻撃・防御のダウンを治す） */
-function describeBuff(b: BuffPayload) {
+type Ailment = { id: number; name: string };
+
+/** 1 つの説明（例: 攻撃 +30%（2〜4 ターン）/ 攻撃ダウン・防御ダウン・毒を治す） */
+function describeBuff(b: BuffPayload, ailments: Ailment[]) {
   const chance = b.chance < 100 ? `（${b.chance}%）` : "";
-  if (b.kind === "cure") return `${(b.stats ?? []).map((k) => NAME[k] ?? k).join("・")}のダウンを治す${chance}`;
+  if (b.kind === "cure") {
+    const names = [
+      ...(b.stats ?? []).map((k) => `${NAME[k] ?? k}ダウン`),
+      ...(b.status_ids ?? []).map((id) => ailments.find((a) => a.id === id)?.name ?? `#${id}`),
+    ];
+    return `${names.join("・") || "（何も選ばれていません）"}を治す${chance}`;
+  }
   const turns = b.turns_min === b.turns_max ? `${b.turns_min} ターン` : `${b.turns_min}〜${b.turns_max} ターン`;
   return `${NAME[b.stat ?? ""] ?? b.stat} +${b.percent}%（${turns}）${chance}`;
 }
 
-export function BuffsEditor({ value, onChange }: { value: BuffPayload[]; onChange: (v: BuffPayload[]) => void }) {
+export function BuffsEditor({
+  value,
+  onChange,
+  ailments,
+}: {
+  value: BuffPayload[];
+  onChange: (v: BuffPayload[]) => void;
+  /** 治せる状態異常（ステータスダウン以外） */
+  ailments: Ailment[];
+}) {
   const update = (i: number, b: BuffPayload) => onChange(value.map((x, j) => (j === i ? b : x)));
   const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || 0)));
 
@@ -93,14 +112,28 @@ export function BuffsEditor({ value, onChange }: { value: BuffPayload[]; onChang
                     checked={(b.stats ?? []).includes(k)}
                     onChange={(e) => {
                       const next = e.target.checked ? [...(b.stats ?? []), k] : (b.stats ?? []).filter((x) => x !== k);
-                      // 1 つは選んでおく
-                      if (next.length) update(i, { ...b, stats: STATS.map(([s]) => s).filter((s) => next.includes(s)) });
+                      // 何か 1 つは選んでおく
+                      if (next.length || (b.status_ids ?? []).length)
+                        update(i, { ...b, stats: STATS.map(([s]) => s).filter((s) => next.includes(s)) });
                     }}
                   />
                   {l}
                 </label>
               ))}
               <span className="text-xs opacity-70">のダウンをすべて戻す</span>
+              {ailments.map((a) => (
+                <label key={a.id} className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={(b.status_ids ?? []).includes(a.id)}
+                    onChange={(e) => {
+                      const next = e.target.checked ? [...(b.status_ids ?? []), a.id] : (b.status_ids ?? []).filter((x) => x !== a.id);
+                      if (next.length || (b.stats ?? []).length) update(i, { ...b, status_ids: ailments.map((x) => x.id).filter((x) => next.includes(x)) });
+                    }}
+                  />
+                  {a.name}
+                </label>
+              ))}
             </>
           )}
           <span className="text-xs opacity-70">確率</span>
@@ -109,7 +142,7 @@ export function BuffsEditor({ value, onChange }: { value: BuffPayload[]; onChang
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="ml-auto text-xs text-red-600 underline">
             外す
           </button>
-          <p className="w-full text-xs opacity-70">→ {describeBuff(b)}</p>
+          <p className="w-full text-xs opacity-70">→ {describeBuff(b, ailments)}</p>
         </div>
       ))}
       <div className="flex gap-2">

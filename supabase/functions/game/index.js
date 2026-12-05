@@ -21057,6 +21057,9 @@ function stepResistDetail(level, n) {
   if (i >= max) return { level: top ?? "immune", over: i - max };
   return { level: LADDER[Math.max(0, i)], over: 0 };
 }
+function stepResist(level, n) {
+  return stepResistDetail(level, n).level;
+}
 function skillModsOf(passives) {
   const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit" };
   return passives.filter((p) => p.effect_type in kinds).map((p) => ({
@@ -21318,10 +21321,21 @@ function itemTargetSide(e) {
 }
 function typeFactor(s, target, skill) {
   if (skill.typeId === null || skill.typeId === void 0) return 1;
-  const level = target.typeResist?.[String(skill.typeId)] ?? "normal";
+  const level = lowerResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistDownOf(s, target));
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
+function ailmentsOf(s, f, kind) {
+  return Object.entries(f.ailments ?? {}).flatMap(([id, a]) => {
+    const def = s.statusEffects[id];
+    return def && def.effect_type === kind ? [{ id, def, a }] : [];
+  });
+}
+var hasAilment = (s, f, kind) => ailmentsOf(s, f, kind).length > 0;
+function resistDownOf(s, f) {
+  return Math.min(BATTLE.maxDownStages, ailmentsOf(s, f, "resist_down").reduce((n, x) => n + (x.a.stages ?? 0), 0));
+}
+var lowerResist = (level, n) => n > 0 ? stepResist(level, -n) : level;
 function critRateOf(actor, skill) {
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
 }
@@ -21459,7 +21473,7 @@ function bringReserve(s, log, side = "ally") {
 }
 function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => {
-    const usable = e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp);
+    const usable = hasAilment(s, e, "seal") ? [] : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp);
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id };
   });
@@ -21518,20 +21532,42 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     if (s.result) break;
     const actor = get2(s, c.actor);
     if (!actor || actor.fainted || !actor.onField) continue;
-    act(s, actor, c, log, random);
-    s.result = judge(s);
-    const extra = rollCount(actor.multiAction, random) - 1;
-    const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
-    for (let i = 0; i < extra; i++) {
-      if (s.result || actor.fainted || !actor.onField) break;
-      const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);
-      if (!auto) break;
-      act(s, actor, auto, log, random, true);
+    const blocked = [...ailmentsOf(s, actor, "paralysis"), ...ailmentsOf(s, actor, "sleep")][0];
+    if (blocked) {
+      log.begin(actor.key, blocked.def.name);
+      log.push(`${actor.name} は ${blocked.def.name}で動けない！`);
+      log.fx({ kind: "skip", target: actor.key, reason: blocked.def.name });
+      tickOwnTurn(s, actor, "paralysis", log);
+      tickOwnTurn(s, actor, "sleep", log);
+    } else {
+      act(s, actor, adjustForAilments(s, actor, c, log, random), log, random);
+      s.result = judge(s);
+      const extra = rollCount(actor.multiAction, random) - 1;
+      const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
+      for (let i = 0; i < extra; i++) {
+        if (s.result || actor.fainted || !actor.onField) break;
+        const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);
+        if (!auto) break;
+        act(s, actor, adjustForAilments(s, actor, auto, log, random), log, random, true);
+        s.result = judge(s);
+      }
+      tickOwnTurn(s, actor, "seal", log);
+    }
+    if (!s.result && !actor.fainted) {
+      for (const x of ailmentsOf(s, actor, "poison")) {
+        if (actor.fainted) break;
+        const amount = Math.max(1, Math.floor(actor.stats.hp * (x.def.value ?? 0) / 100));
+        log.begin(actor.key, x.def.name);
+        log.push(`${actor.name} は ${x.def.name}に苦しんでいる！`);
+        damage(s, actor, amount, log, {}, random);
+      }
+      tickOwnTurn(s, actor, "poison", log);
       s.result = judge(s);
     }
   }
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
+  if (!s.result) countDownAilments(s, log, random);
   if (s.result && s.pvp) log.push("勝負あり！");
   else if (s.result === "won") log.push("戦闘に勝利した！");
   else if (s.result === "lost") log.push("パーティは全滅してしまった…");
@@ -21539,6 +21575,37 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   (s.events ??= []).push(log.groups);
   s.turn += 1;
   return s;
+}
+function adjustForAilments(s, actor, c, log, random) {
+  const confusion = ailmentsOf(s, actor, "confusion")[0];
+  if (confusion) {
+    const others = s.fighters.filter((f) => f.onField && !f.fainted && f.key !== actor.key);
+    const target = others.length ? others[Math.floor(random() * others.length)] : actor;
+    log.begin(actor.key, confusion.def.name);
+    log.push(`${actor.name} は ${confusion.def.name}している！`);
+    return { actor: actor.key, type: "fight", target: target.key, anyTarget: true };
+  }
+  if (c.type === "skill" && hasAilment(s, actor, "seal")) {
+    const seal = ailmentsOf(s, actor, "seal")[0];
+    log.begin(actor.key, seal.def.name);
+    log.push(`${actor.name} は ${seal.def.name}されていて特技が使えない！`);
+    const t = c.target ? get2(s, c.target) : void 0;
+    return { actor: actor.key, type: "fight", target: t && t.side !== actor.side ? t.key : void 0 };
+  }
+  return c;
+}
+function countDownAilments(s, log, random) {
+  for (const f of s.fighters) {
+    if (f.fainted || !f.ailments) continue;
+    for (const x of ailmentsOf(s, f, "confusion")) {
+      if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
+    }
+    for (const x of ailmentsOf(s, f, "resist_down")) {
+      if (x.a.turns === null) continue;
+      x.a.turns -= 1;
+      if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
+    }
+  }
 }
 function countDownUps(s, log) {
   let begun = false;
@@ -21604,10 +21671,12 @@ function applyItemTo(f, e, log) {
       return;
     }
     case "cure": {
-      const had = DOWN_STATS.some((k) => f.downs[k] > 0);
+      const had = DOWN_STATS.some((k) => f.downs[k] > 0) || Object.keys(f.ailments ?? {}).length > 0;
       f.downs = noDowns();
-      log.push(had ? `${f.name} のステータスダウンが治った！` : `${f.name} には治すものがなかった。`);
-      log.fx({ kind: "cure", target: f.key });
+      const statuses = Object.keys(f.ailments ?? {}).map(Number);
+      f.ailments = {};
+      log.push(had ? `${f.name} の状態異常が治った！` : `${f.name} には治すものがなかった。`);
+      log.fx({ kind: "cure", target: f.key, statuses });
       return;
     }
   }
@@ -21706,7 +21775,8 @@ function act(s, actor, c, log, random, extra = false) {
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
       const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
       if (hits > 1) log.push(`${hits} 回連続！`);
-      for (const t of pickTargets(s, actor, skill.target, c.target, random)) {
+      const forced = c.anyTarget && c.target ? get2(s, c.target) : void 0;
+      for (const t of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
           if (t.fainted) break;
           applySkillTo(s, actor, t, skill, log, random);
@@ -21748,7 +21818,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
     }
     base = Math.max(1, Math.floor(base * tf));
     const el = skill.element_id === null ? null : String(skill.element_id);
-    const level = (f) => el === null ? "normal" : f.elementResist[el] ?? "normal";
+    const level = (f) => lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
@@ -21756,7 +21826,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
         log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
         log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
       } else {
-        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via });
+        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
       }
     });
   }
@@ -21765,23 +21835,27 @@ function applySkillTo(s, actor, target, skill, log, random) {
     if (!def || target.fainted) continue;
     const id = String(def.id);
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
-    applyHit(s, actor, target, "status", chance / 100, (f) => f.statusResist[id] ?? "normal", log, random, (f, r) => {
+    applyHit(s, actor, target, "status", chance / 100, (f) => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f)), log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
         log.fx({ kind: "resist", target: f.key });
         return;
       }
+      if (def.effect_type !== "stat_down" || !def.stat) {
+        applyAilment(f, def, log, random);
+        return;
+      }
       const before = f.downs[def.stat];
-      f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + def.stages);
+      f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
       log.fx({ kind: "down", target: f.key, stat: def.stat, stages: f.downs[def.stat], changed: f.downs[def.stat] !== before });
       log.push(
         f.downs[def.stat] === before ? `${f.name} の ${def.name} はこれ以上効かない。` : `${f.name} に ${def.name}！（${f.downs[def.stat]} 段階）`
       );
     });
   }
-  applyBuffs(target, skill, log, random);
+  applyBuffs(s, target, skill, log, random);
 }
-function applyBuffs(target, skill, log, random) {
+function applyBuffs(s, target, skill, log, random) {
   for (const b of skill.buffs ?? []) {
     if (target.fainted) return;
     if (random() * 100 >= b.chance) {
@@ -21800,12 +21874,14 @@ function applyBuffs(target, skill, log, random) {
       );
       log.fx({ kind: "buff", target: target.key, stat: b.stat, percent, turns: buffs[b.stat].turns });
     } else {
-      const cured = b.stats.filter((k) => target.downs[k] > 0);
-      for (const k of b.stats) target.downs[k] = 0;
-      log.push(
-        cured.length ? `${target.name} の${cured.map((k) => STAT_NAMES[k]).join("・")}ダウンが治った！` : `${target.name} には治すものがなかった。`
-      );
-      log.fx({ kind: "cure", target: target.key, stats: b.stats });
+      const stats = b.stats ?? [];
+      const cured = stats.filter((k) => target.downs[k] > 0);
+      for (const k of stats) target.downs[k] = 0;
+      const statuses = (b.statuses ?? []).filter((id) => target.ailments?.[String(id)]);
+      for (const id of statuses) delete target.ailments[String(id)];
+      const names = [...cured.map((k) => `${STAT_NAMES[k]}ダウン`), ...statuses.map((id) => s.statusEffects[String(id)]?.name ?? "状態異常")];
+      log.push(names.length ? `${target.name} の${names.join("・")}が治った！` : `${target.name} には治すものがなかった。`);
+      log.fx({ kind: "cure", target: target.key, stats, statuses: b.statuses ?? [] });
     }
   }
 }
@@ -21843,10 +21919,43 @@ function applyHit(s, actor, target, kind, baseAmount, levelOf, log, random, appl
     via: last.stage === "direct" ? void 0 : last.stage
   });
 }
-function damage(s, f, amount, log, extra = {}) {
+function applyAilment(f, def, log, random) {
+  const ailments = f.ailments ??= {};
+  const id = String(def.id);
+  const cur = ailments[id];
+  const min = def.turnsMin ?? 1;
+  const turns = def.effect_type === "confusion" ? null : min + Math.floor(random() * (Math.max(min, def.turnsMax ?? min) - min + 1));
+  const next = {
+    name: def.name,
+    turns: turns === null ? null : Math.max(cur?.turns ?? 0, turns),
+    ...def.effect_type === "resist_down" ? { stages: Math.min(BATTLE.maxDownStages, (cur?.stages ?? 0) + (def.value ?? 1)) } : {}
+  };
+  ailments[id] = next;
+  log.push(cur ? `${f.name} の ${def.name} が長引いた！` : `${f.name} は ${def.name} になった！`);
+  log.fx({ kind: "ailment", target: f.key, statusId: def.id, name: def.name, turns: next.turns, stages: next.stages });
+}
+function cureAilment(f, id, def, log, text) {
+  if (!f.ailments?.[id]) return;
+  delete f.ailments[id];
+  log.push(`${f.name} は${text ?? `${def?.name ?? "状態異常"}が治った。`}`);
+  log.fx({ kind: "ailment_end", target: f.key, statusId: Number(id) });
+}
+function tickOwnTurn(s, f, kind, log) {
+  for (const x of ailmentsOf(s, f, kind)) {
+    if (x.a.turns === null) continue;
+    x.a.turns -= 1;
+    if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : void 0);
+  }
+}
+function damage(s, f, amount, log, extra = {}, random = Math.random) {
   f.hp = Math.max(0, f.hp - amount);
   log.push(`${f.name} に ${amount} のダメージ！`);
   log.fx({ kind: "damage", target: f.key, amount, hp: f.hp, ...extra });
+  if (f.hp > 0) {
+    for (const x of ailmentsOf(s, f, "sleep")) {
+      if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
+    }
+  }
   if (f.hp === 0) {
     f.fainted = true;
     f.onField = false;
@@ -21896,11 +22005,27 @@ function skillValueParts(s, actor, target, skill) {
   if (foe && turnsLeft > 0) {
     for (const eff of skill.effects) {
       const def = s.statusEffects[eff.status_effect_id];
-      if (!def || target.downs[def.stat] >= BATTLE.maxDownStages) continue;
+      if (!def) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const factor = resistFactor(s, target.statusResist[String(def.id)] ?? "normal") * typeFactor(s, target, skill);
-      const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], def.stages * Math.min(hits, BATTLE.maxDownStages));
-      v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
+      const factor = resistFactor(s, lowerResist(target.statusResist[String(def.id)] ?? "normal", resistDownOf(s, target))) * typeFactor(s, target, skill);
+      if (def.effect_type === "stat_down" && def.stat) {
+        if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
+        const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));
+        v.debuff += chance * factor * stages * (BATTLE.downPercentPerStage / 100) * fight * turnsLeft;
+        continue;
+      }
+      const cur = target.ailments?.[String(def.id)];
+      if (cur && (def.effect_type !== "resist_down" || resistDownOf(s, target) >= BATTLE.maxDownStages)) continue;
+      const turns = Math.min(turnsLeft, ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2);
+      const worth = {
+        paralysis: fight * turns,
+        sleep: fight * turns * 0.7,
+        confusion: fight * 1.5,
+        seal: fight * turns * 0.3,
+        poison: Math.min(target.hp, target.stats.hp * (def.value ?? 0) / 100 * turns),
+        resist_down: fight * turns * 0.2
+      };
+      v.debuff += chance * factor * worth[def.effect_type];
     }
   }
   if (!foe) v.buff += buffValue(s, target, skill) * hits;
@@ -21945,7 +22070,7 @@ function autoCommand(s, actor) {
   const off = new Set(actor.autoOff ?? []);
   const usable = [
     FIGHT,
-    ...(tactic === "no_skills" ? [] : actor.skillIds).map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp).filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0)
+    ...(tactic === "no_skills" || hasAilment(s, actor, "seal") ? [] : actor.skillIds).map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && !off.has(sk.id) && mpCostOf(actor, sk) <= actor.mp).filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0)
   ];
   const candidates = [];
   for (const skill of usable) {
@@ -22207,7 +22332,7 @@ async function loadSkillDefs(supabase, skillIds) {
     typeId: s.skill_type_id,
     effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
-      (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], chance: Number(b.chance) } : {
+      (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
         kind: "stat_up",
         stat: b.stat,
         percent: Number(b.percent),
@@ -22287,18 +22412,31 @@ async function buildFighters(supabase, units) {
     };
   });
 }
+function toStatusEffectDef(e) {
+  if (e.effect_type === "stat_down")
+    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages };
+  return {
+    id: e.id,
+    name: e.name,
+    effect_type: e.effect_type,
+    turnsMin: e.turns_min ?? void 0,
+    turnsMax: e.turns_max ?? void 0,
+    value: e.value == null ? void 0 : Number(e.value),
+    chance: e.chance == null ? void 0 : Number(e.chance)
+  };
+}
 async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect")
   ]);
   return createBattle({
     allies,
     enemies: foes,
     skills,
-    statusEffects: rows(effects).filter((e) => e.stat).map((e) => ({ id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages })),
+    statusEffects: rows(effects).map((e) => toStatusEffectDef(e)),
     resistance: toResistanceTable(rows(levels)),
     boss: opts.boss,
     pvp: opts.pvp

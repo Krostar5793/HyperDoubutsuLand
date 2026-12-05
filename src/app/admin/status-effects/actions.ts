@@ -2,12 +2,23 @@ import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 
+/** 状態異常の種類（計算は src/lib/game/battle.ts） */
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep";
+
 export type StatusEffectPayload = {
   name: string;
   description: string;
-  effect_type: "stat_down";
+  effect_type: StatusEffectType;
+  /** ステータスダウン: 下げるステータスと段階 */
   stat: "atk" | "def" | "int" | "spd";
   stages: number;
+  /** 続くターン数（この間でランダム。混乱・ステータスダウンは使わない） */
+  turns_min: number | null;
+  turns_max: number | null;
+  /** 毒: 最大 HP の % / 耐性低下: 下げる段階 */
+  value: number | null;
+  /** 混乱: ターンの終わりに治る確率 % / 眠り: ダメージで目が覚める確率 % */
+  chance: number | null;
 };
 
 export type StatusResistancePayload = { species_id: number; level: string };

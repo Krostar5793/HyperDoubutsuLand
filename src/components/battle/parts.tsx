@@ -50,6 +50,7 @@ export function FighterCard({
               ups: Object.fromEntries(Object.entries(f.ups ?? {}).map(([k, v]) => [k, v?.stages ?? 0])),
               upTurns: Object.fromEntries(Object.entries(f.ups ?? {}).map(([k, v]) => [k, v?.turns ?? 0])),
               buffs: f.buffs as Record<string, { percent: number; turns: number }> | undefined,
+              ailments: Object.values(f.ailments ?? {}).map((a) => ({ name: a.name ?? "状態異常", turns: a.turns, stages: a.stages })),
             }}
           />
           {fx?.flash && (

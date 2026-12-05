@@ -21,6 +21,8 @@ export type CardData = {
   showNumbers?: boolean;
   /** ステータスダウン（例: { atk: 1 }） */
   downs?: Record<string, number>;
+  /** 状態異常（混乱・毒など。名前と残りターン） */
+  ailments?: { name: string; turns: number | null; stages?: number }[];
   /** ステータスアップ（段階） */
   ups?: Record<string, number>;
   /** ステータスアップの残りターン */
@@ -74,7 +76,7 @@ function part(e: UiElement, d: CardData): React.ReactNode {
       ) : null;
     case "card_downs":
       // アイコンの大きさは、UI エディタで置いた枠の高さに合わせる
-      return <StatusBadges downs={d.downs} ups={d.ups} upTurns={d.upTurns} buffs={d.buffs} size={Math.max(12, Math.min(e.height - 2, 40))} />;
+      return <StatusBadges downs={d.downs} ups={d.ups} upTurns={d.upTurns} buffs={d.buffs} ailments={d.ailments} size={Math.max(12, Math.min(e.height - 2, 40))} />;
     default:
       return null;
   }

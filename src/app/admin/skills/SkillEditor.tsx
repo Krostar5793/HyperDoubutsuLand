@@ -16,7 +16,7 @@ export type EditorSkill = SkillPayload & {
 };
 
 type Named = { id: number; name: string };
-type StatusEffect = Named & { stat: string | null; stages: number };
+type StatusEffect = Named & { effect_type: string; stat: string | null; stages: number };
 
 const NEW_SKILL: EditorSkill = {
   id: null,
@@ -356,7 +356,7 @@ export function SkillEditor({
               />
             )}
 
-            {!isPassive && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} />}
+            {!isPassive && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} ailments={statusEffects.filter((s) => s.effect_type !== "stat_down")} />}
 
             {/* 追加効果 */}
             <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
