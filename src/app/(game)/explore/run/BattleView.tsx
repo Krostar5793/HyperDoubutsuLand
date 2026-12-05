@@ -198,7 +198,25 @@ export function BattleView({
   const [step, setStep] = useState<Step>({ kind: "menu" });
   const [busy, setBusy] = useState(false);
   /** オート: しない / ラッシュ（全員「戦う」）/ 作戦どおり（モンスターごとの作戦とオートスイッチで選ぶ） */
-  const [auto, setAuto] = useState<AutoMode>("off");
+  // 最後に選んだオートで始める（周回のたびに選び直さなくていいように）。チュートリアル（逃げられない戦闘）では使わない
+  const [auto, setAuto] = useState<AutoMode>(() => {
+    if (!canFlee) return "off";
+    try {
+      const v = localStorage.getItem("battleAuto");
+      return v === "rush" || v === "tactics" ? v : "off";
+    } catch {
+      return "off";
+    }
+  });
+  /** 画面で選んだオートを、次の戦闘のためにも覚えておく（エラーなどで止めたときは覚え直さない） */
+  const chooseAuto = (v: AutoMode) => {
+    setAuto(v);
+    try {
+      localStorage.setItem("battleAuto", v);
+    } catch {
+      // 保存できなくても続ける
+    }
+  };
   /** 戦闘中にまとめて切り替えた作戦（individual ならモンスターごとの作戦）。次の戦闘でも同じにする */
   const [teamTactic, setTeamTacticState] = useState<"individual" | Tactic>(() => {
     try {
@@ -618,7 +636,7 @@ export function BattleView({
           オート
           <select
             value={auto}
-            onChange={(e) => setAuto(e.target.value as AutoMode)}
+            onChange={(e) => chooseAuto(e.target.value as AutoMode)}
             disabled={!!state.result}
             className="rounded border border-black/20 bg-transparent px-1 py-0.5 dark:border-white/20"
           >
