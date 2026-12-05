@@ -1196,6 +1196,9 @@ isOneToOne: false
 "save_equipment_forge":
 { Args: { "p_equipment_id": number,"p_settings": Json }; Returns: undefined
                            },
+"save_fusion_recipes":
+{ Args: { "p_recipes": Json,"p_selectable": Json }; Returns: undefined
+                           },
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined
                            },

@@ -61,6 +61,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 | `/admin/status-effects` | 状態異常エディタ（管理者のみ） |
 | `/admin/items` | アイテムエディタ（管理者のみ） |
 | `/admin/areas` | エリアエディタ（管理者のみ） |
+| `/admin/fusion` | 合成エディタ（特別な組み合わせ・通常の合成で生まれるか。管理者のみ） |
 | `/admin/sizes` | サイズエディタ（管理者のみ） |
 | `/admin/equipments` | 装備エディタ（効果・鍛冶工房の設定。管理者のみ） |
 | `/admin/shop` | ショップエディタ（売る品・売値。管理者のみ） |
@@ -402,7 +403,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
   - 親に属性なしがいれば、属性なしのモンスターも候補になります。
   - `Monster_Species.fusion_selectable = false` の種族は、通常の合成では候補に出ません。
 - **ランクアップ**: 親が同じランクで、レベル合計が `Ranks.fusion_rankup_level_sum` 以上なら、1 つ上のランクも候補になります（同じランクも選べます）。今の値は E→D 30、D→C 35、C→B 40、B→A 50、A→S 60、S→SS 70 です。
-- **特別な組み合わせ**: `Fusion_Recipes`（種族 A ＋ 種族 B → 子。親の順番は問わない）に登録すると、その子も候補になります。`fusion_selectable` が false の種族も生まれます。
+- **特別な組み合わせ**: `Fusion_Recipes`（種族 A ＋ 種族 B → 子。親の順番は問わない）に登録すると、その子も候補になります。`fusion_selectable` が false の種族も生まれます。どちらも合成エディタ（`/admin/fusion`）で編集できます。
 
 **特技**
 - 両親の特技から好きなものを選べます。選ばなければ、図鑑の初期の特技になります。
