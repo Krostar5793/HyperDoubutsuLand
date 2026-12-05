@@ -36,6 +36,10 @@ function reset(type: string, elements: Named[], statusEffects: Named[], skillTyp
       return { ...EMPTY, effect_type: type, stat: null, value: null, skill_type_id: skillTypes[0]?.id ?? null, level: "resist" };
     case "status_resist_step":
       return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: statusEffects[0]?.id ?? null };
+    case "element_resist_step":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, element_id: elements[0]?.id ?? null };
+    case "type_resist_step":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, skill_type_id: skillTypes[0]?.id ?? null };
     case "skill_mp":
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
     case "evasion":
@@ -232,18 +236,42 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-60">にする（種族の耐性より優先。ダメージとステータスダウンの付与率に効く）</span>
               </>
             )}
-            {p.effect_type === "status_resist_step" && (
+            {(p.effect_type === "status_resist_step" || p.effect_type === "element_resist_step" || p.effect_type === "type_resist_step") && (
               <>
-                <select
-                  value={p.status_effect_id ?? ""}
-                  onChange={(e) => update(i, { ...p, status_effect_id: e.target.value === "" ? null : Number(e.target.value) })}
-                  className={box}
-                >
-                  <option value="">すべての状態異常</option>
-                  {statusEffects.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
+                {p.effect_type === "status_resist_step" ? (
+                  <select
+                    value={p.status_effect_id ?? ""}
+                    onChange={(e) => update(i, { ...p, status_effect_id: e.target.value === "" ? null : Number(e.target.value) })}
+                    className={box}
+                  >
+                    <option value="">すべての状態異常</option>
+                    {statusEffects.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                ) : p.effect_type === "element_resist_step" ? (
+                  <select
+                    value={p.element_id ?? ""}
+                    onChange={(e) => update(i, { ...p, element_id: e.target.value === "" ? null : Number(e.target.value) })}
+                    className={box}
+                  >
+                    <option value="">すべての属性</option>
+                    {elements.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}属性</option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={p.skill_type_id ?? ""}
+                    onChange={(e) => update(i, { ...p, skill_type_id: e.target.value === "" ? null : Number(e.target.value) })}
+                    className={box}
+                  >
+                    <option value="">すべてのタイプ</option>
+                    {skillTypes.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}タイプ</option>
+                    ))}
+                  </select>
+                )}
                 <span className="text-xs opacity-70">の耐性を</span>
                 <input
                   type="number"
@@ -255,7 +283,7 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-70">段階</span>
                 <span className="w-full text-xs opacity-60">
                   マイナスで下がる。弱点 → 普通 → 耐性 → 適応 → 無効 の順に動き、無効より上にはならない（超えたぶんは下がる段階を打ち消す。例: 無効+1 に −2 → 適応）。
-                  「指定」の耐性があればそこから動かす
+                  「指定」の耐性があればそこから動かす{p.effect_type === "element_resist_step" ? "（吸収・反射は無効と同じ高さとして数える）" : ""}
                 </span>
               </>
             )}

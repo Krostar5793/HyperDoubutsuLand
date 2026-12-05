@@ -113,51 +113,83 @@ export function applyPassiveStats(stats: Stats, passives: PassiveRow[]): Stats {
 /** 耐性の強さの順（パッシブ特技どうしが同じ相手に別々の耐性を付けたときは、強い方を使う） */
 const STRENGTH: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "immune", "absorb", "reflect"];
 
-/** 耐性の変化を重ねる（パッシブ特技の耐性は、種族の耐性より優先） */
+/** 耐性の種類（指定）と、それを段階で動かす効果・対象の id の列 */
+export type ResistKind = "element_resist" | "status_resist" | "type_resist";
+const STEP_OF: Record<ResistKind, string> = {
+  element_resist: "element_resist_step",
+  status_resist: "status_resist_step",
+  type_resist: "type_resist_step",
+};
+const idOf = (p: PassiveRow, kind: ResistKind) =>
+  kind === "element_resist" ? p.element_id : kind === "type_resist" ? (p.skill_type_id ?? null) : p.status_effect_id;
+
+/**
+ * 耐性の変化を重ねる（パッシブ特技・装備の耐性は、種族の耐性より優先）。
+ * 指定（element_resist など）を反映してから、段階（element_resist_step など）を足して動かす
+ */
 export function applyPassiveResist(
   base: Record<string, ResistanceLevelCode>,
   passives: PassiveRow[],
-  kind: "element_resist" | "status_resist" | "type_resist",
-  /** 状態異常の段階変化で「すべての状態異常」を対象にするときの、状態異常の id の一覧 */
-  allStatusIds: number[] = [],
+  kind: ResistKind,
+  /** 段階変化で「すべて」を対象にするときの id の一覧（すべての属性・状態異常・タイプ） */
+  allIds: number[] = [],
+): Record<string, ResistanceLevelCode> {
+  return Object.fromEntries(Object.entries(resolvePassiveResist(base, passives, kind, allIds)).map(([id, r]) => [id, r.level]));
+}
+
+/** 指定だけを重ねる（強い方を使う） */
+export function applyResistOverrides(
+  base: Record<string, ResistanceLevelCode>,
+  passives: PassiveRow[],
+  kind: ResistKind,
 ): Record<string, ResistanceLevelCode> {
   const overrides: Record<string, ResistanceLevelCode> = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id : p.status_effect_id);
+    const id = String(idOf(p, kind));
     const level = p.level as ResistanceLevelCode;
     const cur = overrides[id];
     if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
   }
-  const result = { ...base, ...overrides };
-  if (kind === "status_resist") return applyStatusResistSteps(result, passives, allStatusIds);
-  return result;
+  return { ...base, ...overrides };
 }
 
 /** 段階で動かすときの並び（弱点 → 無効）。上げても無効より上にはならない */
 const LADDER: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "immune"];
 
 /**
- * 状態異常の耐性の段階変化（status_resist_step。value = 段階。マイナスで下がる。status_effect_id が空ならすべての状態異常）。
- * 指定（status_resist）を反映したあとの耐性から、同じ状態異常の段階をすべて足して動かす。
+ * 耐性の段階変化（*_resist_step。value = 段階。マイナスで下がる。対象の id が空ならすべて）。
+ * 指定を反映したあとの耐性から、同じ相手の段階をすべて足して動かす。
  * 上限は無効。無効を超えたぶんは over に数え、下がる段階をそのぶん打ち消す（無効+1 に −2 → 適応）。
  * 反射・吸収は無効と同じ高さとして数える（反射+1 に −2 → 適応）。下限は弱点
  */
+export function resolvePassiveResist(
+  base: Record<string, ResistanceLevelCode>,
+  passives: PassiveRow[],
+  kind: ResistKind,
+  allIds: number[] = [],
+): Record<string, { level: ResistanceLevelCode; over: number }> {
+  const set = applyResistOverrides(base, passives, kind);
+  const total = new Map<string, number>();
+  for (const p of passives) {
+    if (p.effect_type !== STEP_OF[kind] || num(p.value) === 0) continue;
+    const id = idOf(p, kind);
+    const ids = id !== null ? [id] : allIds;
+    for (const x of ids) total.set(String(x), (total.get(String(x)) ?? 0) + Math.trunc(num(p.value)));
+  }
+  const result: Record<string, { level: ResistanceLevelCode; over: number }> = {};
+  for (const [id, level] of Object.entries(set)) result[id] = { level, over: 0 };
+  for (const [id, n] of total) result[id] = stepResistDetail(set[id] ?? "normal", n);
+  return result;
+}
+
+/** 状態異常の耐性（指定を反映済みの耐性に、段階だけを足す） */
 export function resolveStatusResist(
   base: Record<string, ResistanceLevelCode>,
   passives: PassiveRow[],
   allStatusIds: number[] = [],
 ): Record<string, { level: ResistanceLevelCode; over: number }> {
-  const total = new Map<string, number>();
-  for (const p of passives) {
-    if (p.effect_type !== "status_resist_step" || num(p.value) === 0) continue;
-    const ids = p.status_effect_id !== null ? [p.status_effect_id] : allStatusIds;
-    for (const id of ids) total.set(String(id), (total.get(String(id)) ?? 0) + Math.trunc(num(p.value)));
-  }
-  const result: Record<string, { level: ResistanceLevelCode; over: number }> = {};
-  for (const [id, level] of Object.entries(base)) result[id] = { level, over: 0 };
-  for (const [id, n] of total) result[id] = stepResistDetail(base[id] ?? "normal", n);
-  return result;
+  return resolvePassiveResist(base, passives.filter((p) => p.effect_type !== "status_resist"), "status_resist", allStatusIds);
 }
 
 export function applyStatusResistSteps(
@@ -342,10 +374,12 @@ export async function partyPericaRate(supabase: Client, userId: string) {
 /** パッシブ特技の効果の種類（表示名） */
 export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   stat: "ステータスが変わる",
-  element_resist: "属性への耐性",
+  element_resist: "属性への耐性（指定）",
+  element_resist_step: "属性への耐性（段階）",
   status_resist: "状態異常への耐性（指定）",
   status_resist_step: "状態異常への耐性（段階）",
-  type_resist: "特技のタイプへの耐性",
+  type_resist: "特技のタイプへの耐性（指定）",
+  type_resist_step: "特技のタイプへの耐性（段階）",
   skill_mp: "消費MPの増減",
   skill_power: "威力の変化",
   skill_chance: "特技の追加効果が付きやすくなる",
@@ -395,6 +429,10 @@ export function describePassive(
       return `${names.skillTypes?.[p.skill_type_id ?? ""] ?? "？"}タイプに「${level(p.level)}」`;
     case "status_resist_step":
       return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}への耐性 ${sign(Math.trunc(v))}段階`;
+    case "element_resist_step":
+      return `${p.element_id !== null ? `${names.elements?.[p.element_id] ?? "？"}属性` : "すべての属性"}への耐性 ${sign(Math.trunc(v))}段階`;
+    case "type_resist_step":
+      return `${p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプ` : "すべてのタイプ"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "skill_mp":
       return `${target}の消費 MP ${p.mode === "percent" ? `${Math.abs(v)}% ${v < 0 ? "増" : "減"}` : v < 0 ? `+${-v}` : `−${v}`}`;
     case "skill_power":

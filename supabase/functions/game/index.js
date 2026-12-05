@@ -21021,34 +21021,40 @@ function applyPassiveStats(stats, passives) {
   return result;
 }
 var STRENGTH = ["weak", "normal", "resist", "adapt", "immune", "absorb", "reflect"];
-function applyPassiveResist(base, passives, kind, allStatusIds = []) {
+var STEP_OF = {
+  element_resist: "element_resist_step",
+  status_resist: "status_resist_step",
+  type_resist: "type_resist_step"
+};
+var idOf = (p, kind) => kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id ?? null : p.status_effect_id;
+function applyPassiveResist(base, passives, kind, allIds = []) {
+  return Object.fromEntries(Object.entries(resolvePassiveResist(base, passives, kind, allIds)).map(([id, r]) => [id, r.level]));
+}
+function applyResistOverrides(base, passives, kind) {
   const overrides = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id : p.status_effect_id);
+    const id = String(idOf(p, kind));
     const level = p.level;
     const cur = overrides[id];
     if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
   }
-  const result = { ...base, ...overrides };
-  if (kind === "status_resist") return applyStatusResistSteps(result, passives, allStatusIds);
-  return result;
+  return { ...base, ...overrides };
 }
 var LADDER = ["weak", "normal", "resist", "adapt", "immune"];
-function resolveStatusResist(base, passives, allStatusIds = []) {
+function resolvePassiveResist(base, passives, kind, allIds = []) {
+  const set = applyResistOverrides(base, passives, kind);
   const total = /* @__PURE__ */ new Map();
   for (const p of passives) {
-    if (p.effect_type !== "status_resist_step" || num(p.value) === 0) continue;
-    const ids = p.status_effect_id !== null ? [p.status_effect_id] : allStatusIds;
-    for (const id of ids) total.set(String(id), (total.get(String(id)) ?? 0) + Math.trunc(num(p.value)));
+    if (p.effect_type !== STEP_OF[kind] || num(p.value) === 0) continue;
+    const id = idOf(p, kind);
+    const ids = id !== null ? [id] : allIds;
+    for (const x of ids) total.set(String(x), (total.get(String(x)) ?? 0) + Math.trunc(num(p.value)));
   }
   const result = {};
-  for (const [id, level] of Object.entries(base)) result[id] = { level, over: 0 };
-  for (const [id, n] of total) result[id] = stepResistDetail(base[id] ?? "normal", n);
+  for (const [id, level] of Object.entries(set)) result[id] = { level, over: 0 };
+  for (const [id, n] of total) result[id] = stepResistDetail(set[id] ?? "normal", n);
   return result;
-}
-function applyStatusResistSteps(base, passives, allStatusIds = []) {
-  return Object.fromEntries(Object.entries(resolveStatusResist(base, passives, allStatusIds)).map(([id, r]) => [id, r.level]));
 }
 function stepResistDetail(level, n) {
   const top = level === "reflect" || level === "absorb" ? level : null;
@@ -21551,8 +21557,8 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
         act(s, actor, adjustForAilments(s, actor, auto, log, random), log, random, true);
         s.result = judge(s);
       }
-      tickOwnTurn(s, actor, "seal", log);
     }
+    tickOwnTurn(s, actor, "seal", log);
     if (!s.result && !actor.fainted) {
       for (const x of ailmentsOf(s, actor, "poison")) {
         if (actor.fainted) break;
@@ -22357,13 +22363,17 @@ function distinguishNames(fighters) {
 }
 async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, sizeRules, rankRows] = await Promise.all([
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
+    supabase.from("Elements").select("id"),
+    supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
     supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate")
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
+  const allElementIds = rows(elementIdRows).map((r) => r.id);
+  const allTypeIds = rows(typeIdRows).map((r) => r.id);
   const ranks = toRankTable(rows(rankRows));
   const unitSkills = await loadUnitSkills(
     supabase,
@@ -22401,9 +22411,9 @@ async function buildFighters(supabase, units) {
       ...f,
       skillIds: k.active,
       stats: applyPassiveStats(f.stats, k.passives),
-      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
+      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist", allElementIds),
       statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist"),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist", allTypeIds),
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),

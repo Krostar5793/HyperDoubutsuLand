@@ -135,13 +135,18 @@ type Unit = {
 /** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
 async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInput[]> {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, sizeRules, rankRows] = await Promise.all([
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     supabase.from("Status_Effects").select("id"),
+    supabase.from("Elements").select("id"),
+    supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
     supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
   ]);
+  // 耐性の段階変化で「すべて」を対象にするときの id
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
+  const allElementIds = rows(elementIdRows).map((r) => r.id);
+  const allTypeIds = rows(typeIdRows).map((r) => r.id);
   const ranks = toRankTable(rows(rankRows) as RankData[]);
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
   const unitSkills = await loadUnitSkills(
@@ -181,9 +186,9 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       ...f,
       skillIds: k.active,
       stats: applyPassiveStats(f.stats, k.passives),
-      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist"),
+      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist", allElementIds),
       statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist"),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist", allTypeIds),
       skillMods: skillModsOf(k.passives),
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),

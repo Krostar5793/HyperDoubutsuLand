@@ -12,6 +12,7 @@ import {
   describePassive,
   loadUnitSkills,
   modifiedMpCost,
+  resolvePassiveResist,
   resolveStatusResist,
   skillModsOf,
 } from "@/lib/game/passives";
@@ -73,13 +74,16 @@ function MonsterDetailContent() {
         "status_resist",
       );
       const resist = {
-        elements: (elements ?? []).map((e) => ({
-          id: e.id,
-          name: e.name,
-          base: elementBase[String(e.id)] ?? "normal",
-          level: applyPassiveResist(elementBase, unit.passives, "element_resist")[String(e.id)] ?? "normal",
-          over: 0,
-        })),
+        elements: (() => {
+          const final = resolvePassiveResist(elementBase, unit.passives, "element_resist", (elements ?? []).map((e) => e.id));
+          return (elements ?? []).map((e) => ({
+            id: e.id,
+            name: e.name,
+            base: elementBase[String(e.id)] ?? "normal",
+            level: final[String(e.id)]?.level ?? "normal",
+            over: final[String(e.id)]?.over ?? 0,
+          }));
+        })(),
         statuses: (() => {
           const final = resolveStatusResist(statusSet, unit.passives, (statusEffects ?? []).map((e) => e.id));
           return (statusEffects ?? []).map((e) => ({
@@ -94,13 +98,13 @@ function MonsterDetailContent() {
           const base: Record<string, ResistanceLevelCode> = Object.fromEntries(
             (typeRes.data ?? []).map((r) => [String(r.skill_type_id), r.level as ResistanceLevelCode]),
           );
-          const final = applyPassiveResist(base, unit.passives, "type_resist");
+          const final = resolvePassiveResist(base, unit.passives, "type_resist", (skillTypes.data ?? []).map((t) => t.id));
           return (skillTypes.data ?? []).map((t) => ({
             id: t.id,
             name: t.name,
             base: base[String(t.id)] ?? "normal",
-            level: final[String(t.id)] ?? "normal",
-            over: 0,
+            level: final[String(t.id)]?.level ?? "normal",
+            over: final[String(t.id)]?.over ?? 0,
           }));
         })(),
       };

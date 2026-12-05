@@ -222,3 +222,37 @@ describe("特技のタイプへの耐性（パッシブ・装備）", () => {
     expect(describePassive(row({ effect_type: "type_resist", skill_type_id: 1, level: "resist" }), { skillTypes: { 1: "打撃" }, levels: { resist: "耐性" } })).toBe("打撃タイプに「耐性」");
   });
 });
+
+describe("属性・特技のタイプへの耐性（段階）", () => {
+  it("属性: 指定を反映してから段階を足す。空ならすべての属性", () => {
+    const r = applyPassiveResist(
+      { "1": "normal", "2": "weak", "3": "reflect" },
+      [
+        row({ effect_type: "element_resist", element_id: 1, level: "resist" }),
+        row({ effect_type: "element_resist_step", element_id: 1, value: 1 }),
+        row({ effect_type: "element_resist_step", element_id: null, value: -1 }),
+      ],
+      "element_resist",
+      [1, 2, 3],
+    );
+    // 1: 耐性 → +1 −1 = 耐性 / 2: 弱点 −1 → 弱点（下限）/ 3: 反射（無効の高さ）−1 → 適応
+    expect(r).toEqual({ "1": "resist", "2": "weak", "3": "adapt" });
+  });
+
+  it("タイプ: 無効を超えたぶんは下がる段階を打ち消す。説明", () => {
+    const r = applyPassiveResist(
+      { "1": "adapt" },
+      [row({ effect_type: "type_resist_step", skill_type_id: 1, value: 3 }), row({ effect_type: "type_resist_step", skill_type_id: null, value: -1 })],
+      "type_resist",
+      [1, 2],
+    );
+    // 1: 適応 +3 −1 = +2 → 無効（超えたぶんで打ち消す）/ 2: 普通 −1 → 弱点
+    expect(r).toEqual({ "1": "immune", "2": "weak" });
+    expect(describePassive(row({ effect_type: "type_resist_step", skill_type_id: 1, value: -2 }), { skillTypes: { 1: "打撃" } })).toBe("打撃タイプへの耐性 -2段階");
+    expect(describePassive(row({ effect_type: "element_resist_step", element_id: null, value: 1 }))).toBe("すべての属性への耐性 +1段階");
+  });
+
+  it("ほかの種類の段階は効かない", () => {
+    expect(applyPassiveResist({ "1": "normal" }, [row({ effect_type: "status_resist_step", status_effect_id: 1, value: 2 })], "element_resist", [1])).toEqual({ "1": "normal" });
+  });
+});
