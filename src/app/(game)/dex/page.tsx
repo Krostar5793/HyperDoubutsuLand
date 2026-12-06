@@ -99,7 +99,7 @@ function DexContent() {
 
 export default function DexPage() {
   return (
-    <GameScreen screen="dex">
+    <GameScreen screen="dex" fill>
       <DexContent />
     </GameScreen>
   );

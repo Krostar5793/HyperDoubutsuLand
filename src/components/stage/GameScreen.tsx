@@ -19,7 +19,16 @@ const runPath = (id: string) => `/explore/run?id=${encodeURIComponent(id)}`;
  * UI エディタで設定した配置で画面を描く。children には、その画面の中身（モンスター一覧など）を渡す。
  * チュートリアルが終わっていない・探索中のときは、そちらの画面へ案内する。
  */
-export function GameScreen({ screen, children }: { screen: ScreenKey; children: React.ReactNode }) {
+export function GameScreen({
+  screen,
+  children,
+  fill = false,
+}: {
+  screen: ScreenKey;
+  children: React.ReactNode;
+  /** true なら中身を表示領域の高さいっぱいにする（中身の中で、一覧などを独立してスクロールさせたいとき） */
+  fill?: boolean;
+}) {
   const { supabase, user } = useSession();
   const router = useRouter();
   const [ready, setReady] = useState<{ layout: ScreenLayout; cards: CardLayouts; icons: StatusIconMap; texts: TextMap } | null>(null);
@@ -69,7 +78,7 @@ export function GameScreen({ screen, children }: { screen: ScreenKey; children: 
 
   const widgets: WidgetMap = {
     status_bar: <StatusBar />,
-    [mainWidgetOf(screen)]: <div className="p-4">{children}</div>,
+    [mainWidgetOf(screen)]: <div className={fill ? "h-full p-4" : "p-4"}>{children}</div>,
   };
   return (
     <CardLayoutProvider value={ready.cards}>
