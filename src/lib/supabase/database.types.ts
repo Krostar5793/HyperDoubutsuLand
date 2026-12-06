@@ -799,6 +799,26 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"Player_Dex": {
+                  Row: {
+                    "owned": boolean,"owned_at": string | null,"owner_id": string,"seen_at": string,"species_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "owned"?: boolean,"owned_at"?: string | null,"owner_id": string,"seen_at"?: string,"species_id": number
+                  }
+                  Update: {
+                    "owned"?: boolean,"owned_at"?: string | null,"owner_id"?: string,"seen_at"?: string,"species_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Dex_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Equipments": {
                   Row: {
                     "equipment_id": number,"id": string,"monster_id": string | null,"obtained_at": string,"owner_id": string,"plus": number
@@ -1490,6 +1510,12 @@ isOneToOne: false
                            },
 "delete_status_effect":
 { Args: { "p_id": number }; Returns: undefined
+                           },
+"dex_mark_seen":
+{ Args: { "p_owner_id": string,"p_species_ids": (number)[] }; Returns: undefined
+                           },
+"dex_species_of":
+{ Args: { "p_side": string,"p_state": Json }; Returns: (number)[]
                            },
 "element_resistance":
 { Args: { "p_attack_element_id": number,"p_species_id": number }; Returns: string

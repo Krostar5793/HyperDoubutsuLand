@@ -19,6 +19,7 @@ export const WIDGETS = {
   arena_lobby: "闘技場",
   shop_counter: "ショップ",
   forge_workshop: "鍛冶工房",
+  dex: "図鑑",
   account: "アカウント",
   battle_enemies: "戦闘: 敵",
   battle_log: "戦闘: ログ",
@@ -55,6 +56,7 @@ export const SCREENS = {
   arena: { name: "闘技場", path: "/arena", kind: "page", widgets: ["status_bar", "arena_lobby"] },
   shop: { name: "ショップ", path: "/shop", kind: "page", widgets: ["status_bar", "shop_counter"] },
   forge: { name: "鍛冶工房", path: "/forge", kind: "page", widgets: ["status_bar", "forge_workshop"] },
+  dex: { name: "図鑑", path: "/dex", kind: "page", widgets: ["status_bar", "dex"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
   account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
@@ -147,6 +149,7 @@ const NAV: { label: string; to: string }[] = [
   { label: "闘技場", to: "/arena" },
   { label: "ショップ", to: "/shop" },
   { label: "鍛冶工房", to: "/forge" },
+  { label: "図鑑", to: "/dex" },
   { label: "ヘルプ", to: "/help" },
 ];
 
@@ -258,9 +261,9 @@ export function defaultLayout(key: ScreenKey): ScreenLayout {
         id: `nav-${i}`,
         type: "button",
         x: 16,
-        y: 88 + i * 68,
+        y: 84 + i * 62,
         width: 176,
-        height: 56,
+        height: 52,
         z_index: 5,
         props: {
           text: n.label,

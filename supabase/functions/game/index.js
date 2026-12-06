@@ -20998,6 +20998,9 @@ function matchesWithFight(m, skill) {
 function critBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
+function accuracyBonus(mods, skill) {
+  return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+}
 function evasionOf(passives) {
   return passives.filter((p) => p.effect_type === "evasion").reduce((s, p) => s + num(p.value), 0);
 }
@@ -21067,7 +21070,7 @@ function stepResist(level, n) {
   return stepResistDetail(level, n).level;
 }
 function skillModsOf(passives) {
-  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit" };
+  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit", accuracy: "accuracy" };
   return passives.filter((p) => p.effect_type in kinds).map((p) => ({
     kind: kinds[p.effect_type],
     mode: p.mode === "fixed" ? "fixed" : "percent",
@@ -21150,7 +21153,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -21347,7 +21350,7 @@ function critRateOf(actor, skill) {
 }
 function hitRateOf(actor, target, skill) {
   const evade = skill.category === "attack" && actor.side !== target.side ? target.evasion ?? 0 : 0;
-  return Math.min(100, Math.max(0, skill.accuracy - evade));
+  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) - evade));
 }
 function hitSpecsFor(actor, skill) {
   const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
