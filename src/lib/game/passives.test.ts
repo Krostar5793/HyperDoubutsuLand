@@ -200,8 +200,15 @@ describe("装備の強化値", () => {
 });
 
 describe("回避率・会心率の効果", () => {
-  it("回避率は合計。会心率は対象を選べ、すべて・攻撃なら「戦う」にも効く", () => {
-    expect(evasionOf([row({ effect_type: "evasion", value: 10 }), row({ effect_type: "evasion", value: 5 })])).toBe(15);
+  it("回避率は掛け算で重ねる。会心率は対象を選べ、すべて・攻撃なら「戦う」にも効く", () => {
+    // 1 − 0.8 × 0.8 = 36%
+    expect(evasionOf([row({ effect_type: "evasion", value: 20 }), row({ effect_type: "evasion", value: 20 })])).toBe(36);
+    // 1 − 0.5 × 0.5 × 0.5 = 87.5%（足し算なら 150%）
+    expect(evasionOf([50, 50, 50].map((value) => row({ effect_type: "evasion", value })))).toBe(87.5);
+    expect(evasionOf([row({ effect_type: "evasion", value: 10 })])).toBe(10);
+    // マイナス（当たりやすくなる）: 1 − 0.8 × 1.1 = 12%
+    expect(evasionOf([row({ effect_type: "evasion", value: 20 }), row({ effect_type: "evasion", value: -10 })])).toBe(12);
+    expect(evasionOf([])).toBe(0);
     const all = skillModsOf([row({ effect_type: "crit_rate", value: 20 })]);
     expect(critBonus(all, { id: 0, element_id: null, category: "attack" })).toBe(20);
     expect(critBonus(all, fire)).toBe(20);

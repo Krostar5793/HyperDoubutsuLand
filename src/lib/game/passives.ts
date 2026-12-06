@@ -85,9 +85,16 @@ export function accuracyBonus(mods: SkillMod[] | undefined, skill: { id: number;
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 
-/** 攻撃の回避率（ポイント。パッシブ特技・装備の evasion の合計） */
+/**
+ * 攻撃の回避率（%。パッシブ特技・装備の evasion を掛け算で重ねる）。
+ * 当たる確率どうしを掛ける: 20% と 20% なら 1 − 0.8 × 0.8 = 36%。マイナス（当たりやすくなる）は 1 + 値 として掛ける。
+ * 小数第 2 位まで
+ */
 export function evasionOf(passives: PassiveRow[]) {
-  return passives.filter((p) => p.effect_type === "evasion").reduce((s, p) => s + num(p.value), 0);
+  const values = passives.filter((p) => p.effect_type === "evasion").map((p) => Math.min(100, num(p.value)));
+  if (values.length === 0) return 0;
+  const hitRate = values.reduce((r, v) => r * (1 - v / 100), 1);
+  return Math.round((1 - hitRate) * 10000) / 100;
 }
 
 export function hitSpecOf(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }): CountSpec | null {
