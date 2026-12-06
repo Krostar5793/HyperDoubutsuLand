@@ -518,7 +518,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - **レート**（`Arena_Ratings`）: はじめは 1500。対戦が終わるとイロレーティング（K = 32）で変わります。リアルタイム対戦は 2 人とも、登録パーティとの対戦は挑戦した人だけ（公開した人は変わらない）。相打ちは引き分け（0.5 勝）。闘技場画面にレート・戦績・ランキング（`arena_ranking`。上位 20 人）が出ます。
 - **勝利報酬**（`Arena_Settings`。`/admin/arena`）: 勝った人に報酬のアイテム（はじめは「闘技場メダル」）を、リアルタイム対戦なら `reward_live` 個、登録パーティに勝ったら `reward_ghost` 個。1 日（日本時間）に報酬をもらえる回数は `daily_reward_limit` まで（空なら無制限。`Arena_Daily_Rewards`）。登録パーティを公開した人はもらいません。
   - レートと報酬の精算は、対戦が終わったときに Edge Function が `arena_settle` を呼んで 1 回だけ行い、結果（レートの変化・もらった個数）を `Arena_Matches.result` に入れます。対戦の結果画面に出ます。
-- **闘技場ショップ**（`Arena_Shop_Items`。`/admin/arena`）: 指定したアイテム（ふつうは闘技場メダル）を決まった個数渡して、アイテムか装備と交換します（`arena_shop_buy`。在庫は無限）。
+- **闘技場ショップ**（`Arena_Shop_Items`。`/admin/arena`）: 指定したアイテム（ふつうは闘技場メダル）を決まった個数渡して、アイテム・装備・モンスターと交換します（`arena_shop_buy`。在庫は無限）。モンスターは `monster_level` のレベルで仲間になり（控えがいっぱいなら預り所へ）、1 回に 10 体まで。
 
 ### 通貨（`Currencies` / `Player_Currencies`）
 - 基本通貨は**ペリーカ（P）**です（`code = perica`）。通貨は `Currencies` に行を足せば増やせます。
