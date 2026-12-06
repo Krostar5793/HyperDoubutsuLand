@@ -20,7 +20,33 @@ export type BoardMonster = {
   inStorage: boolean;
   /** サイズ（バトル・スタンバイはそれぞれサイズの合計 PARTY_SIZE_LIMIT まで） */
   size: number;
+  /** 図鑑番号（並べ替え用） */
+  speciesId: number;
 };
+
+/** 控えの並べ替え（obtained は手に入れた順。読み込んだときの並び） */
+const SORTS = {
+  obtained: "手に入れた順",
+  level_desc: "レベル（高い順）",
+  level_asc: "レベル（低い順）",
+  dex_asc: "図鑑番号（小さい順）",
+  dex_desc: "図鑑番号（大きい順）",
+  size_desc: "サイズ（大きい順）",
+  size_asc: "サイズ（小さい順）",
+} as const;
+type SortKey = keyof typeof SORTS;
+
+function sortMonsters(list: BoardMonster[], key: SortKey): BoardMonster[] {
+  if (key === "obtained") return list;
+  const [field, dir] = key.split("_") as ["level" | "dex" | "size", "asc" | "desc"];
+  const value = (m: BoardMonster) => (field === "level" ? m.level : field === "dex" ? m.speciesId : m.size);
+  const sign = dir === "asc" ? 1 : -1;
+  // 同じ値なら手に入れた順のまま
+  return list
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => (value(a.m) - value(b.m)) * sign || a.i - b.i)
+    .map((x) => x.m);
+}
 
 /**
  * 編成画面。モンスターを選んでから、移動先（枠・控え）を押すと移動・入れ替えする。
@@ -45,6 +71,23 @@ export function MonsterBoard({
   arena?: { move: (monsterId: string, slot: number | null) => Promise<{ error?: string }> };
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  // 並べ替え（次に開いたときも同じにする）
+  const [sort, setSortState] = useState<SortKey>(() => {
+    try {
+      const v = localStorage.getItem("boxSort");
+      return v && v in SORTS ? (v as SortKey) : "obtained";
+    } catch {
+      return "obtained";
+    }
+  });
+  const setSort = (v: SortKey) => {
+    setSortState(v);
+    try {
+      localStorage.setItem("boxSort", v);
+    } catch {
+      // 保存できなくても続ける
+    }
+  };
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   // カードのデザインは UI エディタの「カード: 編成・一覧のモンスター」
@@ -65,8 +108,8 @@ export function MonsterBoard({
   );
 
   const bySlot = new Map(monsters.filter((m) => m.slot !== null).map((m) => [m.slot!, m]));
-  const box = monsters.filter((m) => m.slot === null && !m.inStorage);
-  const storage = arena ? [] : monsters.filter((m) => m.inStorage);
+  const box = sortMonsters(monsters.filter((m) => m.slot === null && !m.inStorage), sort);
+  const storage = arena ? [] : sortMonsters(monsters.filter((m) => m.inStorage), sort);
   const selectedMonster = monsters.find((m) => m.id === selected) ?? null;
 
   const run = (fn: () => Promise<{ error?: string }>) => {
@@ -188,12 +231,26 @@ export function MonsterBoard({
       ))}
 
       <section>
-        <h2 className="mb-2 font-bold">
-          {arena ? "登録していないモンスター" : "控え"}{" "}
-          <span className="text-sm font-normal opacity-70">
-            {arena ? `${box.length} 体` : `${box.length} / ${boxCapacity}`}
-          </span>
-        </h2>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h2 className="font-bold">
+            {arena ? "登録していないモンスター" : "控え"}{" "}
+            <span className="text-sm font-normal opacity-70">
+              {arena ? `${box.length} 体` : `${box.length} / ${boxCapacity}`}
+            </span>
+          </h2>
+          <label className="ml-auto flex items-center gap-1 text-sm">
+            並べ替え
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              className="rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+            >
+              {Object.entries(SORTS).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </label>
+        </div>
         {box.length === 0 ? (
           <p className="text-sm opacity-60">{arena ? "ほかにモンスターはいません" : "控えにモンスターはいません"}</p>
         ) : (
