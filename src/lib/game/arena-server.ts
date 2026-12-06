@@ -205,6 +205,8 @@ async function finish(supabase: Admin, match: Match, state: BattleState, winnerI
       .eq("status", "active"),
   );
   check(await supabase.from("Arena_Commands").delete().eq("match_id", match.id));
+  // レートと勝利報酬（1 つの対戦につき 1 回だけ。2 人が同時に終わらせても二重にならない）
+  check(await supabase.rpc("arena_settle", { p_match_id: match.id }));
 }
 
 /**

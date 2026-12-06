@@ -31,7 +31,7 @@ insert into public."Items" (id, name, description, effect_type, effect_value, ef
   (8, 'すっきりハーブ', '戦闘中、味方 1 体のステータスダウンを治す。', 'cure', null, 'fixed', 'one', null, null, null, true, false, false),
   (9, 'けいけんのおまもり', 'この探索の間、戦闘で得る経験値が 1.5 倍になる。', 'exp_boost', 1.5, 'fixed', 'one', null, null, null, false, false, true)
   on conflict do nothing;
-select setval(pg_get_serial_sequence('public."Items"', 'id'), 100);
+select setval(pg_get_serial_sequence('public."Items"', 'id'), greatest(100, (select max(id) from public."Items")));
 
 insert into public."Areas" (id, name, description, clear_amount, min_enemies, max_enemies, sort_order) values
   (1, 'はじまりの草原', '見晴らしのいい草原。弱いモンスターが多い。', 300, 1, 2, 1)

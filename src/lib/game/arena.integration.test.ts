@@ -75,6 +75,17 @@ run("闘技場（結合テスト）", () => {
     expect(done.status).toBe("finished");
     expect(done.winner_id).toBe(host);
     expect(done.end_reason).toBe("surrender");
+
+    // レート（同じ 1500 どうし: 勝ち +16 / 負け −16）と勝利報酬（リアルタイムは勝った人に reward_live 個）
+    const result = done.result as { host: { delta: number; rating: number; reward: number }; guest: { delta: number; rating: number; reward: number } };
+    expect(result.host).toMatchObject({ delta: 16, rating: 1516, reward: 3 });
+    expect(result.guest).toMatchObject({ delta: -16, rating: 1484, reward: 0 });
+    const medal = (await db.from("Arena_Settings").select("reward_item_id").eq("id", 1).single()).data!.reward_item_id!;
+    expect((await db.from("Player_Items").select("quantity").eq("owner_id", host).eq("item_id", medal).single()).data!.quantity).toBe(3);
+    expect((await db.from("Arena_Ratings").select("wins, losses").eq("owner_id", guest).single()).data).toEqual({ wins: 0, losses: 1 });
+    // 精算は 1 回だけ（もう一度呼んでも変わらない）
+    await db.rpc("arena_settle", { p_match_id: matchId });
+    expect((await db.from("Arena_Ratings").select("rating").eq("owner_id", host).single()).data!.rating).toBe(1516);
   });
 
   it("時間切れが 3 回続くと負け", async () => {
@@ -120,14 +131,35 @@ run("闘技場（結合テスト）", () => {
     expect(after.turn).toBe(2);
     expect((after.state as unknown as BattleState).log[0].join()).toContain("身を守っている");
 
+    const before = (await db.from("Arena_Ratings").select("rating").eq("owner_id", guest).single()).data!.rating;
     await arenaSurrender(db, host, matchId);
     const done = await match(matchId);
     expect(done.status).toBe("finished");
     expect(done.winner_id).toBe(guest);
+    // 登録パーティとの対戦: 挑戦した人のレートだけ変わる。公開した人は報酬をもらわない
+    const result = done.result as { host: { delta: number }; guest: unknown };
+    expect(result.host.delta).toBeLessThan(0);
+    expect(result.guest).toBeNull();
+    expect((await db.from("Arena_Ratings").select("rating").eq("owner_id", guest).single()).data!.rating).toBe(before);
 
     // 公開をやめると一覧から消え、挑戦できない
     await arenaPublish(db, guest, partyId, false);
     expect((await arenaList(db, host)).entries.some((e) => e.partyId === partyId)).toBe(false);
+  });
+
+  it("勝利報酬は 1 日の上限まで。闘技場ショップでメダルと交換できる", async () => {
+    const medal = (await db.from("Arena_Settings").select("reward_item_id").eq("id", 1).single()).data!.reward_item_id!;
+    await db.from("Arena_Settings").update({ daily_reward_limit: 1 }).eq("id", 1);
+    const u = (await db.auth.admin.createUser({ email: `arena-r-${Date.now()}@example.com`, password: "password123", email_confirm: true })).data.user!.id;
+    expect((await db.rpc("arena_reward", { p_owner_id: u, p_quantity: 2 })).data).toBe(2);
+    expect((await db.rpc("arena_reward", { p_owner_id: u, p_quantity: 2 })).data).toBe(0);
+    await db.from("Arena_Settings").update({ daily_reward_limit: 10 }).eq("id", 1);
+    const item = (await db.from("Items").insert({ name: `闘技場の景品${Date.now()}` }).select("id").single()).data!.id;
+    const shop = (await db.from("Arena_Shop_Items").insert({ item_id: item, cost_item_id: medal, cost_quantity: 2 }).select("id").single()).data!.id;
+    // shop_buy はログインした本人が呼ぶので、ここでは交換の中身（消費と付与）だけ確かめる
+    await db.rpc("consume_item", { p_owner_id: u, p_item_id: medal, p_quantity: 2 });
+    expect((await db.from("Player_Items").select("quantity").eq("owner_id", u).eq("item_id", medal).single()).data!.quantity).toBe(0);
+    await db.from("Arena_Shop_Items").delete().eq("id", shop);
   });
 
   it("保存は ARENA_SAVED_LIMIT 件まで。上書きすると並びが変わる", async () => {

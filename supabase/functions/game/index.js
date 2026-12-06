@@ -23445,6 +23445,7 @@ async function finish(supabase, match, state, winnerId, reason) {
     }).eq("id", match.id).eq("status", "active")
   );
   check(await supabase.from("Arena_Commands").delete().eq("match_id", match.id));
+  check(await supabase.rpc("arena_settle", { p_match_id: match.id }));
 }
 async function resolveIfReady(supabase, matchId, turn, timeout) {
   const match = one(await supabase.from("Arena_Matches").select("*").eq("id", matchId).single());

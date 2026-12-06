@@ -193,6 +193,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Arena_Daily_Rewards": {
+                  Row: {
+                    "count": number,"day": string,"owner_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "count"?: number,"day": string,"owner_id": string
+                  }
+                  Update: {
+                    "count"?: number,"day"?: string,"owner_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Arena_Entries": {
                   Row: {
                     "listed": boolean,"owner_id": string,"updated_at": string
@@ -209,14 +223,14 @@ isOneToOne: false
                   ]
                 },"Arena_Matches": {
                   Row: {
-                    "code": string | null,"created_at": string,"end_reason": string | null,"guest_id": string | null,"guest_name": string | null,"guest_ready": boolean,"guest_timeouts": number,"host_id": string,"host_name": string,"host_ready": boolean,"host_timeouts": number,"id": string,"mode": string,"opponent_id": string | null,"opponent_party_id": number | null,"state": Json | null,"status": string,"turn": number,"turn_deadline": string | null,"updated_at": string,"winner_id": string | null
+                    "code": string | null,"created_at": string,"end_reason": string | null,"guest_id": string | null,"guest_name": string | null,"guest_ready": boolean,"guest_timeouts": number,"host_id": string,"host_name": string,"host_ready": boolean,"host_timeouts": number,"id": string,"mode": string,"opponent_id": string | null,"opponent_party_id": number | null,"result": Json | null,"state": Json | null,"status": string,"turn": number,"turn_deadline": string | null,"updated_at": string,"winner_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id": string,"host_name": string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"opponent_party_id"?: number | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id": string,"host_name": string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"opponent_party_id"?: number | null,"result"?: Json | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
                   }
                   Update: {
-                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id"?: string,"host_name"?: string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"opponent_party_id"?: number | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
+                    "code"?: string | null,"created_at"?: string,"end_reason"?: string | null,"guest_id"?: string | null,"guest_name"?: string | null,"guest_ready"?: boolean,"guest_timeouts"?: number,"host_id"?: string,"host_name"?: string,"host_ready"?: boolean,"host_timeouts"?: number,"id"?: string,"mode"?: string,"opponent_id"?: string | null,"opponent_party_id"?: number | null,"result"?: Json | null,"state"?: Json | null,"status"?: string,"turn"?: number,"turn_deadline"?: string | null,"updated_at"?: string,"winner_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -247,6 +261,20 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
+                },"Arena_Ratings": {
+                  Row: {
+                    "draws": number,"losses": number,"owner_id": string,"rating": number,"updated_at": string,"wins": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "draws"?: number,"losses"?: number,"owner_id": string,"rating"?: number,"updated_at"?: string,"wins"?: number
+                  }
+                  Update: {
+                    "draws"?: number,"losses"?: number,"owner_id"?: string,"rating"?: number,"updated_at"?: string,"wins"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Arena_Saved_Parties": {
                   Row: {
                     "created_at": string,"id": number,"listed": boolean,"listed_at": string | null,"name": string,"owner_id": string,"preview": Json | null,"slots": NonNullable<Json>,"snapshot": Json | null,"updated_at": string
@@ -260,6 +288,58 @@ isOneToOne: true
                   }
                   Relationships: [
                     
+                  ]
+                },"Arena_Settings": {
+                  Row: {
+                    "daily_reward_limit": number | null,"id": number,"reward_ghost": number,"reward_item_id": number | null,"reward_live": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "daily_reward_limit"?: number | null,"id"?: number,"reward_ghost"?: number,"reward_item_id"?: number | null,"reward_live"?: number
+                  }
+                  Update: {
+                    "daily_reward_limit"?: number | null,"id"?: number,"reward_ghost"?: number,"reward_item_id"?: number | null,"reward_live"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Arena_Settings_reward_item_id_fkey"
+      columns: ["reward_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Arena_Shop_Items": {
+                  Row: {
+                    "cost_item_id": number,"cost_quantity": number,"equipment_id": number | null,"id": number,"item_id": number | null,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cost_item_id": number,"cost_quantity": number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"sort_order"?: number
+                  }
+                  Update: {
+                    "cost_item_id"?: number,"cost_quantity"?: number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Arena_Shop_Items_cost_item_id_fkey"
+      columns: ["cost_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Arena_Shop_Items_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Arena_Shop_Items_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Battles": {
                   Row: {
@@ -1352,6 +1432,26 @@ isOneToOne: false
 "arena_party_size_ok":
 { Args: { "p_owner_id": string }; Returns: boolean
                            },
+"arena_ranking":
+{ Args: { "p_limit"?: number }; Returns: {
+              "draws": number,"losses": number,"name": string,"owner_id": string,"rating": number,"wins": number
+            }[]
+                           },
+"arena_rate":
+{ Args: { "p_opponent_rating": number,"p_owner_id": string,"p_score": number }; Returns: number
+                           },
+"arena_reward":
+{ Args: { "p_owner_id": string,"p_quantity": number }; Returns: number
+                           },
+"arena_settle":
+{ Args: { "p_match_id": string }; Returns: Json
+                           },
+"arena_shop_buy":
+{ Args: { "p_quantity": number,"p_shop_item_id": number }; Returns: undefined
+                           },
+"arena_today":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "assert_not_exploring":
 { Args: { "p_owner_id": string }; Returns: undefined
                            },
@@ -1478,6 +1578,9 @@ isOneToOne: false
                            },
 "save_area_scenes":
 { Args: { "p_area_id": number,"p_scenes": Json }; Returns: undefined
+                           },
+"save_arena_settings":
+{ Args: { "p_listing": Json,"p_settings": Json }; Returns: undefined
                            },
 "save_character":
 { Args: { "p_character": Json,"p_id": number,"p_portraits": Json }; Returns: number

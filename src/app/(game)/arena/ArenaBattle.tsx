@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { mirrorBattle, type BattleState } from "@/lib/game/battle";
 import { callGame, tryGame } from "@/lib/game/api";
 import { useSession } from "@/lib/session";
@@ -66,9 +66,40 @@ export function ArenaBattle({ initial, layout, onClose }: { initial: ArenaMatch;
   }, [initial.id, isHost, ghost]);
 
   const won = match.winner_id === user.id;
+  const draw = match.status === "finished" && !match.winner_id;
+  // レートの変化と勝利報酬（対戦が終わるとサーバーが result に入れる）
+  type Side = { delta: number; rating: number; reward: number } | null;
+  const result = match.result as { host: Side; guest: Side; reward_item_id: number | null } | null;
+  const mine = result ? (isHost ? result.host : result.guest) : null;
+  const [rewardName, setRewardName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!result?.reward_item_id || !mine?.reward) return;
+    supabase
+      .from("Items")
+      .select("name")
+      .eq("id", result.reward_item_id)
+      .maybeSingle()
+      .then(({ data }) => setRewardName(data?.name ?? "報酬"));
+  }, [supabase, result?.reward_item_id, mine?.reward]);
   const resultPanel = finished ? (
     <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-      <p className="text-3xl font-bold">{won ? "勝利！" : "敗北…"}</p>
+      <p className="text-3xl font-bold">{draw ? "引き分け" : won ? "勝利！" : "敗北…"}</p>
+      {mine && (
+        <p className="text-lg">
+          レート {mine.rating}{" "}
+          <span className={mine.delta >= 0 ? "font-bold text-emerald-600" : "font-bold text-red-600"}>
+            （{mine.delta >= 0 ? `+${mine.delta}` : mine.delta}）
+          </span>
+        </p>
+      )}
+      {mine && mine.reward > 0 && (
+        <p className="font-semibold text-amber-700 dark:text-amber-300">
+          {rewardName ?? "報酬"} ×{mine.reward} を手に入れた！
+        </p>
+      )}
+      {mine && won && mine.reward === 0 && result?.reward_item_id && (
+        <p className="text-xs opacity-70">勝利報酬はありません（今日の上限に達したか、報酬が設定されていません）</p>
+      )}
       <p className="text-sm opacity-80">
         {ghost ? `${opponent} の登録パーティとの対戦` : `${opponent} との対戦`}
         {match.end_reason && `（${match.end_reason === "ko" ? (won ? "相手のモンスターがすべて倒れた" : "こちらのモンスターがすべて倒れた") : `${won ? "相手の" : ""}${REASONS[match.end_reason]}`}）`}

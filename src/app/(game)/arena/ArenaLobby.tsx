@@ -13,6 +13,7 @@ import type { ScreenLayout } from "@/lib/ui/types";
 import { MonsterBoard, type BoardMonster } from "../monsters/MonsterBoard";
 import { loadArenaBoard, loadSavedParties, setArenaSlotAction, type SavedParty } from "./actions";
 import { ArenaBattle, type ArenaMatch } from "./ArenaBattle";
+import { ArenaShop, ArenaStatus } from "./ArenaExtras";
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
 
@@ -169,6 +170,7 @@ export function ArenaLobby({
         アイテムは使えず、「逃げる」の代わりに「降参」（その場で負け）があります。
       </p>
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+      <ArenaStatus />
 
       <section className="space-y-3 rounded-xl border border-black/10 p-4 dark:border-white/15">
         <h2 className="text-lg font-bold">リアルタイム対戦（対戦コード）</h2>
@@ -347,6 +349,8 @@ export function ArenaLobby({
           </ul>
         )}
       </section>
+
+      <ArenaShop />
 
       <section className="space-y-2">
         <h2 className="text-lg font-bold">対戦用パーティ</h2>
