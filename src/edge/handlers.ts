@@ -8,7 +8,19 @@ import { performFusion, previewFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
 import { placeInBattleIfRoom } from "@/lib/game/size";
-import { arenaCancel, arenaChallenge, arenaCommand, arenaCreate, arenaCurrent, arenaJoin, arenaList, arenaSurrender, arenaTick } from "@/lib/game/arena-server";
+import {
+  arenaCancel,
+  arenaChallenge,
+  arenaCommand,
+  arenaCreate,
+  arenaCurrent,
+  arenaJoin,
+  arenaList,
+  arenaPublish,
+  arenaSaveParty,
+  arenaSurrender,
+  arenaTick,
+} from "@/lib/game/arena-server";
 
 /**
  * Edge Function「game」の中身。ブラウザから { action, args } を受け取り、ゲームの処理を行う。
@@ -40,7 +52,9 @@ export type GameActions = {
   arena_tick: { matchId: string };
   arena_surrender: { matchId: string };
   arena_list: Record<string, never>;
-  arena_challenge: { opponentId: string };
+  arena_challenge: { partyId: number };
+  arena_save_party: { partyId: number | null; name: string };
+  arena_publish: { partyId: number; listed: boolean };
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;
@@ -153,7 +167,11 @@ export async function handleGameAction(
     case "arena_list":
       return arenaList(admin, userId);
     case "arena_challenge":
-      return arenaChallenge(admin, userId, str(args.opponentId, "opponentId"));
+      return arenaChallenge(admin, userId, int(args.partyId, "partyId"));
+    case "arena_save_party":
+      return arenaSaveParty(admin, userId, args.partyId === null || args.partyId === undefined ? null : int(args.partyId, "partyId"), typeof args.name === "string" ? args.name : "");
+    case "arena_publish":
+      return arenaPublish(admin, userId, int(args.partyId, "partyId"), args.listed === true);
     case "dev_grant_monster":
     case "dev_grant_perica":
     case "dev_grant_items":

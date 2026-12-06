@@ -318,32 +318,56 @@ export async function buildBattle(
  */
 export const ARENA_LEVEL = 50;
 
+/** 対戦用パーティ（Arena_Party）の並び */
+type ArenaSlot = { slot: number; monster_id: string };
+
+/** 対戦用パーティの並びから、戦闘のモンスターを作る（持ち主のモンスターだけ。いなくなったものは飛ばす） */
+async function arenaFighters(supabase: Admin, ownerId: string, slots: ArenaSlot[], side: "ally" | "enemy"): Promise<FighterInput[]> {
+  const ids = slots.map((s) => s.monster_id);
+  const monsters = ids.length
+    ? rows(await supabase.from("Player_Monsters").select("*").eq("owner_id", ownerId).in("id", ids))
+    : [];
+  const units = slots
+    .map((s) => ({ s, m: monsters.find((m) => m.id === s.monster_id) }))
+    .filter((x): x is { s: ArenaSlot; m: (typeof monsters)[number] } => !!x.m)
+    .sort((a, b) => a.s.slot - b.s.slot)
+    .map(({ s, m }): Unit => ({ key: `${side === "ally" ? "a" : "b"}${s.slot}`, side, slot: s.slot, speciesId: m.species_id, level: ARENA_LEVEL, monster: m }));
+  if (!units.some((u) => u.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーが 1 体もいません");
+  return buildFighters(supabase, units);
+}
+
+async function currentArenaSlots(supabase: Admin, ownerId: string): Promise<ArenaSlot[]> {
+  return rows(await supabase.from("Arena_Party").select("slot, monster_id").eq("owner_id", ownerId).order("slot"));
+}
+
+/** 2 つの陣営から対戦の戦闘を作る。同じ名前が両方にいても見分けられるように、全員まとめて A / B… を付ける */
+function assembleArena(supabase: Admin, allies: FighterInput[], foes: FighterInput[]) {
+  const all = [...allies, ...foes];
+  distinguishNames(all);
+  return assembleBattle(supabase, all.filter((f) => f.side === "ally"), all.filter((f) => f.side === "enemy"), { boss: false, pvp: true });
+}
+
 export async function buildArenaBattle(supabase: Admin, hostId: string, guestId: string): Promise<BattleState> {
-  const load = async (ownerId: string) => {
-    const party = rows(
-      await supabase.from("Arena_Party").select("slot, monster:Player_Monsters(*)").eq("owner_id", ownerId).order("slot"),
-    ).filter((r) => r.monster);
-    if (!party.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーが 1 体もいません");
-    return party;
-  };
-  const [host, guest] = await Promise.all([load(hostId), load(guestId)]);
-  const unit = (side: "ally" | "enemy", prefix: string) => (r: (typeof host)[number]): Unit => ({
-    key: `${prefix}${r.slot}`,
-    side,
-    slot: r.slot,
-    speciesId: r.monster!.species_id,
-    level: ARENA_LEVEL,
-    monster: r.monster!,
-  });
-  const fighters = await buildFighters(supabase, [...host.map(unit("ally", "a")), ...guest.map(unit("enemy", "b"))]);
-  // 同じ名前が両方のパーティにいても見分けられるように、全員まとめて A / B… を付ける
-  distinguishNames(fighters);
-  return assembleBattle(
-    supabase,
-    fighters.filter((f) => f.side === "ally"),
-    fighters.filter((f) => f.side === "enemy"),
-    { boss: false, pvp: true },
-  );
+  const [host, guest] = await Promise.all([
+    currentArenaSlots(supabase, hostId).then((s) => arenaFighters(supabase, hostId, s, "ally")),
+    currentArenaSlots(supabase, guestId).then((s) => arenaFighters(supabase, guestId, s, "enemy")),
+  ]);
+  return assembleArena(supabase, host, guest);
+}
+
+/**
+ * 保存したパーティを公開するときの、戦闘用のモンスター（相手側）。このときの状態のまま固定する
+ * （あとで育てても・リリースしても、公開したパーティは変わらない）
+ */
+export async function buildArenaSnapshot(supabase: Admin, ownerId: string, slots: ArenaSlot[]): Promise<FighterInput[]> {
+  return arenaFighters(supabase, ownerId, slots, "enemy");
+}
+
+/** 公開されたパーティ（固定した相手）との対戦。ホスト（自分）は今の対戦用パーティ */
+export async function buildArenaGhostBattle(supabase: Admin, hostId: string, snapshot: FighterInput[]): Promise<BattleState> {
+  const host = await arenaFighters(supabase, hostId, await currentArenaSlots(supabase, hostId), "ally");
+  const foes = snapshot.map((f) => ({ ...f, side: "enemy" as const }));
+  return assembleArena(supabase, host, foes);
 }
 
 export type TurnResult = {

@@ -38,3 +38,22 @@ export async function setArenaSlotAction(monsterId: string, slot: number | null)
   notifyChanged();
   return {};
 }
+
+/** 保存したパーティ（slots は保存したときの並び。公開中なら listedAt にいつの状態か） */
+export type SavedParty = { id: number; name: string; slots: { slot: number; monster_id: string }[]; listed: boolean; listedAt: string | null };
+
+export async function loadSavedParties(supabase: ReturnType<typeof createClient>, userId: string): Promise<SavedParty[]> {
+  const { data, error } = await supabase
+    .from("Arena_Saved_Parties")
+    .select("id, name, slots, listed, listed_at")
+    .eq("owner_id", userId)
+    .order("created_at");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    slots: p.slots as SavedParty["slots"],
+    listed: p.listed,
+    listedAt: p.listed_at,
+  }));
+}

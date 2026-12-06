@@ -33,6 +33,8 @@ type Results = {
   arena_surrender: Record<string, never>;
   arena_list: { entries: ArenaListEntry[] };
   arena_challenge: { matchId: string };
+  arena_save_party: { partyId: number };
+  arena_publish: Record<string, never>;
   dev_grant_monster: Record<string, never>;
   dev_grant_perica: Record<string, never>;
   dev_grant_items: Record<string, never>;

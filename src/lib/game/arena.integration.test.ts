@@ -5,7 +5,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf, type BattleState } from "./battle";
-import { arenaChallenge, arenaCommand, arenaCreate, arenaJoin, arenaList, arenaSurrender, arenaTick } from "./arena-server";
+import { arenaChallenge, arenaCommand, arenaCreate, arenaJoin, arenaList, arenaPublish, arenaSaveParty, arenaSurrender, arenaTick } from "./arena-server";
 
 const url = process.env.TEST_SUPABASE_URL;
 const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
@@ -94,21 +94,27 @@ run("闘技場（結合テスト）", () => {
     expect(done.end_reason).toBe("timeout");
   });
 
-  it("登録パーティと対戦: 公開した人だけ一覧に出て、挑戦すると相手は AI ですぐ進む", async () => {
-    await expect(arenaChallenge(db, host, guest)).rejects.toThrow("公開されていません");
-    expect((await arenaList(db, host)).entries.some((e) => e.ownerId === guest)).toBe(false);
-    await db.from("Arena_Entries").upsert({ owner_id: guest, listed: true });
-    const list = await arenaList(db, host);
-    const entry = list.entries.find((e) => e.ownerId === guest)!;
+  it("保存したパーティ: 公開したものだけ一覧に出て、挑戦すると相手は公開したときの状態・AI ですぐ進む", async () => {
+    const { partyId } = await arenaSaveParty(db, guest, null, "ゲストの本命");
+    await expect(arenaChallenge(db, host, partyId)).rejects.toThrow("公開されていません");
+    expect((await arenaList(db, host)).entries.some((e) => e.partyId === partyId)).toBe(false);
+    await arenaPublish(db, guest, partyId, true);
+    // 公開したあとにパーティを崩しても、公開した内容は変わらない
+    await db.from("Arena_Party").delete().eq("owner_id", guest).eq("slot", 5);
+    const entry = (await arenaList(db, host)).entries.find((e) => e.partyId === partyId)!;
+    expect(entry.partyName).toBe("ゲストの本命");
     expect(entry.party.map((m) => m.slot)).toEqual([1, 5]);
-    expect((await arenaList(db, guest)).entries.some((e) => e.ownerId === guest)).toBe(false);
+    expect((await arenaList(db, guest)).entries.some((e) => e.partyId === partyId)).toBe(false);
+    await expect(arenaChallenge(db, guest, partyId)).rejects.toThrow("自分のパーティ");
 
-    const { matchId } = await arenaChallenge(db, host, guest);
+    const { matchId } = await arenaChallenge(db, host, partyId);
     const m = await match(matchId);
     expect(m.mode).toBe("ghost");
     expect(m.guest_id).toBeNull();
     expect(m.turn_deadline).toBeNull();
+    expect(m.guest_name).toContain("ゲストの本命");
     const state = m.state as unknown as BattleState;
+    expect(state.fighters.filter((f) => f.side === "enemy").length).toBe(2);
     await arenaCommand(db, host, matchId, 1, fieldOf(state, "ally").map((f) => ({ actor: f.key, type: "defend" as const })));
     const after = await match(matchId);
     expect(after.turn).toBe(2);
@@ -118,5 +124,18 @@ run("闘技場（結合テスト）", () => {
     const done = await match(matchId);
     expect(done.status).toBe("finished");
     expect(done.winner_id).toBe(guest);
+
+    // 公開をやめると一覧から消え、挑戦できない
+    await arenaPublish(db, guest, partyId, false);
+    expect((await arenaList(db, host)).entries.some((e) => e.partyId === partyId)).toBe(false);
+  });
+
+  it("保存は ARENA_SAVED_LIMIT 件まで。上書きすると並びが変わる", async () => {
+    const { partyId } = await arenaSaveParty(db, host, null, "1");
+    await arenaSaveParty(db, host, partyId, "");
+    const row = (await db.from("Arena_Saved_Parties").select("name, slots").eq("id", partyId).single()).data!;
+    expect(row.name).toBe("1");
+    for (let i = 2; i <= 10; i++) await arenaSaveParty(db, host, null, String(i));
+    await expect(arenaSaveParty(db, host, null, "11")).rejects.toThrow("10 件まで");
   });
 });

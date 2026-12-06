@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { normalizeCommands, runTurn, surrenderBattle, type BattleState, type Command } from "./battle";
-import { buildArenaBattle } from "./battle-server";
+import { buildArenaBattle, buildArenaGhostBattle, buildArenaSnapshot } from "./battle-server";
+import type { FighterInput } from "./battle";
 import { check, one, rows } from "./db";
 
 /**
@@ -267,56 +268,136 @@ async function resolveIfReady(supabase: Admin, matchId: string, turn: number, ti
   if (updated.length) check(await supabase.from("Arena_Commands").delete().eq("match_id", matchId).lte("turn", turn));
 }
 
-// ---------------------------------------------------------------- 登録パーティと対戦
+// ---------------------------------------------------------------- 保存したパーティと、公開したパーティとの対戦
+
+/** 1 人が保存できるパーティの数 */
+export const ARENA_SAVED_LIMIT = 10;
+
+type PreviewMember = { slot: number; name: string; speciesName: string; rank: string | null; imagePath: string | null; size: number };
 
 export type ArenaListEntry = {
+  partyId: number;
   ownerId: string;
+  /** 持ち主の名前 */
   name: string;
-  party: { slot: number; name: string; speciesName: string; rank: string | null; imagePath: string | null; size: number }[];
+  partyName: string;
+  listedAt: string | null;
+  party: PreviewMember[];
 };
 
-/** 一覧に公開されている対戦用パーティ（自分以外。バトルメンバーがいる人だけ）。新しく公開した順に ARENA_LIST_LIMIT 件 */
+/** 一覧に出す見た目（公開したときの名前・種族・画像など） */
+async function previewOf(supabase: Admin, ownerId: string, slots: { slot: number; monster_id: string }[]): Promise<PreviewMember[]> {
+  const ids = slots.map((s) => s.monster_id);
+  if (!ids.length) return [];
+  const monsters = rows(
+    await supabase
+      .from("Player_Monsters")
+      .select("id, nickname, species:Monster_Species(name, rank, image_path, size)")
+      .eq("owner_id", ownerId)
+      .in("id", ids),
+  );
+  return slots
+    .map((s) => ({ s, m: monsters.find((m) => m.id === s.monster_id) }))
+    .filter((x) => x.m?.species)
+    .sort((a, b) => a.s.slot - b.s.slot)
+    .map(({ s, m }) => ({
+      slot: s.slot,
+      name: m!.nickname ?? m!.species!.name,
+      speciesName: m!.species!.name,
+      rank: m!.species!.rank,
+      imagePath: m!.species!.image_path,
+      size: Math.max(1, m!.species!.size ?? 1),
+    }));
+}
+
+/** 公開する（今の状態を固定する）ための値 */
+async function publishValues(supabase: Admin, ownerId: string, slots: { slot: number; monster_id: string }[]) {
+  const snapshot = await buildArenaSnapshot(supabase, ownerId, slots);
+  return {
+    listed: true,
+    snapshot: snapshot as unknown as Json,
+    preview: (await previewOf(supabase, ownerId, slots)) as unknown as Json,
+    listed_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * 今の対戦用パーティを保存する。partyId があれば上書き（公開中なら、公開している内容も今の状態にする）、なければ新しく保存
+ */
+export async function arenaSaveParty(supabase: Admin, userId: string, partyId: number | null, name: string) {
+  const trimmed = name.trim().slice(0, 30);
+  const slots = rows(await supabase.from("Arena_Party").select("slot, monster_id").eq("owner_id", userId).order("slot"));
+  if (!slots.some((s) => s.slot <= 4)) throw new Error("バトルメンバーを登録してから保存してください");
+  const now = new Date().toISOString();
+  if (partyId === null) {
+    if (!trimmed) throw new Error("名前を入れてください");
+    const count = rows(await supabase.from("Arena_Saved_Parties").select("id").eq("owner_id", userId)).length;
+    if (count >= ARENA_SAVED_LIMIT) throw new Error(`保存できるのは ${ARENA_SAVED_LIMIT} 件までです（いらないものを削除してください）`);
+    const r = one(await supabase.from("Arena_Saved_Parties").insert({ owner_id: userId, name: trimmed, slots: slots as never }).select("id").single());
+    return { partyId: r.id };
+  }
+  const saved = check(await supabase.from("Arena_Saved_Parties").select("id, listed").eq("id", partyId).eq("owner_id", userId).maybeSingle());
+  if (!saved) throw new Error("保存したパーティが見つかりません");
+  check(
+    await supabase
+      .from("Arena_Saved_Parties")
+      .update({
+        ...(trimmed ? { name: trimmed } : {}),
+        slots: slots as never,
+        updated_at: now,
+        ...(saved.listed ? await publishValues(supabase, userId, slots) : {}),
+      })
+      .eq("id", partyId),
+  );
+  return { partyId };
+}
+
+/** 保存したパーティを公開する（このときの状態を固定する）/ 公開をやめる */
+export async function arenaPublish(supabase: Admin, userId: string, partyId: number, listed: boolean) {
+  const saved = check(await supabase.from("Arena_Saved_Parties").select("id, slots").eq("id", partyId).eq("owner_id", userId).maybeSingle());
+  if (!saved) throw new Error("保存したパーティが見つかりません");
+  const values = listed
+    ? await publishValues(supabase, userId, saved.slots as { slot: number; monster_id: string }[])
+    : { listed: false, snapshot: null, preview: null, listed_at: null };
+  check(await supabase.from("Arena_Saved_Parties").update(values).eq("id", partyId));
+  return {};
+}
+
+/** 公開されているパーティ（自分以外）。新しく公開した順に ARENA_LIST_LIMIT 件 */
 const ARENA_LIST_LIMIT = 50;
 
 export async function arenaList(supabase: Admin, userId: string): Promise<{ entries: ArenaListEntry[] }> {
   const listed = rows(
-    await supabase.from("Arena_Entries").select("owner_id").eq("listed", true).neq("owner_id", userId).order("updated_at", { ascending: false }).limit(ARENA_LIST_LIMIT),
-  ).map((e) => e.owner_id);
+    await supabase
+      .from("Arena_Saved_Parties")
+      .select("id, owner_id, name, preview, listed_at")
+      .eq("listed", true)
+      .neq("owner_id", userId)
+      .order("listed_at", { ascending: false })
+      .limit(ARENA_LIST_LIMIT),
+  );
   if (!listed.length) return { entries: [] };
-  const [party, profiles] = await Promise.all([
-    supabase
-      .from("Arena_Party")
-      .select("owner_id, slot, monster:Player_Monsters(nickname, species:Monster_Species(name, rank, image_path, size))")
-      .in("owner_id", listed)
-      .order("slot"),
-    supabase.from("profiles").select("id, display_name").in("id", listed),
-  ]);
-  const members = rows(party);
-  const names = new Map(rows(profiles).map((p) => [p.id, p.display_name]));
-  const entries = listed
-    .map((ownerId): ArenaListEntry => ({
-      ownerId,
-      name: names.get(ownerId) || "名無しのトレーナー",
-      party: members
-        .filter((m) => m.owner_id === ownerId && m.monster?.species)
-        .map((m) => ({
-          slot: m.slot,
-          name: m.monster!.nickname ?? m.monster!.species!.name,
-          speciesName: m.monster!.species!.name,
-          rank: m.monster!.species!.rank,
-          imagePath: m.monster!.species!.image_path,
-          size: Math.max(1, m.monster!.species!.size ?? 1),
-        })),
-    }))
-    .filter((e) => e.party.some((m) => m.slot <= 4));
-  return { entries };
+  const profiles = rows(await supabase.from("profiles").select("id, display_name").in("id", [...new Set(listed.map((l) => l.owner_id))]));
+  const names = new Map(profiles.map((p) => [p.id, p.display_name]));
+  return {
+    entries: listed.map((l) => ({
+      partyId: l.id,
+      ownerId: l.owner_id,
+      name: names.get(l.owner_id) || "名無しのトレーナー",
+      partyName: l.name,
+      listedAt: l.listed_at,
+      party: (l.preview ?? []) as unknown as PreviewMember[],
+    })),
+  };
 }
 
-/** 登録パーティに挑戦する。相手は対戦に参加せず、相手のモンスターは AI が動かす。制限時間なし */
-export async function arenaChallenge(supabase: Admin, userId: string, opponentId: string) {
-  if (opponentId === userId) throw new Error("自分のパーティには挑戦できません");
-  const entry = check(await supabase.from("Arena_Entries").select("listed").eq("owner_id", opponentId).maybeSingle());
-  if (!entry?.listed) throw new Error("そのパーティは公開されていません");
+/** 公開されたパーティに挑戦する。相手は公開したときの状態で、AI が動かす。制限時間なし */
+export async function arenaChallenge(supabase: Admin, userId: string, partyId: number) {
+  const party = check(
+    await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot").eq("id", partyId).maybeSingle(),
+  );
+  if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
+  if (party.owner_id === userId) throw new Error("自分のパーティには挑戦できません");
   const active = rows(
     await supabase.from("Arena_Matches").select("id").or(`host_id.eq.${userId},guest_id.eq.${userId}`).eq("status", "active"),
   );
@@ -324,8 +405,8 @@ export async function arenaChallenge(supabase: Admin, userId: string, opponentId
   const mine = rows(await supabase.from("Arena_Party").select("slot").eq("owner_id", userId));
   if (!mine.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーを登録してください");
 
-  const state = await buildArenaBattle(supabase, userId, opponentId);
-  const [hostName, opponentName] = await Promise.all([displayName(supabase, userId), displayName(supabase, opponentId)]);
+  const state = await buildArenaGhostBattle(supabase, userId, party.snapshot as unknown as FighterInput[]);
+  const [hostName, opponentName] = await Promise.all([displayName(supabase, userId), displayName(supabase, party.owner_id)]);
   const res = one(
     await supabase
       .from("Arena_Matches")
@@ -333,8 +414,9 @@ export async function arenaChallenge(supabase: Admin, userId: string, opponentId
         mode: "ghost",
         host_id: userId,
         host_name: hostName,
-        guest_name: opponentName,
-        opponent_id: opponentId,
+        guest_name: `${opponentName}「${party.name}」`,
+        opponent_id: party.owner_id,
+        opponent_party_id: party.id,
         status: "active",
         state: state as unknown as Json,
         turn: state.turn,
