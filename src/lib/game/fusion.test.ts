@@ -52,6 +52,25 @@ describe("fusionCandidates", () => {
     const c = fusionCandidates(parent("a", ALL[0]), parent("b", ALL[1]), ALL, recipes, RULES);
     expect(c.find((x) => x.speciesId === 8)?.kind).toBe("recipe");
   });
+  it("4体合成: 2 体の両親（祖父母）の組み合わせで決まる（両親の順番・2 体の順番は問わない。2 体の種族は何でもよい）", () => {
+    // 両親が 1・2 の個体 ＋ 両親が 3・4 の個体 → 種8
+    const quad = [{ a1_species_id: 1, a2_species_id: 2, b1_species_id: 3, b2_species_id: 4, child_species_id: 8 }];
+    const x = parent("a", ALL[5], 10, { parent_a_species_id: 4, parent_b_species_id: 3 });
+    const y = parent("b", ALL[0], 10, { parent_a_species_id: 2, parent_b_species_id: 1 });
+    const c = fusionCandidates(x, y, ALL, [], RULES, quad);
+    expect(c.find((k) => k.speciesId === 8)?.kind).toBe("quad");
+    // 祖父母が違えば出ない
+    const z = parent("b", ALL[0], 10, { parent_a_species_id: 2, parent_b_species_id: 2 });
+    expect(fusionCandidates(x, z, ALL, [], RULES, quad).some((k) => k.speciesId === 8)).toBe(false);
+    // 両親のわからない個体（つかまえた個体など）では出ない
+    expect(fusionCandidates(x, parent("b", ALL[0]), ALL, [], RULES, quad).some((k) => k.speciesId === 8)).toBe(false);
+  });
+  it("4体合成: 同じ両親どうし（A×B ＋ A×B）も登録できる", () => {
+    const quad = [{ a1_species_id: 1, a2_species_id: 2, b1_species_id: 2, b2_species_id: 1, child_species_id: 8 }];
+    const x = parent("a", ALL[0], 10, { parent_a_species_id: 1, parent_b_species_id: 2 });
+    const y = parent("b", ALL[1], 10, { parent_a_species_id: 2, parent_b_species_id: 1 });
+    expect(fusionCandidates(x, y, ALL, [], RULES, quad).find((k) => k.speciesId === 8)?.kind).toBe("quad");
+  });
 });
 
 describe("checkParents", () => {

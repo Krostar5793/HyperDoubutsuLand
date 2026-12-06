@@ -10,6 +10,8 @@ import { RANKS, type Rank } from "./ranks";
  *              false でも、親のどちらかと同じ種族なら候補になる。特別な組み合わせで生まれた種族も、合成で育て直せるように）
  *   ・親が同じランクで、レベル合計が Ranks.fusion_rankup_level_sum 以上なら、1 つ上のランクも候補
  *   ・特別な組み合わせ（Fusion_Recipes）なら、その子も候補（fusion_selectable に関係なく）
+ *   ・4体合成（Fusion_Quad_Recipes）: 2 体それぞれの両親（祖父母）の組み合わせが合えば、その子も候補。
+ *     両親の順番も、2 体の順番も問わない。両親は合成で生まれたときに記録される（それ以外の個体は両親なし）
  *   ・子の特技: 両親の特技から選ぶ。使用枠（Skills.slot_cost）の合計が子の枠の数まで
  *   ・成長ボーナス: 両親の 攻撃・防御・賢さ・素早さ のうち最も高い項目の、Lv50 までの成長量を 2 割増
  *   ・LP ボーナス: 両親が LP で上げた分の 3 割を、子のステータスに足す
@@ -53,17 +55,28 @@ export type FusionParent = {
   alloc_spd: number;
   growth_bonus?: unknown;
   stat_bonus?: unknown;
+  /** 両親の種族（合成で生まれた個体のみ） */
+  parent_a_species_id?: number | null;
+  parent_b_species_id?: number | null;
   /** その個体が今使える特技（個体の特技があればそれ、なければ図鑑の特技） */
   skillIds: number[];
 };
 
 export type FusionRecipe = { parent_a_species_id: number; parent_b_species_id: number; child_species_id: number };
+/** 4体合成: 「両親が a1・a2 の個体」＋「両親が b1・b2 の個体」→ 子 */
+export type QuadRecipe = {
+  a1_species_id: number;
+  a2_species_id: number;
+  b1_species_id: number;
+  b2_species_id: number;
+  child_species_id: number;
+};
 export type RankRule = { code: string; fusion_rankup_level_sum: number | null };
 
 export type FusionCandidate = {
   speciesId: number;
-  /** normal: 通常 / rankup: ランクアップ / recipe: 特別な組み合わせ */
-  kind: "normal" | "rankup" | "recipe";
+  /** normal: 通常 / rankup: ランクアップ / recipe: 特別な組み合わせ / quad: 4体合成 */
+  kind: "normal" | "rankup" | "recipe" | "quad";
 };
 
 const rankIndex = (r: string | null) => (r === null ? -1 : RANKS.indexOf(r as Rank));
@@ -75,6 +88,7 @@ export function fusionCandidates(
   allSpecies: FusionSpecies[],
   recipes: FusionRecipe[],
   rankRules: RankRule[],
+  quadRecipes: QuadRecipe[] = [],
 ): FusionCandidate[] {
   const ia = rankIndex(a.species.rank);
   const ib = rankIndex(b.species.rank);
@@ -111,8 +125,26 @@ export function fusionCandidates(
     }
   }
 
+  // 4体合成（祖父母の組み合わせ。両親の順番も 2 体の順番も問わない）
+  const pa = parentsKey(a);
+  const pb = parentsKey(b);
+  if (pa && pb) {
+    const mine = [pa, pb].sort().join("|");
+    for (const r of quadRecipes) {
+      const key = [pairKey(r.a1_species_id, r.a2_species_id), pairKey(r.b1_species_id, r.b2_species_id)].sort().join("|");
+      if (key !== mine) continue;
+      const s = allSpecies.find((x) => x.id === r.child_species_id);
+      if (s) result.set(s.id, { speciesId: s.id, kind: "quad" });
+    }
+  }
+
   return [...result.values()];
 }
+
+const pairKey = (x: number, y: number) => `${Math.min(x, y)}-${Math.max(x, y)}`;
+/** 個体の両親の組み合わせ（両親が記録されていなければ null） */
+const parentsKey = (p: FusionParent) =>
+  p.parent_a_species_id != null && p.parent_b_species_id != null ? pairKey(p.parent_a_species_id, p.parent_b_species_id) : null;
 
 /** 合成できる親か（レベルと、同じ個体でないか） */
 export function checkParents(a: FusionParent, b: FusionParent): string | null {

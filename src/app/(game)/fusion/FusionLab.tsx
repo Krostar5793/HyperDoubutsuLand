@@ -19,7 +19,7 @@ export type LabMonster = {
   place: string;
 };
 
-const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別な組み合わせ" } as const;
+const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別な組み合わせ", quad: "4体合成" } as const;
 
 export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; elementNames: Record<string, string> }) {
   const [parents, setParents] = useState<string[]>([]);

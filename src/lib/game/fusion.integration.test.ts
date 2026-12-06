@@ -81,6 +81,8 @@ run("合成（結合テスト）", () => {
     const r = await performFusion(db, userId, a, b, sp["合成D"], [skill["合成大技"], skill["合成技B"]]);
     const child = ok(await db.from("Player_Monsters").select("*").eq("id", r.monsterId).single())!;
     expect(child).toMatchObject({ level: 1, source: "fusion", growth_bonus: { spd: 0.2 }, stat_bonus: { atk: 6, hp: 6 } });
+    // 両親の種族が記録される（4体合成に使う）
+    expect([child.parent_a_species_id, child.parent_b_species_id]).toEqual([sp["合成E1"], sp["合成E2"]]);
     expect(ok(await db.from("Player_Monsters").select("id").in("id", [a, b]))).toEqual([]);
     const skills = ok(await db.from("Monster_Skills").select("slot, skill_id").eq("monster_id", r.monsterId).order("slot"))!;
     expect(skills.map((s) => s.skill_id)).toEqual([skill["合成大技"], skill["合成技B"]]);
@@ -99,6 +101,20 @@ run("合成（結合テスト）", () => {
     await performFusion(db, userId, a, b, sp["合成D"], []);
     expect(ok(await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item).single())!.quantity).toBe(0);
     ok(await db.from("Ranks").update({ fusion_item_id: null, fusion_item_quantity: 1 }).eq("code", "D"));
+  });
+
+  it("4体合成: 2 体の両親の組み合わせが合えば、その子が候補に出て合成できる", async () => {
+    ok(await db.from("Fusion_Quad_Recipes").insert({
+      a1_species_id: sp["合成E1"], a2_species_id: sp["合成E2"], b1_species_id: sp["合成D"], b2_species_id: sp["合成E1"], child_species_id: sp["合成ひみつ"],
+    }));
+    const a = await grant(sp["合成E1"], 20, { parent_a_species_id: sp["合成E2"], parent_b_species_id: sp["合成E1"] });
+    const b = await grant(sp["合成E1"], 20, { parent_a_species_id: sp["合成E1"], parent_b_species_id: sp["合成D"] });
+    const other = await grant(sp["合成E1"], 20);
+    const p = await previewFusion(db, userId, a, b);
+    expect(p.candidates.find((c) => c.name === "合成ひみつ")?.kind).toBe("quad");
+    expect((await previewFusion(db, userId, a, other)).candidates.some((c) => c.name === "合成ひみつ")).toBe(false);
+    const r = await performFusion(db, userId, a, b, sp["合成ひみつ"], []);
+    expect(ok(await db.from("Player_Monsters").select("species_id").eq("id", r.monsterId).single())!.species_id).toBe(sp["合成ひみつ"]);
   });
 
   it("探索中は合成できない", async () => {

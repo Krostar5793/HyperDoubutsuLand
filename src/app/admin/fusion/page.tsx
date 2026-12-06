@@ -7,8 +7,9 @@ import { FusionRecipeEditor } from "./FusionRecipeEditor";
 /** 合成エディタ（管理者のみ）: 特別な組み合わせと、通常の合成で生まれるか */
 export default function FusionAdminPage() {
   const state = useLoad(async (supabase) => {
-    const [{ data: recipes }, { data: species }, { data: elements }] = await Promise.all([
+    const [{ data: recipes }, { data: quad }, { data: species }, { data: elements }] = await Promise.all([
       supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id, note").order("id"),
+      supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id, note").order("id"),
       supabase.from("Monster_Species").select("id, name, rank, element_id, fusion_selectable").order("id"),
       supabase.from("Elements").select("id, name"),
     ]);
@@ -23,6 +24,14 @@ export default function FusionAdminPage() {
         </header>
         <FusionRecipeEditor
           recipes={(recipes ?? []).map((r) => ({ a: r.parent_a_species_id, b: r.parent_b_species_id, c: r.child_species_id, note: r.note ?? "" }))}
+          quad={(quad ?? []).map((r) => ({
+            a1: r.a1_species_id,
+            a2: r.a2_species_id,
+            b1: r.b1_species_id,
+            b2: r.b2_species_id,
+            c: r.child_species_id,
+            note: r.note ?? "",
+          }))}
           species={(species ?? []).map((s) => ({
             id: s.id,
             name: s.name,

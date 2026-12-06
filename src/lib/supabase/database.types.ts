@@ -449,6 +449,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Fusion_Quad_Recipes": {
+                  Row: {
+                    "a1_species_id": number,"a2_species_id": number,"b1_species_id": number,"b2_species_id": number,"child_species_id": number,"id": number,"note": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "a1_species_id": number,"a2_species_id": number,"b1_species_id": number,"b2_species_id": number,"child_species_id": number,"id"?: number,"note"?: string | null
+                  }
+                  Update: {
+                    "a1_species_id"?: number,"a2_species_id"?: number,"b1_species_id"?: number,"b2_species_id"?: number,"child_species_id"?: number,"id"?: number,"note"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Fusion_Quad_Recipes_a1_species_id_fkey"
+      columns: ["a1_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Fusion_Quad_Recipes_a2_species_id_fkey"
+      columns: ["a2_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Fusion_Quad_Recipes_b1_species_id_fkey"
+      columns: ["b1_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Fusion_Quad_Recipes_b2_species_id_fkey"
+      columns: ["b2_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Fusion_Quad_Recipes_child_species_id_fkey"
+      columns: ["child_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Fusion_Recipes": {
                   Row: {
                     "child_species_id": number,"id": number,"note": string | null,"parent_a_species_id": number,"parent_b_species_id": number
@@ -643,14 +687,14 @@ isOneToOne: false
                   ]
                 },"Player_Monsters": {
                   Row: {
-                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"nickname": string | null,"obtained_at": string,"owner_id": string,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
+                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"nickname": string | null,"obtained_at": string,"owner_id": string,"parent_a_species_id": number | null,"parent_b_species_id": number | null,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Update: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Relationships: [
                     {
@@ -1255,7 +1299,7 @@ isOneToOne: false
 { Args: { "p_equipment_id": number,"p_settings": Json }; Returns: undefined
                            },
 "save_fusion_recipes":
-{ Args: { "p_recipes": Json,"p_selectable": Json }; Returns: undefined
+{ Args: { "p_quad"?: Json,"p_recipes": Json,"p_selectable": Json }; Returns: undefined
                            },
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined

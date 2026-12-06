@@ -22988,7 +22988,7 @@ var FUSION = {
   limitPointBonusRate: 0.3
 };
 var rankIndex = (r) => r === null ? -1 : RANKS.indexOf(r);
-function fusionCandidates(a, b, allSpecies, recipes, rankRules) {
+function fusionCandidates(a, b, allSpecies, recipes, rankRules, quadRecipes = []) {
   const ia = rankIndex(a.species.rank);
   const ib = rankIndex(b.species.rank);
   if (ia < 0 || ib < 0) return [];
@@ -23015,8 +23015,21 @@ function fusionCandidates(a, b, allSpecies, recipes, rankRules) {
       if (s) result.set(s.id, { speciesId: s.id, kind: "recipe" });
     }
   }
+  const pa = parentsKey(a);
+  const pb = parentsKey(b);
+  if (pa && pb) {
+    const mine = [pa, pb].sort().join("|");
+    for (const r of quadRecipes) {
+      const key = [pairKey(r.a1_species_id, r.a2_species_id), pairKey(r.b1_species_id, r.b2_species_id)].sort().join("|");
+      if (key !== mine) continue;
+      const s = allSpecies.find((x) => x.id === r.child_species_id);
+      if (s) result.set(s.id, { speciesId: s.id, kind: "quad" });
+    }
+  }
   return [...result.values()];
 }
+var pairKey = (x, y) => `${Math.min(x, y)}-${Math.max(x, y)}`;
+var parentsKey = (p) => p.parent_a_species_id != null && p.parent_b_species_id != null ? pairKey(p.parent_a_species_id, p.parent_b_species_id) : null;
 function checkParents(a, b) {
   if (a.id === b.id) return "同じモンスターどうしは合成できません";
   if (a.level < FUSION.minParentLevel || b.level < FUSION.minParentLevel) {
@@ -23078,13 +23091,14 @@ async function loadParents(supabase, userId, ids) {
   return [toParent(ids[0]), toParent(ids[1])];
 }
 async function loadRules(supabase) {
-  const [species, recipes, ranks, sizes] = await Promise.all([
+  const [species, recipes, quad, ranks, sizes] = await Promise.all([
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
     supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
+    supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
     supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots")
   ]);
-  return { species: rows(species), recipes: rows(recipes), ranks: rows(ranks), sizes: rows(sizes) };
+  return { species: rows(species), recipes: rows(recipes), quad: rows(quad), ranks: rows(ranks), sizes: rows(sizes) };
 }
 var slotsFor = (size, sizes) => sizes.find((s) => s.size === size)?.skill_slots ?? 5;
 async function previewFusion(supabase, userId, a, b) {
@@ -23095,7 +23109,7 @@ async function previewFusion(supabase, userId, a, b) {
   const skillIds = [.../* @__PURE__ */ new Set([...pa.skillIds, ...pb.skillIds])];
   const skills = skillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", skillIds)) : [];
   const owned = rows(await supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", userId));
-  const candidates = err ? [] : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks).map((c) => {
+  const candidates = err ? [] : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks, rules.quad).map((c) => {
     const s = rules.species.find((x) => x.id === c.speciesId);
     const rank = rules.ranks.find((r) => r.code === s.rank);
     return {

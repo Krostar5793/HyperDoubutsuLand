@@ -108,7 +108,8 @@ function MonsterDetailContent() {
           }));
         })(),
       };
-      const [allSkills, sizeRules, equipments] = await Promise.all([
+      const parentIds = [m.parent_a_species_id, m.parent_b_species_id].filter((x): x is number => x != null);
+      const [allSkills, sizeRules, equipments, parentRows] = await Promise.all([
         supabase.from("Skills").select("id, name"),
         loadSizeRules(supabase),
         supabase
@@ -116,7 +117,13 @@ function MonsterDetailContent() {
           .select("id, plus, monster_id, equipment:Equipments(name, growth_per_level, image_path, effects:Equipment_Effects(*))")
           .eq("owner_id", user.id)
           .order("obtained_at"),
+        parentIds.length ? supabase.from("Monster_Species").select("id, name").in("id", parentIds) : Promise.resolve({ data: [] }),
       ]);
+      // 合成で生まれた個体の両親（4体合成の手がかり）
+      const parentName = (sid: number | null) => (parentRows.data ?? []).find((x) => x.id === sid)?.name ?? "？";
+      const parents = m.parent_a_species_id != null && m.parent_b_species_id != null
+        ? `${parentName(m.parent_a_species_id)} × ${parentName(m.parent_b_species_id)}`
+        : null;
       const owned: OwnedEquipment[] = (equipments.data ?? [])
         .filter((e) => e.equipment)
         .map((e) => ({
@@ -138,6 +145,7 @@ function MonsterDetailContent() {
         owned,
         sizeRule: sizeRules.get(sizeOf(m.species)) ?? null,
         skills: ids.map((id) => (skills ?? []).find((k) => k.id === id)).filter((k) => !!k),
+        parents,
         names: {
           elements: Object.fromEntries((elements ?? []).map((e) => [e.id, e.name])),
           statusEffects: Object.fromEntries((statusEffects ?? []).map((e) => [e.id, e.name])),
@@ -156,7 +164,7 @@ function MonsterDetailContent() {
         ← モンスター一覧
       </Link>
       <Loaded state={state}>
-        {({ m, ranks, unit, resist, owned, sizeRule, skills, names }) => {
+        {({ m, ranks, unit, resist, owned, sizeRule, skills, parents, names }) => {
           const species = m.species;
           // サイズの倍率 → パッシブ特技のステータスの変化（戦闘と同じ）
           const size = sizeOf(species);
@@ -183,6 +191,7 @@ function MonsterDetailContent() {
                     {species.name}
                     {species.rank && ` / ランク ${species.rank}`} / サイズ {size} / {SLOT_LABEL(m.party_slot, m.in_storage)}
                   </p>
+                  {parents && <p className="text-xs opacity-60">両親: {parents}</p>}
                   <p className="mt-1 font-semibold">
                     Lv {m.level} <span className="text-sm font-normal opacity-70">/ 上限 {m.level_cap}</span>
                   </p>

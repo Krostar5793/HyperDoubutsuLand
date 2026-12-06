@@ -52,13 +52,14 @@ async function loadParents(supabase: Admin, userId: string, ids: [string, string
 }
 
 async function loadRules(supabase: Admin) {
-  const [species, recipes, ranks, sizes] = await Promise.all([
+  const [species, recipes, quad, ranks, sizes] = await Promise.all([
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
     supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
+    supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
     supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots"),
   ]);
-  return { species: rows(species), recipes: rows(recipes), ranks: rows(ranks), sizes: rows(sizes) };
+  return { species: rows(species), recipes: rows(recipes), quad: rows(quad), ranks: rows(ranks), sizes: rows(sizes) };
 }
 
 const slotsFor = (size: number | null, sizes: { size: number; skill_slots: number }[]) =>
@@ -71,7 +72,7 @@ export type FusionPreview = {
     name: string;
     rank: string | null;
     elementId: number | null;
-    kind: "normal" | "rankup" | "recipe";
+    kind: "normal" | "rankup" | "recipe" | "quad";
     skillSlots: number;
     cost: { itemId: number; itemName: string; quantity: number; owned: number } | null;
   }[];
@@ -95,7 +96,7 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
   const owned = rows(await supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", userId));
   const candidates = err
     ? []
-    : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks).map((c) => {
+    : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks, rules.quad).map((c) => {
         const s = rules.species.find((x) => x.id === c.speciesId)!;
         const rank = rules.ranks.find((r) => r.code === s.rank);
         return {
