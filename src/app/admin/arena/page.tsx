@@ -7,13 +7,14 @@ import { ArenaSettingsEditor } from "./ArenaSettingsEditor";
 /** 闘技場の設定（管理者のみ）: 勝利報酬と 1 日の上限、闘技場ショップ */
 export default function ArenaAdminPage() {
   const state = useLoad(async (supabase) => {
-    const [settings, listing, items, equipments] = await Promise.all([
+    const [settings, listing, items, equipments, species] = await Promise.all([
       supabase.from("Arena_Settings").select("reward_item_id, reward_live, reward_ghost, daily_reward_limit").eq("id", 1).maybeSingle(),
-      supabase.from("Arena_Shop_Items").select("item_id, equipment_id, cost_item_id, cost_quantity").order("sort_order"),
+      supabase.from("Arena_Shop_Items").select("item_id, equipment_id, species_id, monster_level, cost_item_id, cost_quantity").order("sort_order"),
       supabase.from("Items").select("id, name").order("id"),
       supabase.from("Equipments").select("id, name").order("id"),
+      supabase.from("Monster_Species").select("id, name, rank").order("id"),
     ]);
-    for (const r of [settings, listing, items, equipments]) if (r.error) throw new Error(r.error.message);
+    for (const r of [settings, listing, items, equipments, species]) if (r.error) throw new Error(r.error.message);
     return (
       <div className="min-h-screen bg-neutral-100 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100">
         <header className="flex items-center gap-4 border-b border-black/10 bg-white px-4 py-2 dark:border-white/15 dark:bg-neutral-950">
@@ -25,6 +26,7 @@ export default function ArenaAdminPage() {
           listing={listing.data ?? []}
           items={items.data ?? []}
           equipments={equipments.data ?? []}
+          species={species.data ?? []}
         />
       </div>
     );

@@ -23077,6 +23077,10 @@ function fusionCandidates(a, b, allSpecies, recipes, rankRules, quadRecipes = []
   const add = (s, kind) => {
     if (!result.has(s.id)) result.set(s.id, { speciesId: s.id, kind });
   };
+  for (const p of [a.species, b.species]) {
+    const s = allSpecies.find((x) => x.id === p.id);
+    if (s) add(s, "normal");
+  }
   const selectable = (s) => s.fusion_selectable || s.id === a.species.id || s.id === b.species.id;
   for (const s of allSpecies) {
     if (selectable(s) && elements.has(s.element_id) && rankIndex(s.rank) === lower) add(s, "normal");

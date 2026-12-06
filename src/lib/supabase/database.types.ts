@@ -311,14 +311,14 @@ isOneToOne: false
                   ]
                 },"Arena_Shop_Items": {
                   Row: {
-                    "cost_item_id": number,"cost_quantity": number,"equipment_id": number | null,"id": number,"item_id": number | null,"sort_order": number
+                    "cost_item_id": number,"cost_quantity": number,"equipment_id": number | null,"id": number,"item_id": number | null,"monster_level": number,"sort_order": number,"species_id": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "cost_item_id": number,"cost_quantity": number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"sort_order"?: number
+                    "cost_item_id": number,"cost_quantity": number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"monster_level"?: number,"sort_order"?: number,"species_id"?: number | null
                   }
                   Update: {
-                    "cost_item_id"?: number,"cost_quantity"?: number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"sort_order"?: number
+                    "cost_item_id"?: number,"cost_quantity"?: number,"equipment_id"?: number | null,"id"?: never,"item_id"?: number | null,"monster_level"?: number,"sort_order"?: number,"species_id"?: number | null
                   }
                   Relationships: [
                     {
@@ -338,6 +338,12 @@ isOneToOne: false
       columns: ["item_id"]
 isOneToOne: false
       referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Arena_Shop_Items_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
       referencedColumns: ["id"]
     }
                   ]

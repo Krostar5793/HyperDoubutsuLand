@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
+import { MonsterImage } from "@/components/MonsterImage";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged, useSession } from "@/lib/session";
 
@@ -15,7 +16,10 @@ type Status = {
 type Ranked = { owner_id: string; name: string; rating: number; wins: number; losses: number; draws: number };
 type Listing = {
   id: number;
-  kind: "item" | "equipment";
+  kind: "item" | "equipment" | "monster";
+  /** モンスター: 仲間になるときのレベルとランク */
+  level?: number;
+  rank?: string | null;
   name: string;
   description: string | null;
   imagePath: string | null;
@@ -128,7 +132,7 @@ export function ArenaShop() {
       supabase
         .from("Arena_Shop_Items")
         .select(
-          "id, cost_item_id, cost_quantity, item:Items!Arena_Shop_Items_item_id_fkey(name, description, image_path), equipment:Equipments(name, description, image_path), cost:Items!Arena_Shop_Items_cost_item_id_fkey(name)",
+          "id, cost_item_id, cost_quantity, monster_level, item:Items!Arena_Shop_Items_item_id_fkey(name, description, image_path), equipment:Equipments(name, description, image_path), species:Monster_Species(name, description, image_path, rank), cost:Items!Arena_Shop_Items_cost_item_id_fkey(name)",
         )
         .order("sort_order"),
       supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", user.id),
@@ -137,12 +141,13 @@ export function ArenaShop() {
     setOwned(Object.fromEntries((items.data ?? []).map((i) => [i.item_id, i.quantity])));
     setListing(
       (rows.data ?? []).flatMap((r): Listing[] => {
-        const thing = r.item ?? r.equipment;
+        const thing = r.item ?? r.equipment ?? r.species;
         if (!thing) return [];
         return [
           {
             id: r.id,
-            kind: r.item ? "item" : "equipment",
+            kind: r.item ? "item" : r.equipment ? "equipment" : "monster",
+            ...(r.species ? { level: r.monster_level, rank: r.species.rank } : {}),
             name: thing.name,
             description: thing.description,
             imagePath: thing.image_path,
@@ -165,7 +170,7 @@ export function ArenaShop() {
     const { error } = await supabase.rpc("arena_shop_buy", { p_shop_item_id: l.id, p_quantity: n });
     setBusy(false);
     if (error) return setMessage({ text: error.message.includes("足りません") ? `${l.costName} が足りません` : error.message, error: true });
-    setMessage({ text: `${l.name} ×${n} と交換しました` });
+    setMessage({ text: l.kind === "monster" ? `${l.name} が仲間になった！（${n} 体。控えがいっぱいなら預り所へ）` : `${l.name} ×${n} と交換しました` });
     notifyChanged();
     load();
   };
@@ -198,11 +203,23 @@ export function ArenaShop() {
             const enough = (owned[l.costItemId] ?? 0) >= l.costQuantity * n;
             return (
               <li key={l.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-black/10 p-2 dark:border-white/15">
-                {l.kind === "equipment" ? <EquipmentIcon path={l.imagePath} size={40} /> : <Picture path={l.imagePath} name={l.name} size={40} />}
+                {l.kind === "equipment" ? (
+                  <EquipmentIcon path={l.imagePath} size={40} />
+                ) : l.kind === "monster" ? (
+                  <MonsterImage imagePath={l.imagePath} name={l.name} size={40} />
+                ) : (
+                  <Picture path={l.imagePath} name={l.name} size={40} />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">
                     {l.name}
                     {l.kind === "equipment" && <span className="ml-1 text-xs font-normal opacity-60">（装備）</span>}
+                    {l.kind === "monster" && (
+                      <span className="ml-1 text-xs font-normal opacity-60">
+                        （モンスター・Lv{l.level}
+                        {l.rank ? `・ランク ${l.rank}` : ""}）
+                      </span>
+                    )}
                   </span>
                   {l.description && <span className="block truncate text-xs opacity-70">{l.description}</span>}
                 </span>
@@ -212,9 +229,11 @@ export function ArenaShop() {
                 <input
                   type="number"
                   min={1}
-                  max={99}
+                  max={l.kind === "monster" ? 10 : 99}
                   value={n}
-                  onChange={(e) => setQty((q) => ({ ...q, [l.id]: Math.min(99, Math.max(1, Math.trunc(Number(e.target.value) || 1))) }))}
+                  onChange={(e) =>
+                    setQty((q) => ({ ...q, [l.id]: Math.min(l.kind === "monster" ? 10 : 99, Math.max(1, Math.trunc(Number(e.target.value) || 1))) }))
+                  }
                   className={`${box} w-16`}
                 />
                 <button onClick={() => buy(l)} disabled={busy || !enough} className={btn}>

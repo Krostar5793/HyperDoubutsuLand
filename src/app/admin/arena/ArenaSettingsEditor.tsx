@@ -6,14 +6,38 @@ import { createClient } from "@/lib/supabase/client";
 
 type Named = { id: number; name: string };
 type Settings = { reward_item_id: number | null; reward_live: number; reward_ghost: number; daily_reward_limit: number | null };
-type Row = { item_id: number | null; equipment_id: number | null; cost_item_id: number; cost_quantity: number };
+/** 交換でもらえるもの（アイテム・装備・モンスターのどれか 1 つ）と、渡すアイテム */
+type Row = {
+  item_id: number | null;
+  equipment_id: number | null;
+  species_id: number | null;
+  monster_level: number;
+  cost_item_id: number;
+  cost_quantity: number;
+};
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
-const keyOf = (r: Pick<Row, "item_id" | "equipment_id">) => (r.item_id !== null ? `i${r.item_id}` : `e${r.equipment_id}`);
-const fromKey = (k: string) => (k.startsWith("i") ? { item_id: Number(k.slice(1)), equipment_id: null } : { item_id: null, equipment_id: Number(k.slice(1)) });
+const keyOf = (r: Pick<Row, "item_id" | "equipment_id" | "species_id">) =>
+  r.item_id !== null ? `i${r.item_id}` : r.equipment_id !== null ? `e${r.equipment_id}` : `m${r.species_id}`;
+const fromKey = (k: string) => {
+  const id = Number(k.slice(1));
+  return { item_id: k[0] === "i" ? id : null, equipment_id: k[0] === "e" ? id : null, species_id: k[0] === "m" ? id : null };
+};
 const int = (v: string, min = 0) => Math.max(min, Math.trunc(Number(v) || 0));
 
-export function ArenaSettingsEditor({ settings, listing, items, equipments }: { settings: Settings; listing: Row[]; items: Named[]; equipments: Named[] }) {
+export function ArenaSettingsEditor({
+  settings,
+  listing,
+  items,
+  equipments,
+  species,
+}: {
+  settings: Settings;
+  listing: Row[];
+  items: Named[];
+  equipments: Named[];
+  species: (Named & { rank: string | null })[];
+}) {
   const [s, setS] = useState(settings);
   const [rows, setRows] = useState(listing);
   const [busy, setBusy] = useState(false);
@@ -81,7 +105,7 @@ export function ArenaSettingsEditor({ settings, listing, items, equipments }: { 
 
       <section className="space-y-3 rounded-xl bg-white p-4 dark:bg-neutral-950">
         <h2 className="text-base font-bold">闘技場ショップ</h2>
-        <p className="text-xs opacity-70">交換で渡すアイテム（ふつうは勝利報酬のアイテム）と個数で、アイテムか装備をもらえます。在庫は無限です。</p>
+        <p className="text-xs opacity-70">交換で渡すアイテム（ふつうは勝利報酬のアイテム）と個数で、アイテム・装備・モンスターをもらえます。在庫は無限です。モンスターは指定したレベルで仲間になります（控えがいっぱいなら預り所へ。1 回に 10 体まで）。</p>
         {rows.length === 0 && <p className="opacity-60">まだ品がありません</p>}
         <ul className="space-y-1">
           {rows.map((r, i) => (
@@ -97,7 +121,27 @@ export function ArenaSettingsEditor({ settings, listing, items, equipments }: { 
                     <option key={`e${x.id}`} value={`e${x.id}`}>{x.name}</option>
                   ))}
                 </optgroup>
+                <optgroup label="モンスター">
+                  {species.map((x) => (
+                    <option key={`m${x.id}`} value={`m${x.id}`}>
+                      {x.name}（{x.rank ?? "-"}）
+                    </option>
+                  ))}
+                </optgroup>
               </select>
+              {r.species_id !== null && (
+                <label className="flex items-center gap-1">
+                  Lv
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={r.monster_level}
+                    onChange={(e) => setRow(i, { monster_level: Math.min(99, int(e.target.value, 1)) })}
+                    className={`${box} w-16`}
+                  />
+                </label>
+              )}
               <span>←</span>
               <select value={r.cost_item_id} onChange={(e) => setRow(i, { cost_item_id: Number(e.target.value) })} className={box}>
                 {items.map((x) => (
@@ -114,7 +158,7 @@ export function ArenaSettingsEditor({ settings, listing, items, equipments }: { 
         </ul>
         {items.length > 0 && defaultCost !== undefined && (
           <button
-            onClick={() => setRows((rs) => [...rs, { item_id: items[0].id, equipment_id: null, cost_item_id: defaultCost, cost_quantity: 5 }])}
+            onClick={() => setRows((rs) => [...rs, { item_id: items[0].id, equipment_id: null, species_id: null, monster_level: 1, cost_item_id: defaultCost, cost_quantity: 5 }])}
             className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
           >
             ＋ 品を足す
