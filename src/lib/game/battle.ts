@@ -84,6 +84,22 @@ export type SkillDef = {
   critRate?: number | null;
   /** 特技のタイプ（Skill_Types.id）。なければタイプなし */
   typeId?: number | null;
+  /** 使った本人（自分）への効果。相手への効果がすべて終わったあとに 1 回だけ（当たらなくても） */
+  self?: SelfEffects;
+};
+
+/**
+ * 自分への効果
+ *   faint    : 使ったあと倒れる（自爆）
+ *   hpPercent: 最大 HP のこの % だけ HP が増える（マイナスで減る。反動など）
+ *   effects  : 自分にかける状態異常（耐性・反射はなし。chance の確率）
+ *   buffs    : 自分にかけるステータスアップ・デバフ解除
+ */
+export type SelfEffects = {
+  faint?: boolean;
+  hpPercent?: number | null;
+  effects?: { status_effect_id: number; chance: number }[];
+  buffs?: SkillBuff[];
 };
 
 /**
@@ -883,7 +899,43 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
           applySkillTo(s, actor, t, skill, log, random);
         }
       }
+      if (skill.self) applySelfEffects(s, actor, skill.self, log, random);
     }
+  }
+}
+
+/** 特技を使った本人への効果（状態異常 → ステータスアップ・デバフ解除 → HP → 自爆 の順）。耐性・反射はなし */
+function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log: Recorder, random: () => number) {
+  if (actor.fainted) return;
+  for (const eff of self.effects ?? []) {
+    const def = s.statusEffects[eff.status_effect_id];
+    if (!def || actor.fainted || random() * 100 >= eff.chance) continue;
+    if (def.effect_type !== "stat_down" || !def.stat) {
+      applyAilment(actor, def, log, random);
+      continue;
+    }
+    const before = actor.downs[def.stat];
+    actor.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
+    log.fx({ kind: "down", target: actor.key, stat: def.stat, stages: actor.downs[def.stat], changed: actor.downs[def.stat] !== before });
+    log.push(
+      actor.downs[def.stat] === before ? `${actor.name} の ${def.name} はこれ以上効かない。` : `${actor.name} に ${def.name}！（${actor.downs[def.stat]} 段階）`,
+    );
+  }
+  if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
+  const pct = self.hpPercent ?? 0;
+  if (pct > 0 && !actor.fainted) {
+    const healed = Math.min(Math.max(1, Math.floor((actor.stats.hp * pct) / 100)), actor.stats.hp - actor.hp);
+    actor.hp += healed;
+    log.push(`${actor.name} の HP が ${healed} 回復した。`);
+    log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
+  }
+  if (pct < 0 && !actor.fainted) {
+    log.push(`${actor.name} は反動を受けた！`);
+    damage(s, actor, Math.min(actor.hp, Math.max(1, Math.floor((actor.stats.hp * -pct) / 100))), log, {}, random);
+  }
+  if (self.faint && !actor.fainted) {
+    log.push(`${actor.name} は力を使い果たした！`);
+    damage(s, actor, actor.hp, log, {}, random);
   }
 }
 
@@ -973,7 +1025,11 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
 
 /** 特技のステータスアップ・デバフ解除を 1 体に（耐性・反射はなし。chance の確率でかかる） */
 function applyBuffs(s: BattleState, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
-  for (const b of skill.buffs ?? []) {
+  applyBuffList(s, target, skill.buffs ?? [], log, random);
+}
+
+function applyBuffList(s: BattleState, target: Fighter, list: SkillBuff[], log: Recorder, random: () => number) {
+  for (const b of list) {
     if (target.fainted) return;
     if (random() * 100 >= b.chance) {
       log.push(`${target.name} には効果がなかった。`);
@@ -1239,6 +1295,37 @@ function buffValue(s: BattleState, target: Fighter, skill: SkillDef): number {
 }
 
 /**
+ * 自分への効果の見込み（自動の行動用）。gain: ステータスアップなどの価値 / cost: 自爆・反動・自分にかかる状態異常で失うもの。
+ * 自爆は「今の HP の 1.5 倍」を失うとみる（HP が減っているほど使いやすい）
+ */
+function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter | undefined): { gain: number; cost: number } {
+  const self = skill.self;
+  if (!self) return { gain: 0, cost: 0 };
+  const gain = self.buffs?.length ? buffValue(s, actor, { ...skill, buffs: self.buffs }) : 0;
+  const pct = self.hpPercent ?? 0;
+  let cost = self.faint ? actor.hp * 1.5 : 0;
+  if (pct < 0) cost += Math.min(actor.hp, (actor.stats.hp * -pct) / 100);
+  const healGain = pct > 0 ? Math.min((actor.stats.hp * pct) / 100, actor.stats.hp - actor.hp) : 0;
+  // 動けなくなる・特技が使えなくなるなどは、自分の通常攻撃 何回ぶんかを失うとみる
+  const fight = foe ? Math.max(1, estimateDamage(s, actor, foe, FIGHT)) : 0;
+  for (const eff of self.effects ?? []) {
+    const def = s.statusEffects[eff.status_effect_id];
+    if (!def) continue;
+    const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
+    const loss =
+      def.effect_type === "stat_down"
+        ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3
+        : def.effect_type === "paralysis" || def.effect_type === "sleep"
+          ? fight * turns
+          : def.effect_type === "poison"
+            ? ((actor.stats.hp * (def.value ?? 0)) / 100) * turns
+            : fight * turns * 0.3;
+    cost += loss * (eff.chance / 100);
+  }
+  return { gain: gain + healGain, cost };
+}
+
+/**
  * 自動の行動: 使える特技（MP が足りるもの）と「戦う」から、いちばん効果的なものと相手を選ぶ。同じくらいなら MP を使わない方。
  * 作戦（actor.tactic）で方針を変え、オートスイッチ（actor.autoOff）で切った特技は使わない
  *   ・とくぎつかうな: 「戦う」だけ / MPつかうな: MP を使わない特技と「戦う」だけ
@@ -1260,17 +1347,19 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
       .filter((sk) => tactic !== "no_mp" || mpCostOf(actor, sk) === 0),
   ];
 
-  // 候補（特技と相手）ごとに、見込みの内訳を出す
-  const candidates: { skill: SkillDef; target?: string; parts: ValueParts; mp: number }[] = [];
+  // 候補（特技と相手）ごとに、見込みの内訳を出す。自分への効果は、ステータスアップなどを足し、自爆・反動などのぶんを引く
+  const candidates: { skill: SkillDef; target?: string; parts: ValueParts; mp: number; cost: number }[] = [];
   for (const skill of usable) {
     const pool = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
     if (pool.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    const self = selfValue(s, actor, skill, foes[0]);
+    const withSelf = (p: ValueParts): ValueParts => ({ ...p, buff: p.buff + self.gain });
     if (skill.target === "enemy" || skill.target === "ally") {
-      for (const t of pool) candidates.push({ skill, target: t.key, parts: skillValueParts(s, actor, t, skill), mp });
+      for (const t of pool) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
     } else {
       const parts = pool.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
-      candidates.push({ skill, parts, mp });
+      candidates.push({ skill, parts: withSelf(parts), mp, cost: self.cost });
     }
   }
   if (candidates.length === 0) return null;
@@ -1289,7 +1378,7 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
   const score = (c: (typeof candidates)[number]) =>
-    (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.mp * 0.01;
+    (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.cost - c.mp * 0.01;
   const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
   return best.skill.id === 0
     ? { actor: actor.key, type: "fight", target: best.target }

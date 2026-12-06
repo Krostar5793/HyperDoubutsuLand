@@ -690,3 +690,60 @@ describe("新しい状態異常（混乱・毒・封印・麻痺・耐性低下�
     expect(t2.fighters.find((f) => f.key === "a1")!.ailments).toEqual({});
   });
 });
+
+describe("自爆と、自分への効果", () => {
+  const boom: SkillDef = { ...fire, id: 50, name: "じばく", element_id: null, power: 300, mp_cost: 0, target: "all_enemies", self: { faint: true } };
+  const reckless: SkillDef = {
+    ...fire, id: 51, name: "すてみ", element_id: null, mp_cost: 0,
+    self: {
+      hpPercent: -25,
+      effects: [{ status_effect_id: 10, chance: 100 }],
+      buffs: [{ kind: "stat_up", stat: "spd", percent: 30, turnsMin: 2, turnsMax: 2, chance: 100 }],
+    },
+  };
+  const make = (skills: SkillDef[], allies = [ally(1, { stats: stats({ spd: 99 }), skillIds: skills.map((k) => k.id) }), ally(2)]) =>
+    createBattle({ allies, enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }) }), enemy(2, { stats: stats({ hp: 999, spd: 1 }) })], skills, statusEffects: effects, boss: false });
+
+  it("自爆: 相手全体にダメージを与えたあと、自分は倒れる（スタンバイがいれば出てくる）", () => {
+    const st = make([boom]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 50 }, { actor: "a2", type: "defend" }], mid);
+    const me = t.fighters.find((f) => f.key === "a1")!;
+    expect(me.fainted).toBe(true);
+    expect(t.fighters.filter((f) => f.side === "enemy").every((f) => f.hp < 999)).toBe(true);
+    const lines = t.log[0].join();
+    expect(lines.indexOf("力を使い果たした")).toBeGreaterThan(lines.indexOf("敵2 に"));
+  });
+
+  it("自爆で最後の味方が倒れたら負け", () => {
+    const st = make([boom], [ally(1, { stats: stats({ spd: 99 }), skillIds: [50] })]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 50 }], mid);
+    expect(t.result).toBe("lost");
+  });
+
+  it("相手を攻撃したあと、自分に反動・ステータスダウン・ステータスアップ（耐性は関係ない）", () => {
+    const st = make([reckless], [ally(1, { stats: stats({ spd: 99 }), skillIds: [51], statusResist: { "10": "immune" } })]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 51, target: "e1" }], mid);
+    const me = t.fighters.find((f) => f.key === "a1")!;
+    // 敵の攻撃のぶんも減るので、反動 25 以上
+    expect(me.hp).toBeLessThanOrEqual(75);
+    expect(me.downs.atk).toBe(1);
+    expect(me.buffs?.spd?.percent).toBe(30);
+    expect(t.fighters.find((f) => f.key === "e1")!.downs.atk).toBe(0);
+    expect(t.log[0].join()).toContain("反動");
+  });
+
+  it("当たらなくても自分への効果はかかる。自分を回復することもできる", () => {
+    const drain: SkillDef = { ...fire, id: 52, name: "はずれ", accuracy: 0, mp_cost: 0, self: { hpPercent: 50 } };
+    const st = make([drain], [ally(1, { stats: stats({ spd: 99 }), skillIds: [52], hp: 10 })]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 52, target: "e1" }], () => 0.99);
+    expect(t.log[0].join()).toContain("当たらなかった");
+    expect(t.log[0].join()).toContain("HP が 50 回復した");
+  });
+
+  it("AI: HP が多いうちは自爆しにくい", () => {
+    const st = make([boom]);
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    me.tactic = "balanced";
+    expect(autoCommand(st, me)?.type).toBe("fight");
+  });
+});

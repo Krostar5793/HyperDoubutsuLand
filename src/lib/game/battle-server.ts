@@ -64,7 +64,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
   if (skillIds.length === 0) return [];
   const [skills, effects, buffs] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
-    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance").in("skill_id", skillIds),
+    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
   ]);
   return rows(skills).map((s) => ({
@@ -83,23 +83,47 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
     effects: rows(effects)
-      .filter((e) => e.skill_id === s.id)
+      .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs)
-      .filter((b) => b.skill_id === s.id)
-      .map((b): SkillBuff =>
-        b.kind === "cure"
-          ? { kind: "cure", stats: (b.stats ?? []) as DownStat[], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) }
-          : {
-              kind: "stat_up",
-              stat: b.stat as DownStat,
-              percent: Number(b.percent),
-              turnsMin: b.turns_min ?? 1,
-              turnsMax: b.turns_max ?? b.turns_min ?? 1,
-              chance: Number(b.chance),
-            },
-      ),
+      .filter((b) => b.skill_id === s.id && !b.to_self)
+      .map(toSkillBuff),
+    // 使った本人（自分）への効果
+    ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self)),
   }));
+}
+
+type BuffRow = Database["public"]["Tables"]["Skill_Buffs"]["Row"];
+
+function toSkillBuff(b: BuffRow): SkillBuff {
+  return b.kind === "cure"
+    ? { kind: "cure", stats: (b.stats ?? []) as DownStat[], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) }
+    : {
+        kind: "stat_up",
+        stat: b.stat as DownStat,
+        percent: Number(b.percent),
+        turnsMin: b.turns_min ?? 1,
+        turnsMax: b.turns_max ?? b.turns_min ?? 1,
+        chance: Number(b.chance),
+      };
+}
+
+/** 自分への効果（なければ何も足さない） */
+function selfEffectsOf(
+  s: { self_faint: boolean; self_hp_percent: number | null },
+  effects: { status_effect_id: number; chance: number }[],
+  buffs: BuffRow[],
+): { self?: SkillDef["self"] } {
+  const hpPercent = s.self_hp_percent === null ? null : Number(s.self_hp_percent);
+  if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
+  return {
+    self: {
+      faint: s.self_faint,
+      hpPercent,
+      effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+      buffs: buffs.map(toSkillBuff),
+    },
+  };
 }
 
 /** 同じ名前が複数いるときに A / B / C… を付ける */

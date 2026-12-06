@@ -21788,7 +21788,41 @@ function act(s, actor, c, log, random, extra = false) {
           applySkillTo(s, actor, t, skill, log, random);
         }
       }
+      if (skill.self) applySelfEffects(s, actor, skill.self, log, random);
     }
+  }
+}
+function applySelfEffects(s, actor, self2, log, random) {
+  if (actor.fainted) return;
+  for (const eff of self2.effects ?? []) {
+    const def = s.statusEffects[eff.status_effect_id];
+    if (!def || actor.fainted || random() * 100 >= eff.chance) continue;
+    if (def.effect_type !== "stat_down" || !def.stat) {
+      applyAilment(actor, def, log, random);
+      continue;
+    }
+    const before = actor.downs[def.stat];
+    actor.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
+    log.fx({ kind: "down", target: actor.key, stat: def.stat, stages: actor.downs[def.stat], changed: actor.downs[def.stat] !== before });
+    log.push(
+      actor.downs[def.stat] === before ? `${actor.name} の ${def.name} はこれ以上効かない。` : `${actor.name} に ${def.name}！（${actor.downs[def.stat]} 段階）`
+    );
+  }
+  if (self2.buffs?.length) applyBuffList(s, actor, self2.buffs, log, random);
+  const pct = self2.hpPercent ?? 0;
+  if (pct > 0 && !actor.fainted) {
+    const healed = Math.min(Math.max(1, Math.floor(actor.stats.hp * pct / 100)), actor.stats.hp - actor.hp);
+    actor.hp += healed;
+    log.push(`${actor.name} の HP が ${healed} 回復した。`);
+    log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
+  }
+  if (pct < 0 && !actor.fainted) {
+    log.push(`${actor.name} は反動を受けた！`);
+    damage(s, actor, Math.min(actor.hp, Math.max(1, Math.floor(actor.stats.hp * -pct / 100))), log, {}, random);
+  }
+  if (self2.faint && !actor.fainted) {
+    log.push(`${actor.name} は力を使い果たした！`);
+    damage(s, actor, actor.hp, log, {}, random);
   }
 }
 function applySkillTo(s, actor, target, skill, log, random) {
@@ -21862,7 +21896,10 @@ function applySkillTo(s, actor, target, skill, log, random) {
   applyBuffs(s, target, skill, log, random);
 }
 function applyBuffs(s, target, skill, log, random) {
-  for (const b of skill.buffs ?? []) {
+  applyBuffList(s, target, skill.buffs ?? [], log, random);
+}
+function applyBuffList(s, target, list, log, random) {
+  for (const b of list) {
     if (target.fainted) return;
     if (random() * 100 >= b.chance) {
       log.push(`${target.name} には効果がなかった。`);
@@ -22068,6 +22105,24 @@ function buffValue(s, target, skill) {
   }
   return v;
 }
+function selfValue(s, actor, skill, foe) {
+  const self2 = skill.self;
+  if (!self2) return { gain: 0, cost: 0 };
+  const gain = self2.buffs?.length ? buffValue(s, actor, { ...skill, buffs: self2.buffs }) : 0;
+  const pct = self2.hpPercent ?? 0;
+  let cost = self2.faint ? actor.hp * 1.5 : 0;
+  if (pct < 0) cost += Math.min(actor.hp, actor.stats.hp * -pct / 100);
+  const healGain = pct > 0 ? Math.min(actor.stats.hp * pct / 100, actor.stats.hp - actor.hp) : 0;
+  const fight = foe ? Math.max(1, estimateDamage(s, actor, foe, FIGHT)) : 0;
+  for (const eff of self2.effects ?? []) {
+    const def = s.statusEffects[eff.status_effect_id];
+    if (!def) continue;
+    const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
+    const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : fight * turns * 0.3;
+    cost += loss * (eff.chance / 100);
+  }
+  return { gain: gain + healGain, cost };
+}
 function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -22083,18 +22138,20 @@ function autoCommand(s, actor) {
     const pool2 = skill.target === "self" ? [actor] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
     if (pool2.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    const self2 = selfValue(s, actor, skill, foes[0]);
+    const withSelf = (p) => ({ ...p, buff: p.buff + self2.gain });
     if (skill.target === "enemy" || skill.target === "ally") {
-      for (const t of pool2) candidates.push({ skill, target: t.key, parts: skillValueParts(s, actor, t, skill), mp });
+      for (const t of pool2) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self2.cost });
     } else {
       const parts = pool2.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
-      candidates.push({ skill, parts, mp });
+      candidates.push({ skill, parts: withSelf(parts), mp, cost: self2.cost });
     }
   }
   if (candidates.length === 0) return null;
   const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) ? "heal" : null;
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
-  const score = (c) => (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.mp * 0.01;
+  const score = (c) => (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.cost - c.mp * 0.01;
   const best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
   return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
@@ -22318,7 +22375,7 @@ async function loadSkillDefs(supabase, skillIds) {
   if (skillIds.length === 0) return [];
   const [skills, effects, buffs] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
-    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance").in("skill_id", skillIds),
+    supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order")
   ]);
   return rows(skills).map((s) => ({
@@ -22336,18 +22393,33 @@ async function loadSkillDefs(supabase, skillIds) {
     hitsOnly: s.hits_only,
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
-    effects: rows(effects).filter((e) => e.skill_id === s.id).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
-    buffs: rows(buffs).filter((b) => b.skill_id === s.id).map(
-      (b) => b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
-        kind: "stat_up",
-        stat: b.stat,
-        percent: Number(b.percent),
-        turnsMin: b.turns_min ?? 1,
-        turnsMax: b.turns_max ?? b.turns_min ?? 1,
-        chance: Number(b.chance)
-      }
-    )
+    effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+    buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
+    // 使った本人（自分）への効果
+    ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self))
   }));
+}
+function toSkillBuff(b) {
+  return b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
+    kind: "stat_up",
+    stat: b.stat,
+    percent: Number(b.percent),
+    turnsMin: b.turns_min ?? 1,
+    turnsMax: b.turns_max ?? b.turns_min ?? 1,
+    chance: Number(b.chance)
+  };
+}
+function selfEffectsOf(s, effects, buffs) {
+  const hpPercent = s.self_hp_percent === null ? null : Number(s.self_hp_percent);
+  if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
+  return {
+    self: {
+      faint: s.self_faint,
+      hpPercent,
+      effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+      buffs: buffs.map(toSkillBuff)
+    }
+  };
 }
 function distinguishNames(fighters) {
   const counts = /* @__PURE__ */ new Map();

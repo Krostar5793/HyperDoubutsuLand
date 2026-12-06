@@ -11,6 +11,8 @@ export type BuffPayload = {
   turns_min: number | null;
   turns_max: number | null;
   chance: number;
+  /** true なら特技の相手ではなく、使った本人（自分）にかける */
+  to_self?: boolean;
 };
 
 const STATS = [
@@ -30,6 +32,9 @@ type Ailment = { id: number; name: string };
 
 /** 1 つの説明（例: 攻撃 +30%（2〜4 ターン）/ 攻撃ダウン・防御ダウン・毒を治す） */
 function describeBuff(b: BuffPayload, ailments: Ailment[]) {
+  return `${b.to_self ? "自分に: " : ""}${describeBuffBody(b, ailments)}`;
+}
+function describeBuffBody(b: BuffPayload, ailments: Ailment[]) {
   const chance = b.chance < 100 ? `（${b.chance}%）` : "";
   if (b.kind === "cure") {
     const names = [
@@ -59,12 +64,16 @@ export function BuffsEditor({
     <section className="space-y-2 text-sm">
       <h3 className="font-semibold">
         ステータスアップ・デバフ解除{" "}
-        <span className="text-xs font-normal opacity-60">（特技の対象にかかる。耐性・反射はなし。重ねると % は足し算で上限 +100%、ターン数は長い方）</span>
+        <span className="text-xs font-normal opacity-60">（特技の相手か、使った自分にかかる。耐性・反射はなし。重ねると % は足し算で上限 +100%、ターン数は長い方）</span>
       </h3>
       {value.length === 0 && <p className="text-xs opacity-60">なし</p>}
       {value.map((b, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
-          <select value={b.kind} onChange={(e) => update(i, e.target.value === "cure" ? { ...CURE } : { ...STAT_UP })} className={box}>
+          <select value={b.to_self ? "self" : "target"} onChange={(e) => update(i, { ...b, to_self: e.target.value === "self" })} className={box}>
+            <option value="target">相手に</option>
+            <option value="self">自分に</option>
+          </select>
+          <select value={b.kind} onChange={(e) => update(i, { ...(e.target.value === "cure" ? CURE : STAT_UP), to_self: b.to_self })} className={box}>
             <option value="stat_up">ステータスアップ</option>
             <option value="cure">デバフ解除</option>
           </select>

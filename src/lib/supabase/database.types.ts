@@ -941,14 +941,14 @@ isOneToOne: false
                   ]
                 },"Skill_Buffs": {
                   Row: {
-                    "chance": number,"id": number,"kind": string,"percent": number | null,"skill_id": number,"sort_order": number,"stat": string | null,"stats": (string)[] | null,"status_ids": (number)[] | null,"turns_max": number | null,"turns_min": number | null
+                    "chance": number,"id": number,"kind": string,"percent": number | null,"skill_id": number,"sort_order": number,"stat": string | null,"stats": (string)[] | null,"status_ids": (number)[] | null,"to_self": boolean,"turns_max": number | null,"turns_min": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance"?: number,"id"?: never,"kind": string,"percent"?: number | null,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                    "chance"?: number,"id"?: never,"kind": string,"percent"?: number | null,"skill_id": number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"to_self"?: boolean,"turns_max"?: number | null,"turns_min"?: number | null
                   }
                   Update: {
-                    "chance"?: number,"id"?: never,"kind"?: string,"percent"?: number | null,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null
+                    "chance"?: number,"id"?: never,"kind"?: string,"percent"?: number | null,"skill_id"?: number,"sort_order"?: number,"stat"?: string | null,"stats"?: (string)[] | null,"status_ids"?: (number)[] | null,"to_self"?: boolean,"turns_max"?: number | null,"turns_min"?: number | null
                   }
                   Relationships: [
                     {
@@ -961,14 +961,14 @@ isOneToOne: false
                   ]
                 },"Skill_Effects": {
                   Row: {
-                    "chance": number,"skill_id": number,"status_effect_id": number
+                    "chance": number,"skill_id": number,"status_effect_id": number,"to_self": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance"?: number,"skill_id": number,"status_effect_id": number
+                    "chance"?: number,"skill_id": number,"status_effect_id": number,"to_self"?: boolean
                   }
                   Update: {
-                    "chance"?: number,"skill_id"?: number,"status_effect_id"?: number
+                    "chance"?: number,"skill_id"?: number,"status_effect_id"?: number,"to_self"?: boolean
                   }
                   Relationships: [
                     {
@@ -1057,14 +1057,14 @@ isOneToOne: false
                   ]
                 },"Skills": {
                   Row: {
-                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"mp_cost": number,"name": string | null,"power": number,"skill_type_id": number | null,"slot_cost": number,"target": string
+                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"mp_cost": number,"name": string | null,"power": number,"self_faint": boolean,"self_hp_percent": number | null,"skill_type_id": number | null,"slot_cost": number,"target": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
                   }
                   Update: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_cost"?: number,"target"?: string
                   }
                   Relationships: [
                     {

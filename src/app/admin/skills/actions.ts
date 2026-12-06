@@ -24,9 +24,14 @@ export type SkillPayload = {
   crit_rate: number | null;
   /** 特技のタイプ（空ならタイプなし） */
   skill_type_id: number | null;
+  /** 使ったあと、自分は倒れる（自爆） */
+  self_faint: boolean;
+  /** 使ったあと、自分の HP が最大 HP のこの % だけ増える（マイナスで減る）。null ならなし */
+  self_hp_percent: number | null;
 };
 
-export type SkillEffectPayload = { status_effect_id: number; chance: number };
+/** 追加効果（to_self なら、使った本人にかける） */
+export type SkillEffectPayload = { status_effect_id: number; chance: number; to_self?: boolean };
 export type { PassivePayload } from "./PassiveEffectsEditor";
 import type { PassivePayload } from "./PassiveEffectsEditor";
 import type { BuffPayload } from "./BuffsEditor";

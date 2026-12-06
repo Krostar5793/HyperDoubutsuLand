@@ -37,6 +37,8 @@ const NEW_SKILL: EditorSkill = {
   hits_only: false,
   crit_rate: null,
   skill_type_id: null,
+  self_faint: false,
+  self_hp_percent: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -102,6 +104,8 @@ export function SkillEditor({
       hits_only: rest.hits_only,
       crit_rate: rest.crit_rate,
       skill_type_id: rest.skill_type_id,
+      self_faint: rest.self_faint,
+      self_hp_percent: rest.self_hp_percent,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -360,10 +364,21 @@ export function SkillEditor({
 
             {/* 追加効果 */}
             <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
-              <h3 className="font-semibold">追加効果（当たったとき、確率で状態異常にする）</h3>
+              <h3 className="font-semibold">
+                追加効果{" "}
+                <span className="text-xs font-normal opacity-60">（「相手に」は当たったとき確率で状態異常にする。「自分に」は使ったあと確率で自分にかかる。耐性・反射はなし）</span>
+              </h3>
               {draft.effects.length === 0 && <p className="text-xs opacity-60">なし</p>}
               {draft.effects.map((ef, i) => (
                 <div key={i} className="flex items-center gap-2">
+                  <select
+                    value={ef.to_self ? "self" : "target"}
+                    onChange={(e) => set("effects", draft.effects.map((x, j) => (j === i ? { ...x, to_self: e.target.value === "self" } : x)))}
+                    className={`${box} shrink-0`}
+                  >
+                    <option value="target">相手に</option>
+                    <option value="self">自分に</option>
+                  </select>
                   <select
                     value={ef.status_effect_id}
                     onChange={(e) =>
@@ -402,6 +417,33 @@ export function SkillEditor({
               ) : (
                 <p className="text-xs opacity-60">状態異常（Status_Effects）がまだありません。</p>
               )}
+            </section>
+
+            {/* 自分への効果（自爆・反動など） */}
+            <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
+              <h3 className="font-semibold">
+                使ったあと自分に{" "}
+                <span className="text-xs font-normal opacity-60">（相手への効果がすべて終わったあとに 1 回。当たらなくてもかかる。状態異常・ステータスアップは上の「自分に」で設定）</span>
+              </h3>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-1">
+                  HP
+                  <input
+                    type="number"
+                    min={-100}
+                    max={100}
+                    value={draft.self_hp_percent ?? ""}
+                    onChange={(e) => set("self_hp_percent", e.target.value === "" || Number(e.target.value) === 0 ? null : Math.min(100, Math.max(-100, Math.trunc(num(e.target.value)))))}
+                    placeholder="0"
+                    className={`${box} w-20`}
+                  />
+                  <span className="text-xs opacity-70">% （最大 HP に対して。マイナスで減る＝反動、プラスで回復）</span>
+                </label>
+                <label className="flex items-center gap-1 font-semibold text-red-700 dark:text-red-400">
+                  <input type="checkbox" checked={draft.self_faint} onChange={(e) => set("self_faint", e.target.checked)} />
+                  自爆（使ったあと自分は倒れる）
+                </label>
+              </div>
             </section>
 
             {draft.id && (

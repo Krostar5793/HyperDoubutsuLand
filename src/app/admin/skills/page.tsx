@@ -11,7 +11,7 @@ export default function SkillsPage() {
     const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }, { data: skillTypes }] =
       await Promise.all([
         supabase.from("Skills").select("*").order("id"),
-        supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance"),
+        supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self"),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name, effect_type, stat, stages").order("id"),
         supabase.from("Species_Skills").select("skill_id, Monster_Species(name)"),
@@ -40,9 +40,11 @@ export default function SkillsPage() {
       hits_only: s.hits_only,
       crit_rate: s.crit_rate === null ? null : Number(s.crit_rate),
       skill_type_id: s.skill_type_id,
+      self_faint: s.self_faint,
+      self_hp_percent: s.self_hp_percent === null ? null : Number(s.self_hp_percent),
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
-        .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+        .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance), to_self: e.to_self })),
       passives: (passives ?? [])
         .filter((p) => p.skill_id === s.id)
         .map((p) => ({
@@ -71,6 +73,7 @@ export default function SkillsPage() {
           turns_min: b.turns_min,
           turns_max: b.turns_max,
           chance: Number(b.chance),
+          to_self: b.to_self,
         })),
       usedBy: (speciesSkills ?? [])
         .filter((x) => x.skill_id === s.id)
