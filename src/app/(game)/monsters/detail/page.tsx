@@ -117,13 +117,15 @@ function MonsterDetailContent() {
           .select("id, plus, monster_id, equipment:Equipments(name, growth_per_level, image_path, effects:Equipment_Effects(*))")
           .eq("owner_id", user.id)
           .order("obtained_at"),
-        parentIds.length ? supabase.from("Monster_Species").select("id, name").in("id", parentIds) : Promise.resolve({ data: [] }),
+        parentIds.length ? supabase.from("Monster_Species").select("id, name, rank, image_path").in("id", parentIds) : Promise.resolve({ data: [] }),
       ]);
       // 合成で生まれた個体の両親（4体合成の手がかり）
-      const parentName = (sid: number | null) => (parentRows.data ?? []).find((x) => x.id === sid)?.name ?? "？";
-      const parents = m.parent_a_species_id != null && m.parent_b_species_id != null
-        ? `${parentName(m.parent_a_species_id)} × ${parentName(m.parent_b_species_id)}`
-        : null;
+      const parentOf = (sid: number) => {
+        const x = (parentRows.data ?? []).find((r) => r.id === sid);
+        return { name: x?.name ?? "（図鑑から消えたモンスター）", rank: x?.rank ?? null, imagePath: x?.image_path ?? null };
+      };
+      const parents =
+        m.parent_a_species_id != null && m.parent_b_species_id != null ? [parentOf(m.parent_a_species_id), parentOf(m.parent_b_species_id)] : null;
       const owned: OwnedEquipment[] = (equipments.data ?? [])
         .filter((e) => e.equipment)
         .map((e) => ({
@@ -191,7 +193,6 @@ function MonsterDetailContent() {
                     {species.name}
                     {species.rank && ` / ランク ${species.rank}`} / サイズ {size} / {SLOT_LABEL(m.party_slot, m.in_storage)}
                   </p>
-                  {parents && <p className="text-xs opacity-60">両親: {parents}</p>}
                   <p className="mt-1 font-semibold">
                     Lv {m.level} <span className="text-sm font-normal opacity-70">/ 上限 {m.level_cap}</span>
                   </p>
@@ -201,6 +202,31 @@ function MonsterDetailContent() {
                 </div>
               </section>
               {species.description && <p className="text-sm">{species.description}</p>}
+              <section>
+                <h2 className="mb-2 font-bold">両親</h2>
+                {parents ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {parents.map((p, i) => (
+                      <div key={i} className="contents">
+                        {i > 0 && <span className="text-xl font-bold opacity-60">×</span>}
+                        <div className="flex items-center gap-2 rounded-lg border border-black/10 px-3 py-2 dark:border-white/15">
+                          <MonsterImage imagePath={p.imagePath} name={p.name} size={48} />
+                          <div>
+                            <p className="font-semibold">{p.name}</p>
+                            {p.rank && <p className="text-xs opacity-70">ランク {p.rank}</p>}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm opacity-60">
+                    {m.source === "fusion"
+                      ? "記録がありません（両親を記録するようになる前に合成で生まれたモンスターです）"
+                      : "なし（合成で生まれたモンスターではありません）"}
+                  </p>
+                )}
+              </section>
               <section>
                 <h2 className="mb-2 font-bold">特技</h2>
                 {skills.length === 0 ? (
