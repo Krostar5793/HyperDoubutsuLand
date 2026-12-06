@@ -1,4 +1,4 @@
-import { chanceBonus, critBonus, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { accuracyBonus, chanceBonus, critBonus, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -146,9 +146,10 @@ export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef): 
 }
 
 /** 命中率（%。攻撃は、相手の回避率のぶん下がる。0〜100） */
-export function hitRateOf(actor: Pick<Fighter, "side">, target: Pick<Fighter, "side" | "evasion">, skill: SkillDef): number {
+export function hitRateOf(actor: Pick<Fighter, "side" | "skillMods">, target: Pick<Fighter, "side" | "evasion">, skill: SkillDef): number {
   const evade = skill.category === "attack" && actor.side !== target.side ? (target.evasion ?? 0) : 0;
-  return Math.min(100, Math.max(0, skill.accuracy - evade));
+  // パッシブ特技・装備の命中率のぶんを足す
+  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) - evade));
 }
 
 /**

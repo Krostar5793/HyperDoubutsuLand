@@ -44,6 +44,7 @@ function reset(type: string, elements: Named[], statusEffects: Named[], skillTyp
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
     case "evasion":
     case "crit_rate":
+    case "accuracy":
       return { ...EMPTY, effect_type: type, stat: null, value: 10 };
     case "multi_action":
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 1, max_count: 2 };
@@ -69,7 +70,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
             ? "category"
             : "all";
   // 「戦う」（通常攻撃）を選べるのは、威力の変化と複数回ヒットだけ（消費 MP・付与率は「戦う」にはない）
-  const canFight = p.effect_type === "skill_power" || p.effect_type === "multi_hit" || p.effect_type === "crit_rate";
+  const canFight = p.effect_type === "skill_power" || p.effect_type === "multi_hit" || p.effect_type === "crit_rate" || p.effect_type === "accuracy";
   const none = { target_skill_id: null, target_element_id: null, target_category: null };
   return (
     <span className="flex items-center gap-1">
@@ -362,14 +363,16 @@ export function PassiveEffectsEditor({
                 </span>
               </>
             )}
-            {(p.effect_type === "evasion" || p.effect_type === "crit_rate") && (
+            {(p.effect_type === "evasion" || p.effect_type === "crit_rate" || p.effect_type === "accuracy") && (
               <>
                 <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
                   {p.effect_type === "evasion"
                     ? "攻撃の命中率からこのぶん引く（命中 100% の攻撃は、回避 20 なら 80%）。マイナスで当たりやすくなる"
-                    : "会心率に足す（標準は 5%。特技ごとに変えられる）。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"}
+                    : p.effect_type === "accuracy"
+                      ? "特技の命中率に足す（0〜100%。相手の回避率はこのあとで引く。命中 70% の特技に +20 なら 90%）。マイナスで外れやすくなる。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"
+                      : "会心率に足す（標準は 5%。特技ごとに変えられる）。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"}
                 </span>
               </>
             )}
@@ -389,7 +392,8 @@ export function PassiveEffectsEditor({
             p.effect_type === "skill_power" ||
             p.effect_type === "skill_chance" ||
             p.effect_type === "multi_hit" ||
-            p.effect_type === "crit_rate") && (
+            p.effect_type === "crit_rate" ||
+            p.effect_type === "accuracy") && (
             <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} />
           )}
           <p className="text-xs opacity-70">→ {describePassive({ ...p, skill_id: 0 }, names)}</p>

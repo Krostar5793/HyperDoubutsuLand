@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accuracyBonus,
   applyPassiveResist,
   applyPassiveStats,
   chanceBonus,
@@ -208,6 +209,13 @@ describe("回避率・会心率の効果", () => {
     expect(critBonus(fireOnly, { id: 0, element_id: null, category: "attack" })).toBe(0);
     expect(describePassive(row({ effect_type: "crit_rate", value: 20 }))).toBe("すべての特技と「戦う」の会心率 +20%");
     expect(describePassive(row({ effect_type: "evasion", value: 10 }))).toBe("攻撃の回避率 +10%");
+  });
+
+  it("命中率: 対象を選べ、すべて・攻撃なら「戦う」にも効く", () => {
+    const all = skillModsOf([row({ effect_type: "accuracy", value: 15 }), row({ effect_type: "accuracy", value: -5, target_element_id: 1 })]);
+    expect(accuracyBonus(all, { id: 0, element_id: null, category: "attack" })).toBe(15);
+    expect(accuracyBonus(all, fire)).toBe(10);
+    expect(describePassive(row({ effect_type: "accuracy", value: 15 }))).toBe("すべての特技と「戦う」の命中率 +15%");
   });
 });
 

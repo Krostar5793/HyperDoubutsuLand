@@ -29,7 +29,7 @@ export type PassiveRow = {
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
 export type SkillMod = {
-  kind: "mp" | "power" | "chance" | "hits" | "crit";
+  kind: "mp" | "power" | "chance" | "hits" | "crit" | "accuracy";
   mode: "percent" | "fixed";
   value: number;
   skillId?: number;
@@ -78,6 +78,11 @@ function matchesWithFight(m: SkillMod, skill: { id: number; element_id: number |
 /** 会心率に足すポイント（パッシブ特技・装備。「戦う」も すべて・攻撃 のときに含む） */
 export function critBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+
+/** 命中率に足すポイント（パッシブ特技・装備。対象は会心率と同じ。「戦う」も すべて・攻撃 のときに含む） */
+export function accuracyBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+  return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 
 /** 攻撃の回避率（ポイント。パッシブ特技・装備の evasion の合計） */
@@ -214,7 +219,7 @@ export function stepResist(level: ResistanceLevelCode, n: number): ResistanceLev
 }
 
 export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
-  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit" };
+  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit", accuracy: "accuracy" };
   return passives
     .filter((p) => p.effect_type in kinds)
     .map((p) => ({
@@ -343,7 +348,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -387,6 +392,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   perica_rate: "ペリーカが増える（パーティ全体）",
   evasion: "回避率",
   crit_rate: "会心率",
+  accuracy: "命中率",
   multi_action: "複数回行動",
   multi_hit: "複数回ヒット",
 };
@@ -445,10 +451,11 @@ export function describePassive(
       return `パーティが得るペリーカ ${sign(v)}%`;
     case "evasion":
       return `攻撃の回避率 ${sign(v)}%`;
-    case "crit_rate": {
+    case "crit_rate":
+    case "accuracy": {
       const who =
         p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
-      return `${who}の会心率 ${sign(v)}%`;
+      return `${who}の${p.effect_type === "accuracy" ? "命中率" : "会心率"} ${sign(v)}%`;
     }
     case "multi_action":
     case "multi_hit": {

@@ -8,6 +8,7 @@ import {
   enemyExp,
   createBattle,
   effectiveStat,
+  hitRateOf,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -745,5 +746,21 @@ describe("自爆と、自分への効果", () => {
     const me = st.fighters.find((f) => f.key === "a1")!;
     me.tactic = "balanced";
     expect(autoCommand(st, me)?.type).toBe("fight");
+  });
+});
+
+describe("命中率（パッシブ特技・装備）", () => {
+  it("特技の命中率 + 命中率のポイント − 相手の回避率（0〜100%）", () => {
+    const shaky: SkillDef = { ...fire, accuracy: 70 };
+    const st = createBattle({ allies: [ally(1)], enemies: [enemy(1)], skills: [shaky], statusEffects: [], boss: false });
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    const foe = st.fighters.find((f) => f.key === "e1")!;
+    expect(hitRateOf(me, foe, shaky)).toBe(70);
+    me.skillMods = [{ kind: "accuracy", mode: "fixed", value: 20 }];
+    expect(hitRateOf(me, foe, shaky)).toBe(90);
+    foe.evasion = 30;
+    expect(hitRateOf(me, foe, shaky)).toBe(60);
+    me.skillMods = [{ kind: "accuracy", mode: "fixed", value: 80 }];
+    expect(hitRateOf(me, foe, shaky)).toBe(100);
   });
 });
