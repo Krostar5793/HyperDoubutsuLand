@@ -21,8 +21,8 @@ const RULES = [{ code: "E", fusion_rankup_level_sum: 50 }, { code: "D", fusion_r
 describe("fusionCandidates", () => {
   it("属性は親のどちらか、ランクは低い方とちょうど同じ", () => {
     const c = fusionCandidates(parent("a", ALL[0]), parent("b", ALL[3]), ALL, [], RULES);
-    // 火 E + 水 D → 火か水の E
-    expect(c.map((x) => x.speciesId).sort()).toEqual([1, 2]);
+    // 火 E + 水 D → 火か水の E（と、親と同じ種族の 4）
+    expect(c.map((x) => x.speciesId).sort()).toEqual([1, 2, 4]);
     expect(c.every((x) => x.kind === "normal")).toBe(true);
   });
   it("属性なしの親がいれば、属性なしも候補", () => {
@@ -46,6 +46,12 @@ describe("fusionCandidates", () => {
     // 親にいなければ出ない
     const other = fusionCandidates(parent("a", ALL[2]), parent("b", ALL[2]), ALL, [], RULES);
     expect(other.some((x) => x.speciesId === 7)).toBe(false);
+  });
+  it("親と同じ種族は、属性・ランク・通常は選べないかに関係なく、いつでも候補", () => {
+    // 種8（水 S・通常は選べない）＋ 種1（火 E）→ 低い方のランク E の候補に加えて、親の 種8 も
+    const c = fusionCandidates(parent("a", ALL[7]), parent("b", ALL[0]), ALL, [], RULES);
+    expect(c.find((x) => x.speciesId === 8)?.kind).toBe("normal");
+    expect(c.find((x) => x.speciesId === 1)?.kind).toBe("normal");
   });
   it("特別な組み合わせ（親の順番は問わない。通常は選べない種族も出る）", () => {
     const recipes = [{ parent_a_species_id: 2, parent_b_species_id: 1, child_species_id: 8 }];

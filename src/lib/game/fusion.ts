@@ -5,9 +5,9 @@ import { RANKS, type Rank } from "./ranks";
  * 合成のルール（サーバー側で検証・計算に使う。画面の表示にも使う）
  *
  *   ・親は Lv10 以上の 2 体（同じ種族どうしも可）
+ *   ・親と同じ種族は、いつでも候補（属性・ランク・fusion_selectable に関係なく。育て直せるように）
  *   ・子の候補: 属性が親のどちらかと同じ（属性なしの親がいれば属性なしも）で、
- *              ランクが親の低い方とちょうど同じもの（Monster_Species.fusion_selectable = true のもの。
- *              false でも、親のどちらかと同じ種族なら候補になる。特別な組み合わせで生まれた種族も、合成で育て直せるように）
+ *              ランクが親の低い方とちょうど同じもの（Monster_Species.fusion_selectable = true のもの）
  *   ・親が同じランクで、レベル合計が Ranks.fusion_rankup_level_sum 以上なら、1 つ上のランクも候補
  *   ・特別な組み合わせ（Fusion_Recipes）なら、その子も候補（fusion_selectable に関係なく）
  *   ・4体合成（Fusion_Quad_Recipes）: 2 体それぞれの両親（祖父母）の組み合わせが合えば、その子も候補。
@@ -101,6 +101,12 @@ export function fusionCandidates(
   const add = (s: FusionSpecies, kind: FusionCandidate["kind"]) => {
     if (!result.has(s.id)) result.set(s.id, { speciesId: s.id, kind });
   };
+
+  // 親と同じ種族は、いつでも候補（属性・ランクに関係なく）
+  for (const p of [a.species, b.species]) {
+    const s = allSpecies.find((x) => x.id === p.id);
+    if (s) add(s, "normal");
+  }
 
   // 通常の候補にできるか（fusion_selectable が false でも、親と同じ種族なら）
   const selectable = (s: FusionSpecies) => s.fusion_selectable || s.id === a.species.id || s.id === b.species.id;
