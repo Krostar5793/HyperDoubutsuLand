@@ -442,14 +442,6 @@ export function BattleView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auto, hold, teamTactic, busy, playing, waiting, state, error]);
 
-  // 全員が行動できない（麻痺・眠り・混乱）ときは、そのままターンを進める
-  useEffect(() => {
-    if (auto !== "off" || hold || field.length > 0 || busy || playing || waiting || state.result || error) return;
-    const t = setTimeout(() => send([]), 900);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, hold, busy, playing, waiting, state, error]);
-
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [state.log.length]);
@@ -653,6 +645,23 @@ export function BattleView({
             </button>
           )}
         </>
+      ) : field.length === 0 && !state.result ? (
+        // 全員が行動できない（麻痺・眠り・混乱）: 自分でターンを進めるか、逃げる
+        <div className="space-y-2">
+          <p className="font-bold">みんな動けない！</p>
+          <ul className="text-sm opacity-80">
+            {fieldOf(state, "ally").map((f) => (
+              <li key={f.key}>
+                {f.name}: {Object.values(f.ailments ?? {}).map((a) => a.name).filter(Boolean).join("・") || "動けない"}
+              </li>
+            ))}
+          </ul>
+          <div className="grid grid-cols-2 gap-2">
+            <CommandButton onClick={() => send([])}>ようすを見る</CommandButton>
+            {canFlee && <CommandButton onClick={flee}>{fleeLabel}</CommandButton>}
+          </div>
+          <p className="text-xs opacity-70">「ようすを見る」でターンが進みます（麻痺・眠りは自分の番で数え、混乱のモンスターは勝手に攻撃します）。</p>
+        </div>
       ) : null}
 
       <div className="mt-auto space-y-2 border-t border-black/10 pt-2 dark:border-white/15">
