@@ -5,7 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import type { BattleState } from "@/lib/game/battle";
 import type { StepEvent } from "@/lib/game/explore";
 import type { ScreenLayout } from "@/lib/ui/types";
-import { GuideModal, type Guide } from "@/components/GuideModal";
+import type { Guide } from "@/components/GuideModal";
+import { ScenePlayer } from "@/components/scene/ScenePlayer";
+import { markSceneSeen, type AreaScene, type SceneData } from "@/lib/game/scenes";
+import { createClient } from "@/lib/supabase/client";
 import { StarterPicker, type StarterOption } from "@/components/StarterPicker";
 import { chooseStarterAction } from "../../welcome/actions";
 import { loadBoardAction } from "../../monsters/actions";
@@ -82,6 +85,7 @@ export function ExpeditionRunner({
   initialBattle,
   initialItems,
   names,
+  scenes,
 }: {
   expeditionId: string;
   areaName: string;
@@ -96,18 +100,40 @@ export function ExpeditionRunner({
   layouts: { battle: ScreenLayout; guide: ScreenLayout };
   /** チュートリアル中なら、ガイドと最初のモンスターの候補 */
   tutorial: { guides: Record<string, Guide>; starterOptions: StarterOption[] } | null;
+  /** シーン: チュートリアルの場面ごとのシーン（tutorial.intro など）・エリアの中のシーン・プレイヤーの名前 */
+  scenes: { tutorial: Record<string, SceneData>; area: AreaScene[]; player: string };
 }) {
   const t = useText();
-  // チュートリアルのガイド（表示待ちの列）と、すでに見たガイド
-  const [guideQueue, setGuideQueue] = useState<Guide[]>(() =>
-    tutorial && initial.log.length === 0 ? (["intro", "explore"].map((k) => tutorial.guides[k]).filter(Boolean)) : [],
-  );
+  // すでに見せたエリアの中のシーン（同じ探索の中では 1 回だけ）
+  const playedArea = useRef(new Set<AreaScene>());
+  // 表示待ちのシーン（チュートリアルのガイド・エリアの中のシーン）。先頭から順に見せる
+  const [sceneQueue, setSceneQueue] = useState<SceneData[]>(() => [
+    ...(tutorial && initial.log.length === 0 ? ["intro", "explore"].flatMap((k) => tutorialScene(k)) : []),
+    ...(initial.log.length === 0 ? areaScenes((a) => a.timing === "start") : []),
+  ]);
+  /** チュートリアルの場面のシーン（シーンがなければ、ガイドの文章を 1 行のシーンにする） */
+  function tutorialScene(key: string): SceneData[] {
+    if (!tutorial) return [];
+    const scene = scenes.tutorial[`tutorial.${key}`];
+    if (scene) return [scene];
+    const g = tutorial.guides[key];
+    return g ? [{ id: -1, name: g.title, lines: [{ name: g.title, imagePath: null, position: "center", characterId: null, text: g.body }] }] : [];
+  }
+  /** エリアの中のシーン（同じ探索の中では 1 回だけ） */
+  function areaScenes(match: (a: AreaScene) => boolean): SceneData[] {
+    const list = scenes.area.filter((a) => match(a) && !playedArea.current.has(a));
+    list.forEach((a) => playedArea.current.add(a));
+    return list.map((a) => a.scene);
+  }
+  const queueScenes = (list: SceneData[]) => {
+    if (list.length) setSceneQueue((q) => [...q, ...list]);
+  };
   const shown = useRef(new Set<string>(["intro", "explore"]));
   const showGuides = (...keys: string[]) => {
     if (!tutorial) return;
-    const next = keys.filter((k) => !shown.current.has(k) && tutorial.guides[k]);
+    const next = keys.filter((k) => !shown.current.has(k));
     next.forEach((k) => shown.current.add(k));
-    if (next.length) setGuideQueue((q) => [...q, ...next.map((k) => tutorial.guides[k])]);
+    queueScenes(next.flatMap((k) => tutorialScene(k)));
   };
   const [needStarter, setNeedStarter] = useState(false);
   // ポーズ中の編成パネル
@@ -129,7 +155,13 @@ export function ExpeditionRunner({
 
   // 自動で 1 マスずつ進める（ポーズ中・戦闘中・通信中・エラー時は止める）
   useEffect(() => {
-    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || guideQueue.length) return;
+    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || sceneQueue.length) return;
+    // 次のマスに着いたときのシーン（マスのできごとの前に見せる）
+    const arrive = areaScenes((a) => a.timing === "square" && a.position === position + 1);
+    if (arrive.length) {
+      queueScenes(arrive);
+      return;
+    }
     const timer = setTimeout(async () => {
       setBusy(true);
       const res = await advanceAction(expeditionId);
@@ -155,6 +187,8 @@ export function ExpeditionRunner({
         if (b.state) {
           setBattle({ id: r.battleId, state: b.state });
           showGuides("battle");
+          // ボスの前のシーン
+          if (b.state.boss) queueScenes(areaScenes((a) => a.timing === "boss"));
         }
         else setError(b.error ?? "戦闘を読み込めませんでした");
       }
@@ -162,10 +196,11 @@ export function ExpeditionRunner({
     }, STEP_INTERVAL);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, paused, busy, error, battle, summary, needStarter, guideQueue.length, expeditionId]);
+  }, [status, paused, busy, error, battle, summary, needStarter, sceneQueue.length, position, expeditionId]);
 
-  // チュートリアルの終わり
+  // チュートリアルの終わり・クリアしたときのシーン
   useEffect(() => {
+    if (status === "cleared" && !battle && !summary) queueScenes(areaScenes((a) => a.timing === "clear"));
     if (status !== "exploring" && !battle) showGuides("party", "finish");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, battle]);
@@ -204,13 +239,16 @@ export function ExpeditionRunner({
     showGuides("recruit");
   };
 
-  const guide = guideQueue[0] ?? null;
-  const guideModal = guide && (
-    <GuideModal
-      guide={guide}
-      layout={layouts.guide}
-      onClose={() => setGuideQueue((q) => q.slice(1))}
-      buttonLabel={guideQueue.length > 1 ? "次へ" : "閉じる"}
+  const current = sceneQueue[0] ?? null;
+  const guideModal = current && (
+    <ScenePlayer
+      key={`${sceneQueue.length}-${current.id}-${current.name}`}
+      scene={current}
+      player={scenes.player}
+      onEnd={() => {
+        if (current.id > 0) markSceneSeen(createClient(), current.id).catch(() => {});
+        setSceneQueue((q) => q.slice(1));
+      }}
     />
   );
 
@@ -287,6 +325,7 @@ export function ExpeditionRunner({
           title={`${areaName} — ${battle.state.boss ? "ボス戦" : "戦闘"}`}
           result={resultPanel}
           canFlee={!tutorial}
+          hold={!!current}
           onFinished={onBattleFinished}
         />
         {guideModal}

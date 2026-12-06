@@ -158,6 +158,7 @@ export function BattleView({
   title,
   result,
   canFlee = true,
+  hold = false,
   onFinished,
   transport,
   fleeLabel = "逃げる",
@@ -176,6 +177,8 @@ export function BattleView({
   result: React.ReactNode;
   /** 「逃げる」を出すか（チュートリアルでは出さない） */
   canFlee?: boolean;
+  /** シーンを見せている間など、オートで進めない */
+  hold?: boolean;
   onFinished: (details: Record<string, unknown>, state: BattleState) => void;
   /** やりとりの方法（省略すると探索の戦闘） */
   transport?: BattleTransport;
@@ -423,7 +426,7 @@ export function BattleView({
 
   // オート: ラッシュは全員「戦う」（狙いはランダム）。作戦どおりは、モンスターごとの作戦とオートスイッチで選ぶ
   useEffect(() => {
-    if (auto === "off" || busy || playing || waiting || state.result || error) return;
+    if (auto === "off" || hold || busy || playing || waiting || state.result || error) return;
     const t = setTimeout(
       () =>
         send(
@@ -437,15 +440,15 @@ export function BattleView({
     );
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, teamTactic, busy, playing, waiting, state, error]);
+  }, [auto, hold, teamTactic, busy, playing, waiting, state, error]);
 
   // 全員が行動できない（麻痺・眠り・混乱）ときは、そのままターンを進める
   useEffect(() => {
-    if (auto !== "off" || field.length > 0 || busy || playing || waiting || state.result || error) return;
+    if (auto !== "off" || hold || field.length > 0 || busy || playing || waiting || state.result || error) return;
     const t = setTimeout(() => send([]), 900);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, busy, playing, waiting, state, error]);
+  }, [auto, hold, busy, playing, waiting, state, error]);
 
   useEffect(() => {
     logEnd.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });

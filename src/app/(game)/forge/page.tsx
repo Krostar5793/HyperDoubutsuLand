@@ -1,5 +1,6 @@
 "use client";
 
+import { TriggerScene } from "@/components/scene/TriggerScene";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { loadPassiveNames } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
@@ -47,6 +48,7 @@ export default function ForgePage() {
   return (
     <GameScreen screen="forge">
       <ForgeContent />
+      <TriggerScene trigger="forge.open" />
     </GameScreen>
   );
 }

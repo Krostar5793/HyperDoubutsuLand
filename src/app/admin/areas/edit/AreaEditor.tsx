@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { MonsterImage } from "@/components/MonsterImage";
+import { AREA_SCENE_TIMINGS, type AreaSceneTiming } from "@/lib/game/scenes";
 import { deleteAreaAction, saveAreaAction, type AreaPayload } from "../actions";
 
 type Square = AreaPayload["squares"][number];
@@ -40,6 +41,7 @@ export function AreaEditor({
   items,
   currencies,
   playingCount,
+  scenes,
 }: {
   areaId: number;
   initial: AreaPayload;
@@ -47,6 +49,8 @@ export function AreaEditor({
   items: { id: number; name: string }[];
   currencies: { code: string; name: string; short_name: string }[];
   playingCount: number;
+  /** 選べるシーン（管理画面「シーン」で作る） */
+  scenes: { id: number; name: string }[];
 }) {
   const router = useRouter();
   const [data, setData] = useState<AreaPayload>(initial);
@@ -464,6 +468,66 @@ export function AreaEditor({
               </section>
             );
           })}
+
+          {/* ---------------- シーン ---------------- */}
+          <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">
+            <h2 className="mb-1 font-bold">シーン（テキストと立ち絵）</h2>
+            <p className="mb-2 text-xs opacity-70">
+              探索の途中で会話を出します。シーンは管理画面の「シーン」で作ります。「マスに着いたとき」はそのマスのできごとの前に出ます。同じ探索の中では 1 回だけ出ます。
+            </p>
+            {scenes.length === 0 ? (
+              <p className="text-sm opacity-60">まだシーンがありません（「シーン」の画面で作れます）</p>
+            ) : (
+              <>
+                <ul className="space-y-1 text-sm">
+                  {(data.scenes ?? []).map((x, i) => {
+                    const set = (patch: Partial<typeof x>) =>
+                      edit((d) => ({ ...d, scenes: (d.scenes ?? []).map((y, j) => (j === i ? { ...y, ...patch } : y)) }));
+                    return (
+                      <li key={i} className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={x.timing}
+                          onChange={(ev) => {
+                            const timing = ev.target.value as AreaSceneTiming;
+                            set({ timing, position: timing === "square" ? (x.position ?? 1) : null });
+                          }}
+                          className={input}
+                        >
+                          {Object.entries(AREA_SCENE_TIMINGS).map(([k, v]) => (
+                            <option key={k} value={k}>{v}</option>
+                          ))}
+                        </select>
+                        {x.timing === "square" && (
+                          <span className="flex items-center gap-1">
+                            {num(x.position ?? 1, (v) => set({ position: Math.max(1, Math.min(data.squares.length || 1, v)) }), "w-16", 1)}
+                            マス目
+                          </span>
+                        )}
+                        <select value={x.scene_id} onChange={(ev) => set({ scene_id: Number(ev.target.value) })} className={`${input} min-w-0 flex-1`}>
+                          {scenes.map((sc) => (
+                            <option key={sc.id} value={sc.id}>{sc.name}</option>
+                          ))}
+                        </select>
+                        <label className="flex items-center gap-1">
+                          <input type="checkbox" checked={x.once} onChange={(ev) => set({ once: ev.target.checked })} />
+                          最初の 1 回だけ
+                        </label>
+                        <button onClick={() => edit((d) => ({ ...d, scenes: (d.scenes ?? []).filter((_, j) => j !== i) }))} className="text-red-600 underline">
+                          削除
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button
+                  onClick={() => edit((d) => ({ ...d, scenes: [...(d.scenes ?? []), { timing: "start", position: null, scene_id: scenes[0].id, once: true }] }))}
+                  className="mt-2 rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
+                >
+                  ＋ シーンを足す
+                </button>
+              </>
+            )}
+          </section>
 
           {/* ---------------- ボス ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">

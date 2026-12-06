@@ -1,5 +1,6 @@
 "use client";
 
+import { TriggerScene } from "@/components/scene/TriggerScene";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { loadPassiveNames } from "@/lib/game/equipment";
 import type { PassiveRow } from "@/lib/game/passives";
@@ -74,6 +75,7 @@ export default function ShopPage() {
   return (
     <GameScreen screen="shop">
       <ShopContent />
+      <TriggerScene trigger="shop.open" />
     </GameScreen>
   );
 }

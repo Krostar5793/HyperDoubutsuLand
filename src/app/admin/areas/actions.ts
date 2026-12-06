@@ -27,6 +27,8 @@ export type AreaPayload = {
     max_quantity: number;
   }[];
   bosses: { species_id: number; level: number }[];
+  /** エリアの中で出すシーン（省略すると変えない） */
+  scenes?: { timing: "start" | "square" | "boss" | "clear"; position: number | null; scene_id: number; once: boolean }[];
 };
 
 /** エリアをまとめて保存する（DB 関数が管理者かどうかを確認する）。id が null なら新しく作る */
@@ -40,6 +42,10 @@ export async function saveAreaAction(id: number | null, payload: AreaPayload): P
     p_bosses: payload.bosses as never,
   });
   if (error) return { error: error.message };
+  if (payload.scenes) {
+    const res = await createClient().rpc("save_area_scenes", { p_area_id: data as number, p_scenes: payload.scenes as never });
+    if (res.error) return { error: `シーンを保存できませんでした: ${res.error.message}` };
+  }
   notifyChanged();
   return { id: data as number };
 }

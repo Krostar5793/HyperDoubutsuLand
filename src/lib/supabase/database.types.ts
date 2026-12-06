@@ -107,6 +107,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Area_Scenes": {
+                  Row: {
+                    "area_id": number,"id": number,"once": boolean,"position": number | null,"scene_id": number,"sort_order": number,"timing": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id": number,"id"?: number,"once"?: boolean,"position"?: number | null,"scene_id": number,"sort_order"?: number,"timing": string
+                  }
+                  Update: {
+                    "area_id"?: number,"id"?: number,"once"?: boolean,"position"?: number | null,"scene_id"?: number,"sort_order"?: number,"timing"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Area_Scenes_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Area_Scenes_scene_id_fkey"
+      columns: ["scene_id"]
+isOneToOne: false
+      referencedRelation: "Scenes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Area_Squares": {
                   Row: {
                     "area_id": number,"chest_rate": number,"choice_rate": number,"item_rate": number,"monster_rate": number,"position": number
@@ -234,6 +260,40 @@ isOneToOne: false
       referencedRelation: "Expeditions"
       referencedColumns: ["id"]
     }
+                  ]
+                },"Character_Portraits": {
+                  Row: {
+                    "character_id": number,"id": number,"image_path": string | null,"label": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "character_id": number,"id"?: number,"image_path"?: string | null,"label"?: string,"sort_order"?: number
+                  }
+                  Update: {
+                    "character_id"?: number,"id"?: number,"image_path"?: string | null,"label"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Character_Portraits_character_id_fkey"
+      columns: ["character_id"]
+isOneToOne: false
+      referencedRelation: "Characters"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Characters": {
+                  Row: {
+                    "id": number,"name": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: number,"name": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "id"?: number,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
                   ]
                 },"Currencies": {
                   Row: {
@@ -705,6 +765,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Scene_Views": {
+                  Row: {
+                    "owner_id": string,"scene_id": number,"seen_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "owner_id": string,"scene_id": number,"seen_at"?: string
+                  }
+                  Update: {
+                    "owner_id"?: string,"scene_id"?: number,"seen_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Scene_Views_scene_id_fkey"
+      columns: ["scene_id"]
+isOneToOne: false
+      referencedRelation: "Scenes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"profiles": {
                   Row: {
                     "box_capacity": number,"created_at": string,"display_name": string,"id": string,"is_admin": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
@@ -749,6 +829,72 @@ isOneToOne: false
                   }
                   Update: {
                     "code"?: string,"effect"?: string,"multiplier"?: number,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"Scene_Lines": {
+                  Row: {
+                    "character_id": number | null,"portrait_id": number | null,"position": string,"scene_id": number,"sort_order": number,"speaker": string | null,"text": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "character_id"?: number | null,"portrait_id"?: number | null,"position"?: string,"scene_id": number,"sort_order": number,"speaker"?: string | null,"text"?: string
+                  }
+                  Update: {
+                    "character_id"?: number | null,"portrait_id"?: number | null,"position"?: string,"scene_id"?: number,"sort_order"?: number,"speaker"?: string | null,"text"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Scene_Lines_character_id_fkey"
+      columns: ["character_id"]
+isOneToOne: false
+      referencedRelation: "Characters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Scene_Lines_portrait_id_fkey"
+      columns: ["portrait_id"]
+isOneToOne: false
+      referencedRelation: "Character_Portraits"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Scene_Lines_scene_id_fkey"
+      columns: ["scene_id"]
+isOneToOne: false
+      referencedRelation: "Scenes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Scene_Triggers": {
+                  Row: {
+                    "once": boolean,"scene_id": number,"trigger": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "once"?: boolean,"scene_id": number,"trigger": string
+                  }
+                  Update: {
+                    "once"?: boolean,"scene_id"?: number,"trigger"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Scene_Triggers_scene_id_fkey"
+      columns: ["scene_id"]
+isOneToOne: false
+      referencedRelation: "Scenes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Scenes": {
+                  Row: {
+                    "id": number,"name": string,"note": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: number,"name": string,"note"?: string | null
+                  }
+                  Update: {
+                    "id"?: number,"name"?: string,"note"?: string | null
                   }
                   Relationships: [
                     
@@ -1204,10 +1350,16 @@ isOneToOne: false
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
+"delete_character":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
 "delete_equipment":
 { Args: { "p_id": number }; Returns: undefined
                            },
 "delete_item":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
+"delete_scene":
 { Args: { "p_id": number }; Returns: undefined
                            },
 "delete_skill":
@@ -1269,6 +1421,9 @@ isOneToOne: false
               "holders": number,"item_id": number,"total": number
             }[]
                            },
+"mark_scene_seen":
+{ Args: { "p_scene_id": number }; Returns: undefined
+                           },
 "move_monster":
 { Args: { "p_monster_id": string,"p_target_slot": number }; Returns: undefined
                            },
@@ -1292,6 +1447,12 @@ isOneToOne: false
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
                            },
+"save_area_scenes":
+{ Args: { "p_area_id": number,"p_scenes": Json }; Returns: undefined
+                           },
+"save_character":
+{ Args: { "p_character": Json,"p_id": number,"p_portraits": Json }; Returns: number
+                           },
 "save_equipment":
 { Args: { "p_effects": Json,"p_equipment": Json,"p_id": number }; Returns: number
                            },
@@ -1309,6 +1470,12 @@ isOneToOne: false
                            },
 "save_rank_growth_rates":
 { Args: { "p_rates": Json }; Returns: undefined
+                           },
+"save_scene":
+{ Args: { "p_id": number,"p_lines": Json,"p_scene": Json }; Returns: number
+                           },
+"save_scene_triggers":
+{ Args: { "p_triggers": Json }; Returns: undefined
                            },
 "save_shop":
 { Args: { "p_equipment_sell": Json,"p_item_sell": Json,"p_listing": Json }; Returns: undefined

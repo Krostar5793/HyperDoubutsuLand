@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
 import type { BattleState } from "@/lib/game/battle";
 import type { StepEvent } from "@/lib/game/explore";
+import { loadAreaScenes, loadPlayerName, loadTriggerScenes, SCENE_TRIGGERS } from "@/lib/game/scenes";
 import { loadGuides, starterOptionsForView } from "@/lib/game/tutorial-data";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
@@ -38,13 +39,22 @@ function ExpeditionPageContent() {
           // 戦闘・探索のポーズ中に使えるアイテム
           loadRunItems(),
         ]);
-      const [guides, starterOptions, battleLayout, guideLayout] = await Promise.all([
+      const [guides, starterOptions, battleLayout, guideLayout, tutorialScenes, areaScenes, player] = await Promise.all([
         area.is_tutorial ? loadGuides(supabase) : Promise.resolve({}),
         area.is_tutorial ? starterOptionsForView(supabase) : Promise.resolve([]),
         loadScreenLayoutCached(supabase, "battle"),
         loadScreenLayoutCached(supabase, "guide_window"),
+        // シーン（チュートリアルの場面ごと・エリアの中）。読めなくても探索は続ける
+        area.is_tutorial
+          ? loadTriggerScenes(supabase, SCENE_TRIGGERS.filter((t) => t.key.startsWith("tutorial.")).map((t) => t.key)).catch(() => ({}))
+          : Promise.resolve({}),
+        loadAreaScenes(supabase, area.id).catch(() => []),
+        loadPlayerName(supabase, user.id),
       ]);
-      return { exp, area, totalSquares, species, items, currencies, battle, runItems, guides, starterOptions, battleLayout, guideLayout };
+      return {
+        exp, area, totalSquares, species, items, currencies, battle, runItems, guides, starterOptions, battleLayout, guideLayout,
+        scenes: { tutorial: tutorialScenes, area: areaScenes, player },
+      };
     },
     [id],
   );
@@ -56,6 +66,7 @@ function ExpeditionPageContent() {
           key={d.exp.id}
           layouts={{ battle: d.battleLayout, guide: d.guideLayout }}
           tutorial={d.area.is_tutorial ? { guides: d.guides, starterOptions: d.starterOptions } : null}
+          scenes={d.scenes}
           expeditionId={d.exp.id}
           areaName={d.area.name}
           clearAmount={d.area.clear_amount}

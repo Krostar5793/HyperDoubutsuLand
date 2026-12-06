@@ -10,7 +10,7 @@ function AreaEditorContent() {
   const areaId = Number(useSearchParams().get("id"));
   const state = useLoad(
     async (supabase) => {
-      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }] = await Promise.all([
+      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }, { data: scenes }, { data: areaScenes }] = await Promise.all([
         supabase
           .from("Areas")
           .select(
@@ -22,17 +22,22 @@ function AreaEditorContent() {
         supabase.from("Items").select("id, name").order("id"),
         supabase.from("Currencies").select("code, name, short_name").order("sort_order"),
         supabase.from("Expeditions").select("id", { count: "exact", head: true }).eq("area_id", areaId).eq("status", "exploring"),
+        supabase.from("Scenes").select("id, name").order("name"),
+        supabase.from("Area_Scenes").select("timing, position, scene_id, once").eq("area_id", areaId).order("sort_order"),
       ]);
       if (error) throw new Error(error.message);
       if (!area) throw new Error("エリアが見つかりません");
-      return { area, species: species ?? [], items: items ?? [], currencies: currencies ?? [], playing: playing ?? 0 };
+      return {
+        area, species: species ?? [], items: items ?? [], currencies: currencies ?? [], playing: playing ?? 0,
+        scenes: scenes ?? [], areaScenes: areaScenes ?? [],
+      };
     },
     [areaId],
   );
 
   return (
     <Loaded state={state}>
-      {({ area, species, items, currencies, playing }) => (
+      {({ area, species, items, currencies, playing, scenes, areaScenes }) => (
         <AreaEditor
           key={area.id}
           areaId={area.id}
@@ -59,7 +64,9 @@ function AreaEditorContent() {
             encounters: (area.encounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
             loot: (area.loot ?? []).map((l) => ({ ...l, source: l.source as "field" | "chest", weight: Number(l.weight) })),
             bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level })),
+            scenes: areaScenes.map((x) => ({ ...x, timing: x.timing as "start" | "square" | "boss" | "clear" })),
           }}
+          scenes={scenes}
           species={species}
           items={items}
           currencies={currencies}

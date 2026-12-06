@@ -1,5 +1,6 @@
 "use client";
 
+import { TriggerScene } from "@/components/scene/TriggerScene";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { FUSION } from "@/lib/game/fusion";
 import { Loaded, useLoad, useSession } from "@/lib/session";
@@ -46,6 +47,7 @@ export default function FusionPage() {
   return (
     <GameScreen screen="fusion">
       <FusionContent />
+      <TriggerScene trigger="fusion.open" />
     </GameScreen>
   );
 }

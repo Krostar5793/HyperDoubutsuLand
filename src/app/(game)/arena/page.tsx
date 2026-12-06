@@ -1,5 +1,6 @@
 "use client";
 
+import { TriggerScene } from "@/components/scene/TriggerScene";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
@@ -27,6 +28,7 @@ export default function ArenaPage() {
   return (
     <GameScreen screen="arena">
       <ArenaContent />
+      <TriggerScene trigger="arena.open" />
     </GameScreen>
   );
 }
