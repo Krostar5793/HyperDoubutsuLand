@@ -333,7 +333,7 @@ export type BattleEffect =
   | { kind: "down"; target: string; stat: DownStat; stages: number; changed: boolean }
   | { kind: "resist"; target: string }
   | { kind: "faint"; target: string }
-  | { kind: "enter"; target: string }
+  | { kind: "enter"; target: string; replaces?: string[] }
   | { kind: "switch"; out: string; in: string }
   | { kind: "defend"; target: string }
   | { kind: "item"; target: string }
@@ -524,8 +524,17 @@ function bringReserve(s: BattleState, log: Recorder, side: Fighter["side"] = "al
     const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
     if (!next) return;
     next.onField = true;
+    // 代わりに入ったぶん、倒れたモンスターを場から外す（入ったモンスターのサイズに届くまで、枠の小さい順に）
+    const replaces: string[] = [];
+    let freed = 0;
+    for (const f of s.fighters.filter((x) => x.side === side && x.onField && x.fainted).sort((a, b) => a.slot - b.slot)) {
+      if (freed >= sizeOfFighter(next)) break;
+      f.onField = false;
+      freed += sizeOfFighter(f);
+      replaces.push(f.key);
+    }
     log.push(`${next.name} が戦いに加わった！`);
-    log.fx({ kind: "enter", target: next.key });
+    log.fx({ kind: "enter", target: next.key, ...(replaces.length ? { replaces } : {}) });
   }
 }
 
@@ -1180,7 +1189,7 @@ function damage(
   }
   if (f.hp === 0) {
     f.fainted = true;
-    f.onField = false;
+    // 倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve）
     log.push(`${f.name} は倒れた！`);
     log.fx({ kind: "faint", target: f.key });
     bringReserve(s, log, f.side);

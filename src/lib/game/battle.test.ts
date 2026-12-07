@@ -421,7 +421,7 @@ describe("演出用の記録（events）", () => {
     expect(effects).toContainEqual({ kind: "reflect", target: "e1" });
     expect(effects).toContainEqual(expect.objectContaining({ kind: "damage", target: "a1", via: "reflected", hp: 0 }));
     expect(effects).toContainEqual({ kind: "faint", target: "a1" });
-    expect(effects).toContainEqual({ kind: "enter", target: "a5" });
+    expect(effects).toContainEqual({ kind: "enter", target: "a5", replaces: ["a1"] });
   });
   it("ステータスダウン・防御も記録する", () => {
     const s = runTurn(battle([ally(1, { skillIds: [2] }), ally(2)], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }, { actor: "a2", type: "defend" }], mid);
@@ -808,6 +808,21 @@ describe("スタンバイとの入れ替え", () => {
     expect(run(true)).toEqual(["a2", "a3"]);
     // 自動なら a6（サイズ 1）が入る
     expect(run(false)).toEqual(["a2", "a3", "a6"]);
+  });
+
+  it("倒れたモンスターは、スタンバイと入れ替わるまで場に残る（画面で見せるため）。入れ替わったら外れる", () => {
+    // 自動入れ替えなし: a1 が倒れても場に残る
+    const st = make(true);
+    for (const k of ["a2", "a3"]) st.fighters.find((f) => f.key === k)!.hp = 9999;
+    const t = runTurn(st, [{ actor: "a2", type: "defend" }, { actor: "a3", type: "defend" }], () => 0.01);
+    const a1 = t.fighters.find((f) => f.key === "a1")!;
+    expect(a1.fainted && a1.onField).toBe(true);
+    // 自動: a6 が入ったので a1 は場から外れる
+    const st2 = make();
+    for (const k of ["a2", "a3"]) st2.fighters.find((f) => f.key === k)!.hp = 9999;
+    const t2 = runTurn(st2, [{ actor: "a2", type: "defend" }, { actor: "a3", type: "defend" }], () => 0.01);
+    expect(t2.fighters.find((f) => f.key === "a1")!.onField).toBe(false);
+    expect(t2.events!.at(-1)!.flatMap((g) => g.effects).find((e) => e.kind === "enter")).toMatchObject({ target: "a6", replaces: ["a1"] });
   });
 
   it("自動入れ替えなしでも、全員倒れたらスタンバイが出てくる。対戦の相手から見ると入れ替わる", () => {

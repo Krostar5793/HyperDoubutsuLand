@@ -127,6 +127,11 @@ function applyEffect(view: BattleState, e: BattleEffect) {
     case "enter": {
       const f = get(e.target);
       if (f) f.onField = true;
+      // 代わりに場から外れた、倒れたモンスター
+      for (const k of e.replaces ?? []) {
+        const g = get(k);
+        if (g) g.onField = false;
+      }
       break;
     }
     case "switch": {
@@ -469,12 +474,10 @@ export function BattleView({
 
   const targetStep = step.kind === "target" ? step : null;
 
-  // 場に出ているものだけ見せる（闘技場の相手のスタンバイは見せない）。
-  // 倒れたモンスターは、倒れたばかりのあいだだけ残して（暗くなって）消える
+  // 場にいるものだけ見せる（スタンバイは見せない）。倒れたモンスターは、スタンバイと入れ替わるまで暗くして残す。
+  // 入れ替わったものも、倒れたばかりのあいだは少しだけ残す
   const shown = (side: "ally" | "enemy") =>
-    view.fighters
-      .filter((f) => f.side === side && ((f.onField && !f.fainted) || fading.has(f.key)))
-      .sort((a, b) => a.slot - b.slot);
+    view.fighters.filter((f) => f.side === side && (f.onField || fading.has(f.key))).sort((a, b) => a.slot - b.slot);
   const viewEnemies = shown("enemy");
   const viewAllies = shown("ally");
 
@@ -500,7 +503,7 @@ export function BattleView({
           f={a}
           fx={fx[a.key]}
           active={!playing && a.key === current?.key && !state.result}
-          selectable={targetStep?.side === "ally"}
+          selectable={targetStep?.side === "ally" && !a.fainted}
           onClick={() => targetStep && choose(targetStep.make(a.key))}
         />
       )}

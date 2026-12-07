@@ -21482,8 +21482,16 @@ function bringReserve(s, log, side = "ally") {
     const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
     if (!next) return;
     next.onField = true;
+    const replaces = [];
+    let freed = 0;
+    for (const f of s.fighters.filter((x) => x.side === side && x.onField && x.fainted).sort((a, b) => a.slot - b.slot)) {
+      if (freed >= sizeOfFighter(next)) break;
+      f.onField = false;
+      freed += sizeOfFighter(f);
+      replaces.push(f.key);
+    }
     log.push(`${next.name} が戦いに加わった！`);
-    log.fx({ kind: "enter", target: next.key });
+    log.fx({ kind: "enter", target: next.key, ...replaces.length ? { replaces } : {} });
   }
 }
 function enemyCommands(s, random) {
@@ -22010,7 +22018,6 @@ function damage(s, f, amount, log, extra = {}, random = Math.random) {
   }
   if (f.hp === 0) {
     f.fainted = true;
-    f.onField = false;
     log.push(`${f.name} は倒れた！`);
     log.fx({ kind: "faint", target: f.key });
     bringReserve(s, log, f.side);
