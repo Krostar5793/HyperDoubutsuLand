@@ -278,6 +278,21 @@ export function BattleView({
   );
   const fitsIn = (r: { size?: number }) => !!current && sizeOfFighter(r) <= room + sizeOfFighter(current);
 
+  /** 倒れたばかりのモンスター（倒れたことが分かるように、少しの間だけカードを残す） */
+  const [fading, setFading] = useState<Set<string>>(new Set());
+  const fadeOut = (key: string) => {
+    setFading((s) => new Set(s).add(key));
+    setTimeout(
+      () =>
+        setFading((s) => {
+          const next = new Set(s);
+          next.delete(key);
+          return next;
+        }),
+      Math.max(600, SPEEDS[speedRef.current].popup + 300),
+    );
+  };
+
   /** カードの演出を 1 つ足す（ポップアップは時間がたつと消える） */
   const addFx = (key: string, patch: (c: CardFx) => CardFx) =>
     setFx((all) => ({ ...all, [key]: patch(all[key] ?? { popups: [] }) }));
@@ -305,6 +320,7 @@ export function BattleView({
       for (const e of g.effects) {
         if (skipRef.current) break;
         applyEffect(work, e);
+        if (e.kind === "faint") fadeOut(e.target);
         setView({ ...work, fighters: work.fighters.map((f) => ({ ...f })) });
         const v = effectVisual(e);
         for (const [key, text, tone] of v.popups) popup(key, text, tone);
@@ -453,13 +469,14 @@ export function BattleView({
 
   const targetStep = step.kind === "target" ? step : null;
 
-  // 敵は場に出ているものと倒れたもの（闘技場の相手のスタンバイは見せない）
-  const viewEnemies = view.fighters.filter((f) => f.side === "enemy" && (f.onField || f.fainted));
-  const viewField = fieldOf(view, "ally").sort((a, b) => a.slot - b.slot);
-  // 演出中に倒れた味方も、倒れたことが分かるように少しの間は表示しておく
-  const viewAllies = playing
-    ? view.fighters.filter((f) => f.side === "ally" && (f.onField || (f.fainted && fx[f.key]))).sort((a, b) => a.slot - b.slot)
-    : viewField;
+  // 場に出ているものだけ見せる（闘技場の相手のスタンバイは見せない）。
+  // 倒れたモンスターは、倒れたばかりのあいだだけ残して（暗くなって）消える
+  const shown = (side: "ally" | "enemy") =>
+    view.fighters
+      .filter((f) => f.side === side && ((f.onField && !f.fainted) || fading.has(f.key)))
+      .sort((a, b) => a.slot - b.slot);
+  const viewEnemies = shown("enemy");
+  const viewAllies = shown("ally");
 
   const enemiesPanel = (
     <EnemyRow enemies={viewEnemies}>
@@ -705,14 +722,17 @@ export function BattleView({
             ))}
           </select>
         </label>
-        {allies.some((a) => !a.onField) && (
+        {allies.some((a) => !a.onField && !a.fainted) && (
           <div className="text-xs opacity-70">
-            控えの仲間:{" "}
+            スタンバイ:{" "}
             {allies
-              .filter((a) => !a.onField)
-              .map((a) => `${a.name}${a.fainted ? "（倒れている）" : ` HP${a.hp}`}`)
+              .filter((a) => !a.onField && !a.fainted)
+              .map((a) => `${a.name} HP${a.hp}`)
               .join("、")}
           </div>
+        )}
+        {allies.some((a) => a.fainted) && (
+          <div className="text-xs opacity-50">倒れた仲間: {allies.filter((a) => a.fainted).length} 体</div>
         )}
       </div>
     </div>
