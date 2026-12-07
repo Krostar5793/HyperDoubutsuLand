@@ -110,7 +110,9 @@ export function SkillTypeEditor({
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </select>
-          <span className="text-xs opacity-60">（登録のないものは普通）</span>
+          <span className="text-xs opacity-60">
+            （登録のないものは普通。吸収・反射は、属性・状態異常の耐性より優先して等倍で吸収・反射する。状態異常は反射なら反射、吸収なら無効）
+          </span>
         </div>
         {current === null ? (
           <p className="text-sm opacity-60">先にタイプを作って保存してください。</p>

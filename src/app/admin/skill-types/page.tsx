@@ -26,7 +26,7 @@ export default function SkillTypesPage() {
           types={types ?? []}
           species={species ?? []}
           resist={resist ?? []}
-          levels={(levels ?? []).filter((l) => ["weak", "normal", "resist", "adapt", "immune"].includes(l.code))}
+          levels={levels ?? []}
           usedBy={(skills ?? []).map((k) => ({ name: k.name ?? "", typeId: k.skill_type_id! }))}
         />
       </div>

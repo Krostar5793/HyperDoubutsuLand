@@ -229,12 +229,12 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-70">タイプへの耐性を</span>
                 <select value={p.level ?? "resist"} onChange={(e) => update(i, { ...p, level: e.target.value })} className={box}>
                   {levels
-                    .filter((l) => ["weak", "normal", "resist", "adapt", "immune"].includes(l.code))
+                    .filter((l) => ["weak", "normal", "resist", "adapt", "immune", "absorb", "reflect"].includes(l.code))
                     .map((l) => (
                       <option key={l.code} value={l.code}>{l.name}</option>
                     ))}
                 </select>
-                <span className="text-xs opacity-60">にする（種族の耐性より優先。ダメージとステータスダウンの付与率に効く）</span>
+                <span className="text-xs opacity-60">にする（種族の耐性より優先。ダメージと追加効果の付与率に効く。吸収・反射は、属性・状態異常の耐性より優先して等倍で吸収・反射する）</span>
               </>
             )}
             {(p.effect_type === "status_resist_step" || p.effect_type === "element_resist_step" || p.effect_type === "type_resist_step") && (

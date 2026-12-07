@@ -602,6 +602,39 @@ describe("特技のタイプへの耐性", () => {
     expect(down({})).toBe(1); // 80% > 乱数 50
     expect(down({ typeResist: { "2": "resist" } })).toBe(0); // 80 × 0.6 = 48% < 50
   });
+
+  it("タイプの吸収・反射は、属性の耐性より優先して等倍で吸収・反射する", () => {
+    // 火属性・タイプ 1 の攻撃。敵は火に弱点だが、タイプ 1 を吸収する → 弱点の倍率はかけず、等倍（40）回復
+    const fireBlow: SkillDef = { ...blow, id: 14, element_id: 1 };
+    const run = (e: Partial<FighterInput>, a: Partial<FighterInput> = {}) => {
+      const st = createBattle({
+        allies: [ally(1, { skillIds: [14], ...a })],
+        enemies: [enemy(1, { stats: stats({ hp: 999 }), hp: 500, ...e })],
+        skills: [fireBlow],
+        statusEffects: effects,
+        boss: false,
+      });
+      return runTurn(st, [{ actor: "a1", type: "skill", skillId: 14, target: "e1" }], mid);
+    };
+    const absorbed = run({ elementResist: { "1": "weak" }, typeResist: { "1": "absorb" } });
+    expect(absorbed.fighters.find((f) => f.key === "e1")!.hp).toBe(540);
+    // 敵の属性が反射でも、タイプが吸収なら吸収
+    expect(run({ elementResist: { "1": "reflect" }, typeResist: { "1": "absorb" } }).fighters.find((f) => f.key === "e1")!.hp).toBe(540);
+    // タイプが反射: 属性が吸収でも反射して、攻撃した側が等倍で受ける（属性の弱点はかけない）
+    const reflected = run({ elementResist: { "1": "absorb" }, typeResist: { "1": "reflect" } }, { elementResist: { "1": "weak" } });
+    expect(reflected.fighters.find((f) => f.key === "e1")!.hp).toBe(500);
+    expect(reflected.log[0].join()).toContain("跳ね返した");
+    expect(reflected.log[0].join()).toContain("味方1 に 40 のダメージ"); // 弱点の 80 ではなく等倍
+  });
+
+  it("タイプが反射なら、状態異常も反射する（吸収なら無効）", () => {
+    const res = (e: Partial<FighterInput>) => runTurn(make(e), [{ actor: "a1", type: "skill", skillId: 13, target: "e1" }], mid);
+    const reflected = res({ typeResist: { "2": "reflect" } });
+    expect(reflected.fighters.find((f) => f.key === "e1")!.downs.atk).toBe(0);
+    expect(reflected.fighters.find((f) => f.key === "a1")!.downs.atk).toBe(1);
+    const absorbed = res({ typeResist: { "2": "absorb" }, statusResist: { "10": "weak" } });
+    expect(absorbed.fighters.find((f) => f.key === "e1")!.downs.atk).toBe(0);
+  });
 });
 
 describe("新しい状態異常（混乱・毒・封印・麻痺・耐性低下・眠り）", () => {
