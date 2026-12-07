@@ -620,11 +620,11 @@ describe("特技のタイプへの耐性", () => {
     expect(absorbed.fighters.find((f) => f.key === "e1")!.hp).toBe(540);
     // 敵の属性が反射でも、タイプが吸収なら吸収
     expect(run({ elementResist: { "1": "reflect" }, typeResist: { "1": "absorb" } }).fighters.find((f) => f.key === "e1")!.hp).toBe(540);
-    // タイプが反射: 属性が吸収でも反射して、攻撃した側が等倍で受ける（属性の弱点はかけない）
+    // タイプが反射: 属性が吸収でも等倍で反射する。跳ね返った先は、ほかの反射と同じく自分の耐性で受ける（火に弱点なら 2 倍）
     const reflected = run({ elementResist: { "1": "absorb" }, typeResist: { "1": "reflect" } }, { elementResist: { "1": "weak" } });
     expect(reflected.fighters.find((f) => f.key === "e1")!.hp).toBe(500);
     expect(reflected.log[0].join()).toContain("跳ね返した");
-    expect(reflected.log[0].join()).toContain("味方1 に 40 のダメージ"); // 弱点の 80 ではなく等倍
+    expect(reflected.log[0].join()).toContain("味方1 に 80 のダメージ");
   });
 
   it("タイプが反射なら、状態異常も反射する（吸収なら無効）", () => {

@@ -1015,11 +1015,9 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
 
     const el = skill.element_id === null ? null : String(skill.element_id);
     // 特技のタイプが吸収・反射なら、そちらを優先する（属性の倍率はかけず、等倍で吸収・反射する）。
-    // 相手のタイプが反射なら、跳ね返った先（自分・とばっちり）もタイプの耐性だけで判定する
-    const byType = typeOverrides(typeLevelOf(s, target, skill));
+    // 跳ね返った先（自分・とばっちり）は、ほかの反射と同じく、それぞれの耐性で判定する
     const level = (f: Fighter): ResistanceLevelCode => {
       const t = typeLevelOf(s, f, skill);
-      if (byType) return t ?? "normal";
       if (typeOverrides(t)) return t;
       return lowerResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistDownOf(s, f));
     };
