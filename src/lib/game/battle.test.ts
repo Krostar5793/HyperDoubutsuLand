@@ -764,3 +764,55 @@ describe("命中率（パッシブ特技・装備）", () => {
     expect(hitRateOf(me, foe, shaky)).toBe(100);
   });
 });
+
+describe("スタンバイとの入れ替え", () => {
+  // 味方: サイズ 1 × 3（HP 1）がバトルメンバー、サイズ 4 とサイズ 1 がスタンバイ
+  const party = (withSmall = true) => [
+    ally(1, { hp: 1, stats: stats({ spd: 1 }) }),
+    ally(2, { hp: 1, stats: stats({ spd: 1 }) }),
+    ally(3, { hp: 1, stats: stats({ spd: 1 }) }),
+    ally(5, { size: 4 }),
+    ...(withSmall ? [ally(6)] : []),
+  ];
+  // 敵はとても強く、速い（全体攻撃で味方を一掃する）
+  const wipe: SkillDef = { ...fire, id: 60, element_id: null, target: "all_enemies", mp_cost: 0, power: 500 };
+  const make = (manual = false, withSmall = true) =>
+    createBattle({
+      allies: party(withSmall),
+      enemies: [enemy(1, { stats: stats({ spd: 99, int: 999, hp: 999 }), skillIds: [60] })],
+      skills: [wipe],
+      statusEffects: [],
+      boss: false,
+      manualReplace: manual ? { ally: true } : undefined,
+    });
+  // 敵は必ず全体攻撃（ランダムは 0.99 → 2 つの候補の 2 番目）
+  const hi = () => 0.99;
+
+  it("バトルメンバーが全員倒れたら、最初のバトルメンバーより大きいサイズ 4 のスタンバイも出てくる", () => {
+    // スタンバイがサイズ 4 だけ（不具合が起きていた編成）
+    const t = runTurn(make(false, false), [], hi);
+    const onField = t.fighters.filter((f) => f.side === "ally" && f.onField && !f.fainted).map((f) => f.key);
+    expect(onField).toEqual(["a5"]);
+    expect(t.result).toBeNull();
+  });
+
+  it("自動入れ替えなし: 1 体倒れても、場に誰かいるうちはスタンバイが出ない", () => {
+    // 敵の「戦う」で a1（HP 1）だけが倒れる。残りの 2 体は HP が多い
+    const run = (manual: boolean) => {
+      const st = make(manual);
+      for (const k of ["a2", "a3"]) st.fighters.find((f) => f.key === k)!.hp = 9999;
+      const t = runTurn(st, [{ actor: "a2", type: "defend" }, { actor: "a3", type: "defend" }], () => 0.01);
+      expect(t.fighters.find((f) => f.key === "a1")!.fainted).toBe(true);
+      return t.fighters.filter((f) => f.side === "ally" && f.onField && !f.fainted).map((f) => f.key).sort();
+    };
+    expect(run(true)).toEqual(["a2", "a3"]);
+    // 自動なら a6（サイズ 1）が入る
+    expect(run(false)).toEqual(["a2", "a3", "a6"]);
+  });
+
+  it("自動入れ替えなしでも、全員倒れたらスタンバイが出てくる。対戦の相手から見ると入れ替わる", () => {
+    const t = runTurn(make(true), [], hi);
+    expect(t.fighters.find((f) => f.key === "a5")!.onField).toBe(true);
+    expect(mirrorBattle(make(true)).manualReplace).toEqual({ ally: undefined, enemy: true });
+  });
+});

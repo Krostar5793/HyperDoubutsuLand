@@ -8,6 +8,7 @@ import { cardSize } from "@/lib/ui/types";
 import { BATTLE_SLOTS, STANDBY_SLOTS } from "@/lib/game/party";
 import { groupSize, PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { monsterPath, moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
+import { ManualReplaceToggle } from "./ManualReplaceToggle";
 
 export type BoardMonster = {
   id: string;
@@ -149,6 +150,7 @@ export function MonsterBoard({
 
   return (
     <div className="space-y-6">
+      <ManualReplaceToggle />
       {selectedMonster && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-600 p-3 text-sm text-white shadow">
           <span className="font-semibold">{selectedMonster.name}</span> を選択中。移動先の枠を押してください。

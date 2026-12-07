@@ -241,7 +241,12 @@ function toStatusEffectDef(e: {
 }
 
 /** 特技・状態異常・耐性の定義を読み込んで、戦闘の状態を作る */
-async function assembleBattle(supabase: Admin, allies: FighterInput[], foes: FighterInput[], opts: { boss: boolean; pvp?: boolean }) {
+async function assembleBattle(
+  supabase: Admin,
+  allies: FighterInput[],
+  foes: FighterInput[],
+  opts: { boss: boolean; pvp?: boolean; manualReplace?: { ally?: boolean; enemy?: boolean } },
+) {
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels] = await Promise.all([
@@ -257,6 +262,7 @@ async function assembleBattle(supabase: Admin, allies: FighterInput[], foes: Fig
     resistance: toResistanceTable(rows(levels) as ResistanceLevel[]),
     boss: opts.boss,
     pvp: opts.pvp,
+    manualReplace: opts.manualReplace,
   });
 }
 
@@ -309,7 +315,7 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  return assembleBattle(supabase, allies, foes, { boss });
+  return assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
 }
 
 /**
@@ -341,18 +347,30 @@ async function currentArenaSlots(supabase: Admin, ownerId: string): Promise<Aren
 }
 
 /** 2 つの陣営から対戦の戦闘を作る。同じ名前が両方にいても見分けられるように、全員まとめて A / B… を付ける */
-function assembleArena(supabase: Admin, allies: FighterInput[], foes: FighterInput[]) {
+function assembleArena(supabase: Admin, allies: FighterInput[], foes: FighterInput[], manualReplace?: { ally?: boolean; enemy?: boolean }) {
   const all = [...allies, ...foes];
   distinguishNames(all);
-  return assembleBattle(supabase, all.filter((f) => f.side === "ally"), all.filter((f) => f.side === "enemy"), { boss: false, pvp: true });
+  return assembleBattle(supabase, all.filter((f) => f.side === "ally"), all.filter((f) => f.side === "enemy"), {
+    boss: false,
+    pvp: true,
+    manualReplace,
+  });
+}
+
+/** 編成画面の「自動入れ替えなし」（profiles.manual_replace） */
+async function manualReplaceOf(supabase: Admin, userId: string): Promise<boolean> {
+  const { data } = await supabase.from("profiles").select("manual_replace").eq("id", userId).maybeSingle();
+  return !!data?.manual_replace;
 }
 
 export async function buildArenaBattle(supabase: Admin, hostId: string, guestId: string): Promise<BattleState> {
-  const [host, guest] = await Promise.all([
+  const [host, guest, hostManual, guestManual] = await Promise.all([
     currentArenaSlots(supabase, hostId).then((s) => arenaFighters(supabase, hostId, s, "ally")),
     currentArenaSlots(supabase, guestId).then((s) => arenaFighters(supabase, guestId, s, "enemy")),
+    manualReplaceOf(supabase, hostId),
+    manualReplaceOf(supabase, guestId),
   ]);
-  return assembleArena(supabase, host, guest);
+  return assembleArena(supabase, host, guest, { ally: hostManual, enemy: guestManual });
 }
 
 /**
@@ -367,7 +385,8 @@ export async function buildArenaSnapshot(supabase: Admin, ownerId: string, slots
 export async function buildArenaGhostBattle(supabase: Admin, hostId: string, snapshot: FighterInput[]): Promise<BattleState> {
   const host = await arenaFighters(supabase, hostId, await currentArenaSlots(supabase, hostId), "ally");
   const foes = snapshot.map((f) => ({ ...f, side: "enemy" as const }));
-  return assembleArena(supabase, host, foes);
+  // 相手（AI）は自動で入れ替える
+  return assembleArena(supabase, host, foes, { ally: await manualReplaceOf(supabase, hostId) });
 }
 
 export type TurnResult = {

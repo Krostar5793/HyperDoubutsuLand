@@ -21002,7 +21002,10 @@ function accuracyBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 function evasionOf(passives) {
-  return passives.filter((p) => p.effect_type === "evasion").reduce((s, p) => s + num(p.value), 0);
+  const values = passives.filter((p) => p.effect_type === "evasion").map((p) => Math.min(100, num(p.value)));
+  if (values.length === 0) return 0;
+  const hitRate = values.reduce((r, v) => r * (1 - v / 100), 1);
+  return Math.round((1 - hitRate) * 1e4) / 100;
 }
 function hitSpecOf(mods, skill) {
   const list = (mods ?? []).filter(
@@ -21420,7 +21423,8 @@ function createBattle(input) {
     result: null,
     log: [],
     events: [],
-    ...input.pvp ? { pvp: true } : {}
+    ...input.pvp ? { pvp: true } : {},
+    ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}
   };
   const sides = input.pvp ? ["ally", "enemy"] : ["ally"];
   for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
@@ -21470,7 +21474,9 @@ function fieldRoom(s, capacity = BATTLE.fieldCapacity, side = "ally") {
   return capacity - fieldOf(s, side).reduce((sum, f) => sum + sizeOfFighter(f), 0);
 }
 function bringReserve(s, log, side = "ally") {
-  const capacity = (side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity;
+  const empty = fieldOf(s, side).length === 0;
+  if (!empty && s.manualReplace?.[side]) return;
+  const capacity = empty ? BATTLE.fieldCapacity : (side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity;
   for (; ; ) {
     const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, capacity), side);
     const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
@@ -22524,7 +22530,8 @@ async function assembleBattle(supabase, allies, foes, opts) {
     statusEffects: rows(effects).map((e) => toStatusEffectDef(e)),
     resistance: toResistanceTable(rows(levels)),
     boss: opts.boss,
-    pvp: opts.pvp
+    pvp: opts.pvp,
+    manualReplace: opts.manualReplace
   });
 }
 async function buildBattle(supabase, userId, enemies, boss, carried) {
@@ -22560,7 +22567,7 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  return assembleBattle(supabase, allies, foes, { boss });
+  return assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
 }
 var ARENA_LEVEL = 50;
 async function arenaFighters(supabase, ownerId, slots, side) {
@@ -22573,17 +22580,27 @@ async function arenaFighters(supabase, ownerId, slots, side) {
 async function currentArenaSlots(supabase, ownerId) {
   return rows(await supabase.from("Arena_Party").select("slot, monster_id").eq("owner_id", ownerId).order("slot"));
 }
-function assembleArena(supabase, allies, foes) {
+function assembleArena(supabase, allies, foes, manualReplace) {
   const all = [...allies, ...foes];
   distinguishNames(all);
-  return assembleBattle(supabase, all.filter((f) => f.side === "ally"), all.filter((f) => f.side === "enemy"), { boss: false, pvp: true });
+  return assembleBattle(supabase, all.filter((f) => f.side === "ally"), all.filter((f) => f.side === "enemy"), {
+    boss: false,
+    pvp: true,
+    manualReplace
+  });
+}
+async function manualReplaceOf(supabase, userId) {
+  const { data } = await supabase.from("profiles").select("manual_replace").eq("id", userId).maybeSingle();
+  return !!data?.manual_replace;
 }
 async function buildArenaBattle(supabase, hostId, guestId) {
-  const [host, guest] = await Promise.all([
+  const [host, guest, hostManual, guestManual] = await Promise.all([
     currentArenaSlots(supabase, hostId).then((s) => arenaFighters(supabase, hostId, s, "ally")),
-    currentArenaSlots(supabase, guestId).then((s) => arenaFighters(supabase, guestId, s, "enemy"))
+    currentArenaSlots(supabase, guestId).then((s) => arenaFighters(supabase, guestId, s, "enemy")),
+    manualReplaceOf(supabase, hostId),
+    manualReplaceOf(supabase, guestId)
   ]);
-  return assembleArena(supabase, host, guest);
+  return assembleArena(supabase, host, guest, { ally: hostManual, enemy: guestManual });
 }
 async function buildArenaSnapshot(supabase, ownerId, slots) {
   return arenaFighters(supabase, ownerId, slots, "enemy");
@@ -22591,7 +22608,7 @@ async function buildArenaSnapshot(supabase, ownerId, slots) {
 async function buildArenaGhostBattle(supabase, hostId, snapshot) {
   const host = await arenaFighters(supabase, hostId, await currentArenaSlots(supabase, hostId), "ally");
   const foes = snapshot.map((f) => ({ ...f, side: "enemy" }));
-  return assembleArena(supabase, host, foes);
+  return assembleArena(supabase, host, foes, { ally: await manualReplaceOf(supabase, hostId) });
 }
 async function submitBattleTurn(supabase, userId, battleId, commands, random = Math.random) {
   const battle = one(

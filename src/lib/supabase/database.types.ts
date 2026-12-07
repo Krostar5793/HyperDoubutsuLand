@@ -913,14 +913,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "box_capacity": number,"created_at": string,"display_name": string,"id": string,"is_admin": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
+                    "box_capacity": number,"created_at": string,"display_name": string,"id": string,"is_admin": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "box_capacity"?: number,"created_at"?: string,"display_name": string,"id": string,"is_admin"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"display_name": string,"id": string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "box_capacity"?: number,"created_at"?: string,"display_name"?: string,"id"?: string,"is_admin"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"display_name"?: string,"id"?: string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -1670,6 +1670,9 @@ isOneToOne: false
                            },
 "set_arena_slot":
 { Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined
+                           },
+"set_manual_replace":
+{ Args: { "p_manual": boolean }; Returns: undefined
                            },
 "set_monster_auto":
 { Args: { "p_auto_off_skills": (number)[],"p_monster_id": string,"p_tactic": string }; Returns: undefined

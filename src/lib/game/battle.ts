@@ -300,6 +300,11 @@ export type BattleState = {
   pvp?: boolean;
   /** 対戦: 相手側の場の広さ（allyCapacity と同じ考え方） */
   enemyCapacity?: number;
+  /**
+   * 自動入れ替えなし（true の側）: バトルメンバーが倒れても、場に誰かいるうちはスタンバイを出さない
+   * （全員倒れたら出す。手動の交代はできる）。なければ自動で入れ替える
+   */
+  manualReplace?: { ally?: boolean; enemy?: boolean };
   /** 仲間になる確率を上げるアイテムの倍率（敵の key → 倍率の一覧）。その戦闘の間有効 */
   itemBoosts: Record<string, number[]>;
   /** won: 勝ち / lost: 全滅 / fled: 逃げた（探索をあきらめる） */
@@ -410,6 +415,8 @@ export function createBattle(input: {
   boss: boolean;
   /** 対戦（闘技場）。相手側もバトルメンバー（枠 1〜4）・スタンバイ（枠 5〜8）に分かれる */
   pvp?: boolean;
+  /** 自動入れ替えなしの側（BattleState.manualReplace） */
+  manualReplace?: { ally?: boolean; enemy?: boolean };
 }): BattleState {
   const make = (f: FighterInput): Fighter => {
     const hp = Math.min(f.hp ?? f.stats.hp, f.stats.hp);
@@ -435,6 +442,7 @@ export function createBattle(input: {
     log: [],
     events: [],
     ...(input.pvp ? { pvp: true } : {}),
+    ...(input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}),
   };
   // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す（探索の敵は全員が場に出る）
   const sides: Side[] = input.pvp ? ["ally", "enemy"] : ["ally"];
@@ -505,7 +513,12 @@ export function fieldRoom(s: BattleState, capacity: number = BATTLE.fieldCapacit
 
 /** 倒れたモンスターの代わりに、場の広さに収まるスタンバイを、枠の小さい順に出せるだけ出す */
 function bringReserve(s: BattleState, log: Recorder, side: Fighter["side"] = "ally") {
-  const capacity = (side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity;
+  // 場に誰もいなければ（バトルメンバーが全員倒れたら）、場の広さいっぱい（fieldCapacity）まで出す。
+  // サイズの大きいスタンバイが、最初のバトルメンバーのサイズの合計より大きくても出てこられるように
+  const empty = fieldOf(s, side).length === 0;
+  // 自動入れ替えなし: 場に誰かいるうちは出さない
+  if (!empty && s.manualReplace?.[side]) return;
+  const capacity = empty ? BATTLE.fieldCapacity : ((side === "ally" ? s.allyCapacity : s.enemyCapacity) ?? BATTLE.fieldCapacity);
   for (;;) {
     const room = fieldRoom(s, Math.min(BATTLE.fieldCapacity, capacity), side);
     const next = reservesOf(s, side).find((f) => sizeOfFighter(f) <= room);
@@ -795,6 +808,7 @@ export function mirrorBattle(state: BattleState): BattleState {
   for (const f of s.fighters) f.side = f.side === "ally" ? "enemy" : "ally";
   s.result = s.result === "won" ? "lost" : s.result === "lost" ? "won" : s.result;
   [s.allyCapacity, s.enemyCapacity] = [s.enemyCapacity, s.allyCapacity];
+  if (s.manualReplace) s.manualReplace = { ally: s.manualReplace.enemy, enemy: s.manualReplace.ally };
   return s;
 }
 
