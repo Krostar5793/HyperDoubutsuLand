@@ -2,6 +2,7 @@
 
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
+import { cardSize } from "@/lib/ui/types";
 import type { Fighter } from "@/lib/game/battle";
 import { FLASH_CLASS, POPUP_CLASS, type CardFx } from "./fx";
 
@@ -22,6 +23,8 @@ export function FighterCard({
   fx?: CardFx;
 }) {
   const { battle } = useCardLayouts();
+  // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
+  const stretch = (Math.max(1, f.size ?? 1) - 1) * (cardSize(battle).width + 8);
   return (
     <div className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
       <div key={fx?.shakeId ?? 0} className={fx?.shakeId ? "fx-shake" : ""}>
@@ -35,6 +38,7 @@ export function FighterCard({
         >
           <MonsterCardView
             layout={battle}
+            stretch={stretch}
             data={{
               name: f.name,
               speciesName: f.name.replace(/^野生の/, ""),

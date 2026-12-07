@@ -102,17 +102,34 @@ export function CardPart({ element, data }: { element: UiElement; data: CardData
 
 /**
  * UI エディタで作ったデザインでモンスターのカードを描く（ゲーム画面とエディタで共通）。
- * カードの大きさは「カードの枠」の大きさ
+ * カードの大きさは「カードの枠」の大きさ。
+ * stretch（px）を指定すると、カードを右へそのぶん伸ばす（サイズ 2 以上のモンスターを、枠いくつぶんかの幅で見せるため）。
+ *   ・カードの真ん中より右から始まる部品（レベルなど）は、そのぶん右へずらす
+ *   ・真ん中をまたぐ部品（名前・HP / MP のゲージなど）は、そのぶん長くする
+ *   ・左側だけにある部品（アイコンなど）はそのまま
  */
-export function MonsterCardView({ layout, data }: { layout: ScreenLayout; data: CardData }) {
+export function MonsterCardView({ layout, data, stretch = 0 }: { layout: ScreenLayout; data: CardData; stretch?: number }) {
   const size = cardSize(layout);
   const frame = layout.elements.find((e) => e.props.widget === "card_frame");
+  const middle = size.width / 2;
   return (
-    <div className="relative shrink-0 text-left" style={{ width: size.width, height: size.height, ...(frame ? boxStyle(frame.props) : {}) }}>
+    <div
+      className="relative shrink-0 text-left"
+      style={{ width: size.width + stretch, height: size.height, ...(frame ? boxStyle(frame.props) : {}) }}
+    >
       {layout.elements
         .filter((e) => e.props.widget !== "card_frame")
         .map((e) => {
-          const pos: React.CSSProperties = { position: "absolute", left: e.x, top: e.y, width: e.width, height: e.height, zIndex: e.z_index };
+          const shift = stretch > 0 && e.x >= middle ? stretch : 0;
+          const grow = stretch > 0 && e.x < middle && e.x + e.width > middle ? stretch : 0;
+          const pos: React.CSSProperties = {
+            position: "absolute",
+            left: e.x + shift,
+            top: e.y,
+            width: e.width + grow,
+            height: e.height,
+            zIndex: e.z_index,
+          };
           if (e.type === "widget") {
             return (
               <div key={e.id} style={pos}>

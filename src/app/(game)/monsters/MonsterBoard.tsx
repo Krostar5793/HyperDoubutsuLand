@@ -94,11 +94,15 @@ export function MonsterBoard({
   // カードのデザインは UI エディタの「カード: 編成・一覧のモンスター」
   const { monster: cardLayout } = useCardLayouts();
   const size = cardSize(cardLayout);
-  const card = (m: BoardMonster) => (
+  /** 枠の間隔（px。gap-2） */
+  const GAP = 8;
+  /** wide: バトル・スタンバイの枠では、サイズのぶん横に伸ばす（サイズ 2 なら枠 2 つぶん） */
+  const card = (m: BoardMonster, wide = false) => (
     <span className="relative block">
       <MonsterCardView
         layout={cardLayout}
         data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
+        stretch={wide ? (m.size - 1) * (size.width + GAP) : 0}
       />
       {m.size > 1 && (
         <span className="pointer-events-none absolute -left-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white shadow">
@@ -193,8 +197,12 @@ export function MonsterBoard({
               サイズ {groupSize(party, group.battle)} / {PARTY_SIZE_LIMIT}
             </span>
           </h2>
-          <div className="flex flex-wrap gap-2">
-            {group.slots.map((slot) => {
+          <div className="flex flex-nowrap gap-2">
+            {(() => {
+              // サイズのぶん枠を使って見せる。空きの枠は、残りのサイズのぶんだけ見せる（大きいモンスターの上に重ねられないように）
+              let emptyLeft = PARTY_SIZE_LIMIT - groupSize(party, group.battle);
+              return group.slots.filter((slot) => bySlot.has(slot) || emptyLeft-- > 0);
+            })().map((slot) => {
               const m = bySlot.get(slot);
               const isSelected = m && m.id === selected;
               // サイズが収まらない枠は、選べないことがわかるようにする
@@ -216,7 +224,7 @@ export function MonsterBoard({
                   }`}
                 >
                   {m ? (
-                    card(m)
+                    card(m, true)
                   ) : (
                     <span
                       className="flex items-center justify-center rounded-xl border border-dashed border-black/20 text-sm opacity-50 dark:border-white/20"
