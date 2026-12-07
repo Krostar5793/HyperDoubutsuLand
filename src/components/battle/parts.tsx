@@ -107,10 +107,12 @@ export function BattleLogList({ log, endRef }: { log: string[][]; endRef?: React
 
 /** 敵（横に並べる） */
 export function EnemyRow({ enemies, children }: { enemies: Fighter[]; children: (f: Fighter) => React.ReactNode }) {
-  return <div className="flex flex-wrap gap-2">{enemies.map(children)}</div>;
+  // いつも横一列（入りきらなければ横にスクロール）
+  return <div className="flex flex-nowrap gap-2 overflow-x-auto [&>*]:shrink-0">{enemies.map(children)}</div>;
 }
 
 /** 味方（横に並べる） */
 export function AllyRow({ allies, children }: { allies: Fighter[]; children: (f: Fighter) => React.ReactNode }) {
-  return <div className="flex flex-wrap gap-2">{allies.map(children)}</div>;
+  // いつも横一列（入りきらなければ横にスクロール）
+  return <div className="flex flex-nowrap gap-2 overflow-x-auto [&>*]:shrink-0">{allies.map(children)}</div>;
 }
