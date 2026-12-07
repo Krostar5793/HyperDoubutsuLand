@@ -53,7 +53,7 @@ function MonsterDetailContent() {
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
       const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
-        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id").in("id", ids) : Promise.resolve({ data: [] }),
+        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name").order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
@@ -235,7 +235,7 @@ function MonsterDetailContent() {
                   <ul className="space-y-1">
                     {skills.map((k) => {
                       const passive = k.category === "passive";
-                      const mp = modifiedMpCost(mods, { ...k, mp_cost: k.mp_cost });
+                      const mp = modifiedMpCost(mods, { ...k, mp_cost: k.mp_cost, typeId: k.skill_type_id });
                       return (
                         <li key={k.id} className="rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/15">
                           <div className="flex items-center gap-2">

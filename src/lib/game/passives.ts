@@ -35,6 +35,8 @@ export type SkillMod = {
   skillId?: number;
   elementId?: number;
   category?: string;
+  /** 特技のタイプ（Skill_Types.id） */
+  typeId?: number;
   /** hits のみ: 最小・最大回数（value は追加の確率 %） */
   min?: number;
   max?: number;
@@ -69,19 +71,19 @@ export function multiActionOf(passives: PassiveRow[]): CountSpec | null {
 
 /** その特技のヒット数の決め方（multi_hit）。「戦う」は対象が すべて・攻撃 のときに含む。なければ null（1 回） */
 /** 「戦う」も対象にする効果（複数回ヒット・会心率）の対象の判定: 「戦う」は対象が すべて・攻撃・「戦う」のとき */
-function matchesWithFight(m: SkillMod, skill: { id: number; element_id: number | null; category: string }) {
+function matchesWithFight(m: SkillMod, skill: SkillRef) {
   return skill.id === 0
-    ? m.skillId === undefined && m.elementId === undefined && (m.category === undefined || m.category === "attack" || m.category === "fight")
+    ? m.skillId === undefined && m.elementId === undefined && m.typeId === undefined && (m.category === undefined || m.category === "attack" || m.category === "fight")
     : modMatches(m, skill);
 }
 
 /** 会心率に足すポイント（パッシブ特技・装備。「戦う」も すべて・攻撃 のときに含む） */
-export function critBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+export function critBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 
 /** 命中率に足すポイント（パッシブ特技・装備。対象は会心率と同じ。「戦う」も すべて・攻撃 のときに含む） */
-export function accuracyBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+export function accuracyBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 
@@ -97,7 +99,7 @@ export function evasionOf(passives: PassiveRow[]) {
   return Math.round((1 - hitRate) * 10000) / 100;
 }
 
-export function hitSpecOf(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }): CountSpec | null {
+export function hitSpecOf(mods: SkillMod[] | undefined, skill: SkillRef): CountSpec | null {
   const list = (mods ?? []).filter(
     (m) =>
       m.kind === "hits" &&
@@ -236,22 +238,27 @@ export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
       ...(p.target_skill_id !== null ? { skillId: p.target_skill_id } : {}),
       ...(p.target_element_id !== null ? { elementId: p.target_element_id } : {}),
       ...(p.target_category !== null ? { category: p.target_category } : {}),
+      ...(p.skill_type_id != null ? { typeId: p.skill_type_id } : {}),
       ...(p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}),
     }));
 }
 
 /** その特技が強化の対象か（「戦う」は、対象を「戦う」にしたときだけ） */
-export function modMatches(mod: SkillMod, skill: { id: number; element_id: number | null; category: string }) {
+/** 強化の対象を調べるための特技の情報（typeId は特技のタイプ。「戦う」はタイプなし） */
+export type SkillRef = { id: number; element_id: number | null; category: string; typeId?: number | null };
+
+export function modMatches(mod: SkillMod, skill: SkillRef) {
   if (mod.category === "fight") return skill.id === 0;
   if (skill.id === 0) return false;
   if (mod.skillId !== undefined) return mod.skillId === skill.id;
   if (mod.elementId !== undefined) return mod.elementId === skill.element_id;
+  if (mod.typeId !== undefined) return mod.typeId === (skill.typeId ?? null);
   if (mod.category !== undefined) return mod.category === skill.category;
   return true;
 }
 
 /** 強化を反映した消費 MP（% 減と固定値の減少を足し合わせる。マイナスなら増える。0 より下がらない） */
-export function modifiedMpCost(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; mp_cost: number }) {
+export function modifiedMpCost(mods: SkillMod[] | undefined, skill: SkillRef & { mp_cost: number }) {
   const list = (mods ?? []).filter((m) => m.kind === "mp" && modMatches(m, skill));
   if (list.length === 0) return skill.mp_cost;
   const pct = list.filter((m) => m.mode === "percent").reduce((s, m) => s + m.value, 0);
@@ -260,13 +267,13 @@ export function modifiedMpCost(mods: SkillMod[] | undefined, skill: { id: number
 }
 
 /** 強化を反映した威力（% を足し合わせる。マイナスなら下がる。0 より下がらない） */
-export function modifiedPower(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string; power: number }) {
+export function modifiedPower(mods: SkillMod[] | undefined, skill: SkillRef & { power: number }) {
   const pct = (mods ?? []).filter((m) => m.kind === "power" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
   return Math.max(0, (skill.power * (100 + pct)) / 100);
 }
 
 /** 付与率に足すポイント */
-export function chanceBonus(mods: SkillMod[] | undefined, skill: { id: number; element_id: number | null; category: string }) {
+export function chanceBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
   return (mods ?? []).filter((m) => m.kind === "chance" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
 }
 
@@ -425,6 +432,8 @@ export function describePassive(
       ? `「${names.skills?.[p.target_skill_id] ?? `特技#${p.target_skill_id}`}」`
       : p.target_element_id !== null
         ? `${names.elements?.[p.target_element_id] ?? "？"}属性の特技`
+        : p.skill_type_id != null && p.effect_type !== "type_resist" && p.effect_type !== "type_resist_step"
+          ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプの特技`
         : p.target_category === "fight"
           ? "「戦う」（通常攻撃）"
           : p.target_category !== null
@@ -461,7 +470,9 @@ export function describePassive(
     case "crit_rate":
     case "accuracy": {
       const who =
-        p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
+        p.target_skill_id === null && p.target_element_id === null && p.skill_type_id == null && (p.target_category ?? "attack") === "attack"
+          ? `${target}と「戦う」`
+          : target;
       return `${who}の${p.effect_type === "accuracy" ? "命中率" : "会心率"} ${sign(v)}%`;
     }
     case "multi_action":
@@ -470,7 +481,9 @@ export function describePassive(
       const count = min === max ? `${min} 回` : `${min}〜${max} 回（${chance}% で 1 回ずつ追加）`;
       if (p.effect_type === "multi_action") return `1 ターンに ${count}行動`;
       const who =
-        p.target_skill_id === null && p.target_element_id === null && (p.target_category ?? "attack") === "attack" ? `${target}と「戦う」` : target;
+        p.target_skill_id === null && p.target_element_id === null && p.skill_type_id == null && (p.target_category ?? "attack") === "attack"
+          ? `${target}と「戦う」`
+          : target;
       return `${who}が ${count}当たる`;
     }
     default:

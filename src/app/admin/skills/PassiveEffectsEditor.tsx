@@ -58,12 +58,26 @@ function reset(type: string, elements: Named[], statusEffects: Named[], skillTyp
 }
 
 /** 特技の強化の対象（特技 1 つ / 属性 / 種類 / すべて） */
-function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; onChange: (p: PassivePayload) => void; skills: Named[]; elements: Named[] }) {
+function TargetPicker({
+  p,
+  onChange,
+  skills,
+  elements,
+  skillTypes,
+}: {
+  p: PassivePayload;
+  onChange: (p: PassivePayload) => void;
+  skills: Named[];
+  elements: Named[];
+  skillTypes: Named[];
+}) {
   const kind =
     p.target_skill_id !== null
       ? "skill"
       : p.target_element_id !== null
         ? "element"
+        : p.skill_type_id != null
+          ? "type"
         : p.target_category === "fight"
           ? "fight"
           : p.target_category !== null
@@ -71,7 +85,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
             : "all";
   // 「戦う」（通常攻撃）を選べるのは、威力の変化と複数回ヒットだけ（消費 MP・付与率は「戦う」にはない）
   const canFight = p.effect_type === "skill_power" || p.effect_type === "multi_hit" || p.effect_type === "crit_rate" || p.effect_type === "accuracy";
-  const none = { target_skill_id: null, target_element_id: null, target_category: null };
+  const none = { target_skill_id: null, target_element_id: null, target_category: null, skill_type_id: null };
   return (
     <span className="flex items-center gap-1">
       <span className="text-xs opacity-70">対象</span>
@@ -84,6 +98,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
             ...none,
             ...(k === "skill" ? { target_skill_id: skills[0]?.id ?? null } : {}),
             ...(k === "element" ? { target_element_id: elements[0]?.id ?? null } : {}),
+            ...(k === "type" ? { skill_type_id: skillTypes[0]?.id ?? null } : {}),
             ...(k === "category" ? { target_category: "attack" } : {}),
             ...(k === "fight" ? { target_category: "fight" } : {}),
           });
@@ -93,6 +108,7 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
         <option value="all">すべての特技</option>
         <option value="skill">特技を 1 つ</option>
         <option value="element">属性</option>
+        {skillTypes.length > 0 && <option value="type">特技のタイプ</option>}
         <option value="category">種類</option>
         {canFight && <option value="fight">「戦う」（通常攻撃）</option>}
       </select>
@@ -107,6 +123,13 @@ function TargetPicker({ p, onChange, skills, elements }: { p: PassivePayload; on
         <select value={p.target_element_id ?? ""} onChange={(e) => onChange({ ...p, target_element_id: Number(e.target.value) })} className={box}>
           {elements.map((s) => (
             <option key={s.id} value={s.id}>{s.name}属性</option>
+          ))}
+        </select>
+      )}
+      {kind === "type" && (
+        <select value={p.skill_type_id ?? ""} onChange={(e) => onChange({ ...p, skill_type_id: Number(e.target.value) })} className={box}>
+          {skillTypes.map((t) => (
+            <option key={t.id} value={t.id}>{t.name}タイプ</option>
           ))}
         </select>
       )}
@@ -394,7 +417,7 @@ export function PassiveEffectsEditor({
             p.effect_type === "multi_hit" ||
             p.effect_type === "crit_rate" ||
             p.effect_type === "accuracy") && (
-            <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} />
+            <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} skillTypes={skillTypes} />
           )}
           <p className="text-xs opacity-70">→ {describePassive({ ...p, skill_id: 0 }, names)}</p>
         </div>

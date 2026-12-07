@@ -218,6 +218,17 @@ describe("回避率・会心率の効果", () => {
     expect(describePassive(row({ effect_type: "evasion", value: 10 }))).toBe("攻撃の回避率 +10%");
   });
 
+  it("特技のタイプを対象にできる（「戦う」はタイプなしなので含まない）", () => {
+    const mods = skillModsOf([row({ effect_type: "skill_power", value: 30, skill_type_id: 2 }), row({ effect_type: "skill_mp", mode: "fixed", value: 2, skill_type_id: 2 })]);
+    const punch = { ...fire, element_id: null, typeId: 2 };
+    expect(modifiedPower(mods, punch)).toBe(Math.round(150 * 1.3));
+    expect(modifiedPower(mods, { ...punch, typeId: 1 })).toBe(150);
+    expect(modifiedPower(mods, fire)).toBe(150);
+    expect(modifiedMpCost(mods, punch)).toBe(8);
+    expect(modifiedPower(mods, { id: 0, element_id: null, category: "attack", power: 100 })).toBe(100);
+    expect(describePassive(row({ effect_type: "skill_power", value: 30, skill_type_id: 2 }), { skillTypes: { 2: "打撃" } })).toBe("打撃タイプの特技の威力 +30%");
+  });
+
   it("命中率: 対象を選べ、すべて・攻撃なら「戦う」にも効く", () => {
     const all = skillModsOf([row({ effect_type: "accuracy", value: 15 }), row({ effect_type: "accuracy", value: -5, target_element_id: 1 })]);
     expect(accuracyBonus(all, { id: 0, element_id: null, category: "attack" })).toBe(15);
