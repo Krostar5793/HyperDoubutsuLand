@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm";
 
 export type StatusEffectPayload = {
   name: string;

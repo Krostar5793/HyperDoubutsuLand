@@ -42,6 +42,7 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
   paralysis: { label: "麻痺", help: "一切の行動ができない", turns: true },
   resist_down: { label: "耐性低下", help: "状態異常・属性・タイプへの耐性が下がる（重ねると足し算。4 段階まで）", turns: true, value: "下げる段階（1〜4）" },
   sleep: { label: "眠り", help: "一切の行動ができない。ダメージを受けると一定の確率で目が覚める", turns: true, chance: "ダメージで目が覚める確率（%）" },
+  charm: { label: "魅了", help: "コマンドを選べず、自分か味方（場にいるもの）を「戦う」で攻撃する", turns: true },
 };
 
 /** 種類を変えたときの初期値（空のところだけ埋める） */

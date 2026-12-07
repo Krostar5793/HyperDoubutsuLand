@@ -150,7 +150,7 @@ const lowerResist = (level: ResistanceLevelCode, n: number): ResistanceLevelCode
 
 /** コマンドを自分で選べるか（麻痺・眠り・混乱のときは自動で動く） */
 export function canChoose(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments">): boolean {
-  return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion");
+  return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
 }
 
 /** その特技の会心率（%。特技の会心率 + パッシブ特技・装備のぶん。0〜100） */
@@ -199,7 +199,7 @@ export type SkillBuff =
  *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep";
+export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm";
 
 export type StatusEffectDef = {
   id: number;
@@ -663,6 +663,8 @@ export function runTurn(
     }
     // 封印は、動けなかった番も 1 回と数える
     tickOwnTurn(s, actor, "seal", log);
+    // 魅了も自分の番で数える
+    tickOwnTurn(s, actor, "charm", log);
     // 毒: 自分の番のあとに、最大 HP の value % のダメージ
     if (!s.result && !actor.fainted) {
       for (const x of ailmentsOf(s, actor, "poison")) {
@@ -696,6 +698,15 @@ export function runTurn(
  *   封印: 特技は使えず「戦う」になる
  */
 function adjustForAilments(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: () => number): Command {
+  // 魅了: 自分か味方（場にいるもの）を「戦う」で攻撃する
+  const charm = ailmentsOf(s, actor, "charm")[0];
+  if (charm) {
+    const own = fieldOf(s, actor.side);
+    const target = own.length ? own[Math.floor(random() * own.length)] : actor;
+    log.begin(actor.key, charm.def.name);
+    log.push(`${actor.name} は ${charm.def.name}されている！`);
+    return { actor: actor.key, type: "fight", target: target.key, anyTarget: true } as Command;
+  }
   const confusion = ailmentsOf(s, actor, "confusion")[0];
   if (confusion) {
     const others = s.fighters.filter((f) => f.onField && !f.fainted && f.key !== actor.key);
@@ -1191,7 +1202,7 @@ function tickOwnTurn(s: BattleState, f: Fighter, kind: AilmentKind, log: Recorde
   for (const x of ailmentsOf(s, f, kind)) {
     if (x.a.turns === null) continue;
     x.a.turns -= 1;
-    if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : undefined);
+    if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : kind === "charm" ? "我に返った。" : undefined);
   }
 }
 
@@ -1302,6 +1313,8 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
         paralysis: fight * turns,
         sleep: fight * turns * 0.7,
         confusion: fight * 1.5,
+        // 魅了: 動けないうえに、相手の味方を攻撃してくれる
+        charm: fight * turns * 1.5,
         seal: fight * turns * 0.3,
         poison: Math.min(target.hp, ((target.stats.hp * (def.value ?? 0)) / 100) * turns),
         resist_down: fight * turns * 0.2,

@@ -680,7 +680,7 @@ export function BattleView({
             <CommandButton onClick={() => send([])}>ようすを見る</CommandButton>
             {canFlee && <CommandButton onClick={flee}>{fleeLabel}</CommandButton>}
           </div>
-          <p className="text-xs opacity-70">「ようすを見る」でターンが進みます（麻痺・眠りは自分の番で数え、混乱のモンスターは勝手に攻撃します）。</p>
+          <p className="text-xs opacity-70">「ようすを見る」でターンが進みます（麻痺・眠りは自分の番で数え、混乱・魅了のモンスターは勝手に攻撃します）。</p>
         </div>
       ) : null}
 

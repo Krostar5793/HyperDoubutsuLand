@@ -9,6 +9,7 @@ import {
   createBattle,
   effectiveStat,
   hitRateOf,
+  canChoose,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -701,6 +702,30 @@ describe("新しい状態異常（混乱・毒・封印・麻痺・耐性低下�
     const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], () => 0.99);
     expect(t.log[0].join()).toContain("混乱している");
     expect(t.log[0].join()).not.toMatch(/味方1 の ひのこ|味方1 は ひのこ/);
+  });
+
+  it("魅了: コマンドを選べず、自分か味方を攻撃する。自分の番で数えて治る", () => {
+    const charmDefs: StatusEffectDef[] = [...defs, { id: 26, name: "魅了", effect_type: "charm", turnsMin: 1, turnsMax: 1 }];
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }), skillIds: [1] }), ally(2, { stats: stats({ hp: 999 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }) })],
+      skills,
+      statusEffects: charmDefs,
+      boss: false,
+    });
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    me.ailments = { "26": { turns: 1 } };
+    expect(canChoose(st, me)).toBe(false);
+    // 乱数 0.99 → 自分と味方のうち最後（a2）を攻撃。敵には当たらない
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }, { actor: "a2", type: "defend" }], () => 0.99);
+    const lines = t.log[0].join();
+    expect(lines).toContain("魅了されている");
+    expect(lines).toContain("味方2 に");
+    expect(lines).not.toContain("ひのこ");
+    expect(t.fighters.find((f) => f.key === "e1")!.hp).toBe(999);
+    // 1 ターンで治る
+    expect(t.fighters.find((f) => f.key === "a1")!.ailments?.["26"]).toBeUndefined();
+    expect(lines).toContain("我に返った");
   });
 
   it("耐性低下: 状態異常・属性・タイプへの耐性が下がる。重ねると足し算", () => {
