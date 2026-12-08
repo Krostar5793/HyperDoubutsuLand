@@ -5,6 +5,7 @@ import {
   applyPassiveStats,
   chanceBonus,
   critBonus,
+  damageTakenRateOf,
   evasionOf,
   describePassive,
   expRateOf,
@@ -212,6 +213,15 @@ describe("装備の強化値", () => {
     expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "spd", value: -10 }), 10, 10).value).toBe(-10);
     expect(scaleEquipmentEffect(row({ effect_type: "skill_mp", mode: "fixed", value: -2 }), 10, 10).value).toBe(-2);
     expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", value: 10 }), 0, 10).value).toBe(10);
+  });
+});
+
+describe("被ダメージ減少", () => {
+  it("掛け算で重ね、マイナスは受けるダメージが増える", () => {
+    expect(damageTakenRateOf([])).toBe(1);
+    expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: 30 }), row({ effect_type: "damage_taken", value: 30 })])).toBe(0.49);
+    expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: -20 })])).toBe(1.2);
+    expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: 150 })])).toBe(0);
   });
 });
 

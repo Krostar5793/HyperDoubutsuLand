@@ -265,6 +265,8 @@ export type Fighter = {
   autoOff?: number[];
   /** 攻撃の回避率（ポイント。パッシブ特技・装備）。攻撃の命中率からこのぶん引く */
   evasion?: number;
+  /** 受けるダメージの倍率（パッシブ特技・装備の被ダメージ減少。なければ 1）。攻撃のダメージの最後にかける */
+  damageTaken?: number;
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
@@ -1034,7 +1036,7 @@ function applySkillTo(
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）は、防御を引いたあとのダメージにかける
     let base =
-      ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
+      ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1287,7 +1289,7 @@ function resistFactor(s: BattleState, level: ResistanceLevelCode): number {
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   let base =
-    ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
+    ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

@@ -306,6 +306,14 @@ describe("runTurn", () => {
       expect(100 - hp(50)).toBe(60); // 40 × 1.5
     });
 
+    it("被ダメージ減少は、受けるダメージの最後にかかる", () => {
+      const hp = (damageTaken?: number) =>
+        runTurn(battle([ally(1)], [enemy(1, { damageTaken })]), [{ actor: "a1", type: "fight", target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.hp;
+      expect(100 - hp()).toBe(40);
+      expect(100 - hp(0.7)).toBe(28); // 40 × 0.7
+      expect(100 - hp(1.5)).toBe(60);
+    });
+
     it("パッシブ特技は使えない（場の特技の一覧に入っていない）", () => {
       expect(() => runTurn(battle([ally(1, { passiveSkillIds: [2] })], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }], mid)).toThrow();
     });

@@ -88,6 +88,17 @@ export function accuracyBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
 }
 
 /**
+ * 受けるダメージの倍率（パッシブ特技・装備の damage_taken。値は減らす %）。
+ * 回避率と同じく掛け算で重ねる: 30% と 30% なら 0.7 × 0.7 = 0.49 倍（51% 減）。マイナスは受けるダメージが増える。
+ * 攻撃のダメージの最後（威力の変化と同じところ）にかける
+ */
+export function damageTakenRateOf(passives: PassiveRow[]) {
+  const values = passives.filter((p) => p.effect_type === "damage_taken").map((p) => Math.min(100, num(p.value)));
+  if (values.length === 0) return 1;
+  return Math.round(values.reduce((r, v) => r * (1 - v / 100), 1) * 10000) / 10000;
+}
+
+/**
  * 攻撃の回避率（%。パッシブ特技・装備の evasion を掛け算で重ねる）。
  * 当たる確率どうしを掛ける: 20% と 20% なら 1 − 0.8 × 0.8 = 36%。マイナス（当たりやすくなる）は 1 + 値 として掛ける。
  * 小数第 2 位まで
@@ -381,7 +392,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -425,6 +436,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
   evasion: "回避率",
+  damage_taken: "被ダメージ減少",
   crit_rate: "会心率",
   accuracy: "命中率",
   multi_action: "複数回行動",
@@ -487,6 +499,8 @@ export function describePassive(
       return `パーティが得るペリーカ ${sign(v)}%`;
     case "evasion":
       return `攻撃の回避率 ${sign(v)}%`;
+    case "damage_taken":
+      return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
     case "crit_rate":
     case "accuracy": {
       const who =

@@ -31,6 +31,11 @@ function critBonus(mods, skill) {
 function accuracyBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
+function damageTakenRateOf(passives) {
+  const values = passives.filter((p) => p.effect_type === "damage_taken").map((p) => Math.min(100, num(p.value)));
+  if (values.length === 0) return 1;
+  return Math.round(values.reduce((r, v) => r * (1 - v / 100), 1) * 1e4) / 1e4;
+}
 function evasionOf(passives) {
   const values = passives.filter((p) => p.effect_type === "evasion").map((p) => Math.min(100, num(p.value)));
   if (values.length === 0) return 0;
@@ -195,7 +200,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -923,7 +928,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
+    let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1116,7 +1121,7 @@ function resistFactor(s, level) {
   return r.multiplier;
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
+  let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
@@ -1590,6 +1595,7 @@ async function buildFighters(supabase, units) {
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
       evasion: evasionOf(k.passives),
+      damageTaken: damageTakenRateOf(k.passives),
       passiveSkillIds: k.passive
     };
   });

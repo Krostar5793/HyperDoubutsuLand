@@ -43,6 +43,7 @@ function reset(type: string, elements: Named[], statusEffects: Named[], skillTyp
     case "skill_mp":
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
     case "evasion":
+    case "damage_taken":
     case "crit_rate":
     case "accuracy":
       return { ...EMPTY, effect_type: type, stat: null, value: 10 };
@@ -386,12 +387,14 @@ export function PassiveEffectsEditor({
                 </span>
               </>
             )}
-            {(p.effect_type === "evasion" || p.effect_type === "crit_rate" || p.effect_type === "accuracy") && (
+            {(p.effect_type === "evasion" || p.effect_type === "damage_taken" || p.effect_type === "crit_rate" || p.effect_type === "accuracy") && (
               <>
                 <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
-                  {p.effect_type === "evasion"
+                  {p.effect_type === "damage_taken"
+                    ? "受ける攻撃のダメージをこのぶん減らす（威力の変化と同じく、防御を引いたあとの最後にかける。30 なら 0.7 倍）。マイナスで増える。いくつも重なると掛け算（30% と 30% なら 0.49 倍）"
+                    : p.effect_type === "evasion"
                     ? "攻撃の命中率からこのぶん引く（命中 100% の攻撃は、回避 20 なら 80%）。マイナスで当たりやすくなる。いくつも重なると掛け算（20% と 20% なら 36%）"
                     : p.effect_type === "accuracy"
                       ? "特技の命中率に足す（0〜100%。相手の回避率はこのあとで引く。命中 70% の特技に +20 なら 90%）。マイナスで外れやすくなる。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"
