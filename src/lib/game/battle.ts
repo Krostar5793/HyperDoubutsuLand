@@ -1,4 +1,4 @@
-import { accuracyBonus, chanceBonus, critBonus, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { accuracyBonus, chanceBonus, critBonus, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, powerRate, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -1032,8 +1032,9 @@ function applySkillTo(
   }
 
   if (skill.category === "attack") {
+    // 威力の変化（パッシブ・装備）は、防御を引いたあとのダメージにかける
     let base =
-      (effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill)) / 100 - effectiveStat(target, skill.defense_stat) / 2;
+      ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1285,7 +1286,8 @@ function resistFactor(s: BattleState, level: ResistanceLevelCode): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = (effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill)) / 100 - effectiveStat(target, skill.defense_stat) / 2;
+  let base =
+    ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill);
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

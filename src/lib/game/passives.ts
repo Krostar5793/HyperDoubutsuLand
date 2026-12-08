@@ -280,6 +280,15 @@ export function modifiedPower(mods: SkillMod[] | undefined, skill: SkillRef & { 
   return Math.max(0, (skill.power * (100 + pct)) / 100);
 }
 
+/**
+ * 威力の変化の倍率（% を足し合わせる。0 より下がらない）。
+ * 攻撃の特技では、防御を引いたあとのダメージにかける（−60% なら最終的なダメージが 4 割になる）
+ */
+export function powerRate(mods: SkillMod[] | undefined, skill: SkillRef) {
+  const pct = (mods ?? []).filter((m) => m.kind === "power" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);
+  return Math.max(0, (100 + pct) / 100);
+}
+
 /** 付与率に足すポイント */
 export function chanceBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
   return (mods ?? []).filter((m) => m.kind === "chance" && modMatches(m, skill)).reduce((s, m) => s + m.value, 0);

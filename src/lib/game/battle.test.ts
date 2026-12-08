@@ -294,6 +294,18 @@ describe("runTurn", () => {
       expect(100 - e(boosted).hp).toBeGreaterThan(100 - e(plain).hp);
     });
 
+    it("威力の変化は、防御を引いたあとのダメージにかかる", () => {
+      const hp = (value: number) =>
+        runTurn(
+          battle([ally(1, { skillMods: [{ kind: "power", mode: "percent", value, category: "fight" }] })], [enemy(1)]),
+          [{ actor: "a1", type: "fight", target: "e1" }],
+          mid,
+        ).fighters.find((f) => f.key === "e1")!.hp;
+      expect(100 - hp(0)).toBe(40);
+      expect(100 - hp(-60)).toBe(16); // 40 × 0.4
+      expect(100 - hp(50)).toBe(60); // 40 × 1.5
+    });
+
     it("パッシブ特技は使えない（場の特技の一覧に入っていない）", () => {
       expect(() => runTurn(battle([ally(1, { passiveSkillIds: [2] })], [enemy(1)]), [{ actor: "a1", type: "skill", skillId: 2 }], mid)).toThrow();
     });
