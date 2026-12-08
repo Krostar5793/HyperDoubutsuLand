@@ -2,6 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { check, rows } from "./db";
+import { statsAt, type Stats } from "./growth";
+import type { PassiveRow } from "./passives";
+import { toRankTable, type RankData } from "./ranks";
+import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import {
   checkParents,
   checkSkillChoice,
@@ -56,7 +60,7 @@ async function loadRules(supabase: Admin) {
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
     supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
     supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
-    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, item:Items(name)"),
+    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots"),
   ]);
   return { species: rows(species), recipes: rows(recipes), quad: rows(quad), ranks: rows(ranks), sizes: rows(sizes) };
@@ -74,10 +78,16 @@ export type FusionPreview = {
     elementId: number | null;
     kind: "normal" | "rankup" | "recipe" | "quad";
     skillSlots: number;
+    /** 生まれたときと Lv50 のステータス（合成のボーナス・サイズの倍率込み。パッシブ特技はまだかけていない） */
+    stats: { lv1: Stats; lv50: Stats };
+    /** 特技を選ばなかったときの特技（図鑑の特技） */
+    defaultSkillIds: number[];
     cost: { itemId: number; itemName: string; quantity: number; owned: number } | null;
   }[];
   /** 両親の特技（子に引き継げる候補） */
   skills: { id: number; name: string; slotCost: number }[];
+  /** 特技ごとのパッシブの効果（選んだ特技を考えたステータスを画面で出すため） */
+  skillPassives: Record<number, PassiveRow[]>;
   bonus: { bestStat: string; growthRate: number; statBonus: Record<string, number> };
 };
 
@@ -94,6 +104,15 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
     : [];
 
   const owned = rows(await supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", userId));
+  const rankTable = toRankTable(rules.ranks as unknown as RankData[]);
+  const sizeRules = await loadSizeRules(supabase);
+  const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
+  const statsOf = (sp: (typeof rules.species)[number], level: number) =>
+    applySizeRates(
+      statsAt(sp, { level, ...noAlloc, growth_bonus: bonus.growth_bonus, stat_bonus: bonus.stat_bonus }, rankTable),
+      sizeOf(sp),
+      sizeRules,
+    );
   const candidates = err
     ? []
     : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks, rules.quad).map((c) => {
@@ -106,6 +125,8 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
           elementId: s.element_id,
           kind: c.kind,
           skillSlots: slotsFor(s.size, rules.sizes),
+          stats: { lv1: statsOf(s, 1), lv50: statsOf(s, 50) },
+          defaultSkillIds: [] as number[],
           cost: rank?.fusion_item_id
             ? {
                 itemId: rank.fusion_item_id,
@@ -117,7 +138,26 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
         };
       });
 
+  // 候補の図鑑の特技と、すべての特技のパッシブの効果
+  if (candidates.length) {
+    const defaults = rows(
+      await supabase
+        .from("Species_Skills")
+        .select("species_id, slot, skill_id")
+        .in("species_id", candidates.map((c) => c.speciesId))
+        .order("slot"),
+    );
+    for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
+  }
+  const passiveSkillIds = [...new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
+  const passiveRows = passiveSkillIds.length
+    ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order"))
+    : [];
+  const skillPassives: Record<number, PassiveRow[]> = {};
+  for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r as unknown as PassiveRow);
+
   return {
+    skillPassives,
     error: err ?? (candidates.length === 0 ? "この 2 体の組み合わせで生まれるモンスターがいません" : null),
     candidates,
     skills: skillIds

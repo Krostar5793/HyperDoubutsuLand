@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { FUSION } from "@/lib/game/fusion";
+import { STATS } from "@/lib/game/growth";
+import { applyPassiveStats } from "@/lib/game/passives";
 import type { FusionPreview } from "@/lib/game/fusion-server";
 import { STAT_LABELS } from "@/lib/game/names";
 import { fuseAction, previewFusionAction } from "./actions";
@@ -32,6 +34,12 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
 
   const eligible = monsters.filter((m) => m.level >= FUSION.minParentLevel);
   const chosen = preview?.candidates.find((c) => c.speciesId === child) ?? null;
+  // 生まれる子のステータス（選んだ特技、選ばなければ図鑑の特技のパッシブ効果込み）
+  const childSkillIds = chosen ? (skills.length ? skills : chosen.defaultSkillIds) : [];
+  const childPassives = childSkillIds.flatMap((id) => preview?.skillPassives[id] ?? []);
+  const childStats = chosen
+    ? { lv1: applyPassiveStats(chosen.stats.lv1, childPassives), lv50: applyPassiveStats(chosen.stats.lv50, childPassives) }
+    : null;
   const used = skills.reduce((sum, id) => sum + (preview?.skills.find((s) => s.id === id)?.slotCost ?? 1), 0);
 
   const toggleParent = (id: string) => {
@@ -182,6 +190,43 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
                     </li>
                   ))}
                 </ul>
+                {childStats && (
+                  <div className="mt-3">
+                    <p className="mb-1 text-sm font-semibold">
+                      生まれる {chosen.name} のステータス
+                      <span className="ml-1 text-xs font-normal opacity-70">
+                        （合成のボーナスと{skills.length ? "選んだ" : "図鑑の"}特技のパッシブ効果込み。ポイントの振り分け・装備なし）
+                      </span>
+                    </p>
+                    <table className="w-full text-center text-sm tabular-nums">
+                      <thead>
+                        <tr className="text-xs opacity-70">
+                          <th className="text-left font-normal"></th>
+                          {STATS.map((k) => (
+                            <th key={k} className="font-normal">{STAT_LABELS[k]}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(["lv1", "lv50"] as const).map((lv) => (
+                          <tr key={lv} className="border-t border-black/10 dark:border-white/10">
+                            <td className="text-left text-xs opacity-70">{lv === "lv1" ? "Lv1" : "Lv50"}</td>
+                            {STATS.map((k) => {
+                              const v = childStats[lv][k];
+                              const base = chosen.stats[lv][k];
+                              return (
+                                <td key={k} className={v > base ? "text-emerald-600 dark:text-emerald-400" : v < base ? "text-red-600 dark:text-red-400" : ""}>
+                                  {v}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="mt-1 text-xs opacity-60">緑・赤はパッシブ特技で上がった・下がった値です。</p>
+                  </div>
+                )}
                 {chosen.cost && (
                   <p className={`mt-2 text-sm ${chosen.cost.owned < chosen.cost.quantity ? "text-red-600" : ""}`}>
                     必要なアイテム: {chosen.cost.itemName} ×{chosen.cost.quantity}（所持 {chosen.cost.owned}）
