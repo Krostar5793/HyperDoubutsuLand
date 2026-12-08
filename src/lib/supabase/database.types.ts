@@ -1686,6 +1686,9 @@ isOneToOne: false
 "set_species_size":
 { Args: { "p_size": number,"p_species_id": number }; Returns: number
                            },
+"set_species_stats":
+{ Args: { "p_species_id": number,"p_stats": Json }; Returns: undefined
+                           },
 "set_status_icon":
 { Args: { "p_key": string,"p_path": string }; Returns: undefined
                            },

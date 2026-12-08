@@ -25,3 +25,11 @@ export async function setSpeciesExpMultiplierAction(speciesId: number, multiplie
   notifyChanged();
   return {};
 }
+
+/** 種族のステータス（初期値）を変える（DB 関数が管理者かどうかを確認する） */
+export async function setSpeciesStatsAction(speciesId: number, stats: Record<string, number>): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("set_species_stats", { p_species_id: speciesId, p_stats: stats as never });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}

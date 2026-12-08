@@ -23,6 +23,7 @@ export default function SpeciesImagesPage() {
     const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
     const list = (species ?? []).map((s) => ({
       ...s,
+      rank: s.rank,
       // Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率は入れる）
       baseStats: statsAt(s, { level: 1, ...noAlloc }, rankTable),
       expMultiplier: Number(s.exp_multiplier),
@@ -42,9 +43,10 @@ export default function SpeciesImagesPage() {
             画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
             カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。「特技」ボタンで最初から覚えている特技を編集できます。
             サイズを変えると、特技の枠の数とステータスの倍率（「サイズ」タブで設定）も変わります。
+            「初期」の欄に数字を入れるとステータスを直接変えられます（Lv50 の値がその場で変わり、Enter か「ステータスを保存」で保存）。
           </p>
         </header>
-        <SpeciesImages species={list} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />
+        <SpeciesImages species={list} rankTable={rankTable} sizeRules={[...sizeRules.values()]} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />
       </div>
     );
   });

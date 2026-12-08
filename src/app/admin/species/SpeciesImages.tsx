@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { createClient } from "@/lib/supabase/client";
-import { setSpeciesExpMultiplierAction, setSpeciesImageAction, setSpeciesSizeAction } from "./actions";
-import { PARTY_SIZE_LIMIT } from "@/lib/game/size";
-import type { Stats } from "@/lib/game/growth";
+import { setSpeciesExpMultiplierAction, setSpeciesImageAction, setSpeciesSizeAction, setSpeciesStatsAction } from "./actions";
+import { applySizeRates, PARTY_SIZE_LIMIT, type SizeRule } from "@/lib/game/size";
+import { STATS, statsAt, type Stats } from "@/lib/game/growth";
+import type { RankTable } from "@/lib/game/ranks";
 
 const STAT_HEAD = [
   ["hp", "HP"],
@@ -48,7 +49,19 @@ async function uploadMonsterImage(speciesId: number, file: File): Promise<string
   return path;
 }
 
-export function SpeciesImages({ species, skills }: { species: Species[]; skills: SkillOption[] }) {
+const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
+
+export function SpeciesImages({
+  species,
+  skills,
+  rankTable,
+  sizeRules,
+}: {
+  species: Species[];
+  skills: SkillOption[];
+  rankTable: RankTable;
+  sizeRules: SizeRule[];
+}) {
   const [busy, setBusy] = useState<number | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -105,6 +118,34 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
       return next;
     });
     setMessage({ text: `${s.name} の経験値の倍率を ${v} 倍にしました` });
+  };
+
+  // ステータス（初期値）の入力中の文字（種族 id → ステータス → 文字）
+  const [statText, setStatText] = useState<Record<number, Partial<Record<keyof Stats, string>>>>({});
+  const draftStats = (s: Species): Stats => {
+    const t = statText[s.id] ?? {};
+    const out = { ...s.baseStats };
+    for (const k of STATS) if (t[k] !== undefined) out[k] = Math.max(0, Math.trunc(Number(t[k]) || 0));
+    return out;
+  };
+  const statsChanged = (s: Species) => {
+    const d = draftStats(s);
+    return STATS.some((k) => d[k] !== s.baseStats[k]);
+  };
+  const lv50Of = (s: Species, base: Stats) =>
+    applySizeRates(statsAt({ rank: s.rank, ...base }, { level: 50, ...NO_ALLOC }, rankTable), Math.max(1, s.size ?? 1), sizeRules);
+  const saveStats = async (s: Species) => {
+    const d = draftStats(s);
+    setBusy(s.id);
+    const res = await setSpeciesStatsAction(s.id, d);
+    setBusy(null);
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setStatText((t) => {
+      const next = { ...t };
+      delete next[s.id];
+      return next;
+    });
+    setMessage({ text: `${s.name} のステータスを保存しました` });
   };
 
   const clear = async (s: Species) => {
@@ -210,22 +251,63 @@ export function SpeciesImages({ species, skills }: { species: Species[]; skills:
                 </tr>
               </thead>
               <tbody>
-                {(
-                  [
-                    ["初期", s.baseStats],
-                    ["Lv50", s.lv50Stats],
-                  ] as const
-                ).map(([label, st]) => (
-                  <tr key={label} className={label === "Lv50" ? "text-emerald-700 dark:text-emerald-400" : "opacity-60"}>
-                    <td className="text-left">{label}</td>
-                    {STAT_HEAD.map(([k]) => (
-                      <td key={k}>{st[k]}</td>
-                    ))}
-                    <td>{st.atk + st.def + st.int + st.spd}</td>
-                  </tr>
-                ))}
+                <tr>
+                  <td className="text-left opacity-60">初期</td>
+                  {STAT_HEAD.map(([k]) => (
+                    <td key={k}>
+                      <input
+                        type="number"
+                        min={k === "hp" ? 1 : 0}
+                        aria-label={`${s.name} の初期の${k}`}
+                        value={statText[s.id]?.[k] ?? String(s.baseStats[k])}
+                        onChange={(e) => setStatText((t) => ({ ...t, [s.id]: { ...t[s.id], [k]: e.target.value } }))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && statsChanged(s)) saveStats(s);
+                        }}
+                        className={`w-full rounded border bg-white px-0 py-0.5 text-center text-[11px] [appearance:textfield] dark:bg-neutral-900 [&::-webkit-inner-spin-button]:appearance-none ${
+                          statText[s.id]?.[k] !== undefined && Number(statText[s.id]?.[k]) !== s.baseStats[k]
+                            ? "border-amber-500"
+                            : "border-black/15 dark:border-white/15"
+                        }`}
+                      />
+                    </td>
+                  ))}
+                  <td className="opacity-60">{(() => { const d = draftStats(s); return d.atk + d.def + d.int + d.spd; })()}</td>
+                </tr>
+                {(() => {
+                  const st = statsChanged(s) ? lv50Of(s, draftStats(s)) : s.lv50Stats;
+                  return (
+                    <tr className="text-emerald-700 dark:text-emerald-400">
+                      <td className="text-left">Lv50</td>
+                      {STAT_HEAD.map(([k]) => (
+                        <td key={k}>{st[k]}</td>
+                      ))}
+                      <td>{st.atk + st.def + st.int + st.spd}</td>
+                    </tr>
+                  );
+                })()}
               </tbody>
             </table>
+            {statsChanged(s) && (
+              <div className="flex w-full items-center justify-end gap-2 text-xs">
+                <span className="mr-auto text-amber-700 dark:text-amber-400">未保存（Lv50 は変更後の値）</span>
+                <button
+                  onClick={() =>
+                    setStatText((t) => {
+                      const next = { ...t };
+                      delete next[s.id];
+                      return next;
+                    })
+                  }
+                  className="underline opacity-70"
+                >
+                  戻す
+                </button>
+                <button onClick={() => saveStats(s)} disabled={busy !== null} className="rounded bg-emerald-600 px-2 py-0.5 text-white">
+                  ステータスを保存
+                </button>
+              </div>
+            )}
             <div className="w-full border-t border-black/10 pt-2 text-xs dark:border-white/10">
               <div className="mb-1 flex items-center justify-between">
                 <span className="font-semibold">初期の特技</span>
