@@ -483,7 +483,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 
 ### 装備・ショップ・鍛冶工房
 - **装備**（`Equipments` / `Equipment_Effects` / `Player_Equipments`）: 種類の区別はなく、モンスター 1 体につき 1 つまで（モンスター詳細で付け外し。`equip_equipment`。DB の一意インデックスでも 1 つに限る）。効果はパッシブ特技と同じもの（`Equipment_Effects` は `Skill_Passives` と同じ列）で、`loadUnitSkills` がパッシブ特技の効果と一緒に返すので、ステータス・戦闘・探索・闘技場のすべてに効きます。
-- **強化値**（`Player_Equipments.plus`、0〜10）: 強化値 1 ごとに、数値の効果（ステータス・威力・消費 MP・付与率・経験値・ペリーカ）が `growth_per_level` % ずつ伸びます（`scaleEquipmentEffect`）。耐性・回数などは変わりません。
+- **強化値**（`Player_Equipments.plus`、0〜10）: 強化値 1 ごとに、数値の効果（ステータス・威力・消費 MP・付与率・経験値・ペリーカ）が `growth_per_level` % ずつ伸びます（`scaleEquipmentEffect`）。耐性・回数などは変わりません。マイナスの値（ステータスが下がる・消費 MP が増えるなどのデメリット）は伸びません。
 - **ショップ**（`Shop_Items`）: 管理画面で登録した品をペリーカで買えます（在庫は無限。`shop_buy`）。アイテムは `Items.sell_price`、装備は `Equipments.sell_price` で売れます（空なら売れない。装備は強化値 1 ごとに 5 割増し、身に着けているものは売れない）。
 - **鍛冶工房**: `Equipments.craft_cost`（作る費用。空なら作れない）と素材（`Equipment_Materials` の `craft`）で作れます（`forge_craft`）。強化は `upgrade_cost` と素材（`upgrade`）で、+n にするときは費用も素材も n 倍。必ず成功し、+10 まで（`forge_upgrade`）。
 - 装備の定義・効果・鍛冶工房の設定は装備エディタ（`/admin/equipments`）、売る品と売値はショップエディタ（`/admin/shop`）で編集します。

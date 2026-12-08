@@ -195,6 +195,9 @@ describe("装備の強化値", () => {
     expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", mode: "fixed", value: 10 }), 3, 10).value).toBe(13);
     expect(scaleEquipmentEffect(row({ effect_type: "skill_power", value: 20 }), 10, 5).value).toBe(30);
     expect(scaleEquipmentEffect(row({ effect_type: "status_resist_step", value: 1 }), 5, 10).value).toBe(1);
+    // マイナス（デメリット）は伸ばさない
+    expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "spd", value: -10 }), 10, 10).value).toBe(-10);
+    expect(scaleEquipmentEffect(row({ effect_type: "skill_mp", mode: "fixed", value: -2 }), 10, 10).value).toBe(-2);
     expect(scaleEquipmentEffect(row({ effect_type: "stat", stat: "atk", value: 10 }), 0, 10).value).toBe(10);
   });
 });

@@ -366,10 +366,11 @@ const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "ex
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
- * ステータス・威力・消費 MP・付与率・経験値・ペリーカだけ。耐性・回数などは変わらない
+ * ステータス・威力・消費 MP・付与率・経験値・ペリーカなどだけ。耐性・回数などは変わらない。
+ * マイナスの値（デメリット。ステータスが下がる・消費 MP が増えるなど）は伸ばさない
  */
 export function scaleEquipmentEffect<T extends PassiveRow>(row: T, plus: number, growth: number): T {
-  if (!plus || !SCALABLE.has(row.effect_type) || row.value === null) return row;
+  if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + (plus * growth) / 100);
   return { ...row, value: Math.round(value * 100) / 100 };
 }
