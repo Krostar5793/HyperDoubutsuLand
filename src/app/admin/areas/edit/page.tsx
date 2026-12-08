@@ -10,11 +10,11 @@ function AreaEditorContent() {
   const areaId = Number(useSearchParams().get("id"));
   const state = useLoad(
     async (supabase) => {
-      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }, { data: scenes }, { data: areaScenes }] = await Promise.all([
+      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }, { data: scenes }, { data: areaScenes }, { data: skills }, { data: speciesSkills }] = await Promise.all([
         supabase
           .from("Areas")
           .select(
-            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level)",
+            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids)",
           )
           .eq("id", areaId)
           .maybeSingle(),
@@ -24,12 +24,15 @@ function AreaEditorContent() {
         supabase.from("Expeditions").select("id", { count: "exact", head: true }).eq("area_id", areaId).eq("status", "exploring"),
         supabase.from("Scenes").select("id, name").order("name"),
         supabase.from("Area_Scenes").select("timing, position, scene_id, once").eq("area_id", areaId).order("sort_order"),
+        supabase.from("Skills").select("id, name, category").order("id"),
+        supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
       ]);
       if (error) throw new Error(error.message);
       if (!area) throw new Error("エリアが見つかりません");
       return {
         area, species: species ?? [], items: items ?? [], currencies: currencies ?? [], playing: playing ?? 0,
         scenes: scenes ?? [], areaScenes: areaScenes ?? [],
+        skills: skills ?? [], speciesSkills: speciesSkills ?? [],
       };
     },
     [areaId],
@@ -37,7 +40,7 @@ function AreaEditorContent() {
 
   return (
     <Loaded state={state}>
-      {({ area, species, items, currencies, playing, scenes, areaScenes }) => (
+      {({ area, species, items, currencies, playing, scenes, areaScenes, skills, speciesSkills }) => (
         <AreaEditor
           key={area.id}
           areaId={area.id}
@@ -63,10 +66,12 @@ function AreaEditorContent() {
               })),
             encounters: (area.encounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
             loot: (area.loot ?? []).map((l) => ({ ...l, source: l.source as "field" | "chest", weight: Number(l.weight) })),
-            bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level })),
+            bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level, skill_ids: b.skill_ids ?? null })),
             scenes: areaScenes.map((x) => ({ ...x, timing: x.timing as "start" | "square" | "boss" | "clear" })),
           }}
           scenes={scenes}
+          skills={skills.map((k) => ({ id: k.id, name: k.name ?? "特技", passive: k.category === "passive" }))}
+          speciesSkills={speciesSkills}
           species={species}
           items={items}
           currencies={currencies}

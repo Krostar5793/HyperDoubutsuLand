@@ -25,7 +25,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level").eq("area_id", areaId),
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids").eq("area_id", areaId),
   ]);
   return {
     id: area.id,

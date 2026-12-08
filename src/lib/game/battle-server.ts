@@ -154,6 +154,8 @@ type Unit = {
   /** プレイヤーのモンスター（LP・合成のボーナス・個体の特技を使う）。探索の敵は null */
   monster: MonsterRow | null;
   isBoss?: boolean;
+  /** 図鑑の特技の代わりに使う特技（ボス） */
+  skillIds?: number[];
   hp?: number;
   mp?: number;
 };
@@ -177,7 +179,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
   const unitSkills = await loadUnitSkills(
     supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId })),
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds })),
   );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId)!;
@@ -307,6 +309,7 @@ export async function buildBattle(
       level: e.level,
       monster: null,
       isBoss: e.isBoss,
+      ...(e.skill_ids?.length ? { skillIds: e.skill_ids } : {}),
     })),
   ]);
   const allies = fighters.filter((f) => f.side === "ally");

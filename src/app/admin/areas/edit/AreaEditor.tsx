@@ -42,6 +42,8 @@ export function AreaEditor({
   currencies,
   playingCount,
   scenes,
+  skills,
+  speciesSkills,
 }: {
   areaId: number;
   initial: AreaPayload;
@@ -51,6 +53,10 @@ export function AreaEditor({
   playingCount: number;
   /** 選べるシーン（管理画面「シーン」で作る） */
   scenes: { id: number; name: string }[];
+  /** ボスに設定できる特技 */
+  skills: { id: number; name: string; passive: boolean }[];
+  /** 図鑑の特技（ボスの特技の初期値・「図鑑のまま」の表示用） */
+  speciesSkills: { species_id: number; slot: number; skill_id: number }[];
 }) {
   const router = useRouter();
   const [data, setData] = useState<AreaPayload>(initial);
@@ -532,6 +538,7 @@ export function AreaEditor({
           {/* ---------------- ボス ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">
             <h2 className="mb-2 font-bold">ボス（最大 3 体。仲間にはならない）</h2>
+            <p className="mb-2 text-xs opacity-70">「特技をボス専用にする」と、図鑑の特技の代わりにここで選んだ特技（パッシブ特技も。使用枠の制限なし）を使います。</p>
             <div className="flex flex-wrap gap-3">
               {data.bosses.map((b, i) => {
                 const sp = speciesById.get(b.species_id);
@@ -552,6 +559,65 @@ export function AreaEditor({
                         <button onClick={() => edit((d) => ({ ...d, bosses: d.bosses.filter((_, j) => j !== i) }))} className="ml-2 text-red-600 underline">
                           削除
                         </button>
+                      </div>
+                      {/* ボスの特技（空なら図鑑の特技） */}
+                      <div className="max-w-xs space-y-1 text-xs">
+                        <label className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={!!b.skill_ids}
+                            onChange={(ev) =>
+                              set({
+                                skill_ids: ev.target.checked
+                                  ? speciesSkills.filter((x) => x.species_id === b.species_id).map((x) => x.skill_id)
+                                  : null,
+                              })
+                            }
+                          />
+                          特技をボス専用にする
+                        </label>
+                        {b.skill_ids ? (
+                          <>
+                            <ul className="flex flex-wrap gap-1">
+                              {b.skill_ids.map((id, k) => {
+                                const sk = skills.find((x) => x.id === id);
+                                return (
+                                  <li key={`${id}-${k}`} className="flex items-center gap-1 rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
+                                    {sk?.passive && <span className="text-violet-600 dark:text-violet-300">P</span>}
+                                    {sk?.name ?? `#${id}`}
+                                    <button onClick={() => set({ skill_ids: b.skill_ids!.filter((_, j) => j !== k) })} className="text-red-600" aria-label="外す">
+                                      ×
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                              {b.skill_ids.length === 0 && <li className="opacity-60">特技なし（「戦う」だけ）</li>}
+                            </ul>
+                            <select
+                              value=""
+                              onChange={(ev) => ev.target.value && set({ skill_ids: [...b.skill_ids!, Number(ev.target.value)] })}
+                              className={input}
+                            >
+                              <option value="">＋ 特技を足す</option>
+                              {skills
+                                .filter((k) => !b.skill_ids!.includes(k.id))
+                                .map((k) => (
+                                  <option key={k.id} value={k.id}>
+                                    {k.passive ? "（パッシブ）" : ""}
+                                    {k.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </>
+                        ) : (
+                          <p className="opacity-60">
+                            図鑑の特技:{" "}
+                            {speciesSkills
+                              .filter((x) => x.species_id === b.species_id)
+                              .map((x) => skills.find((k) => k.id === x.skill_id)?.name ?? `#${x.skill_id}`)
+                              .join("・") || "なし"}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

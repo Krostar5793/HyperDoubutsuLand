@@ -244,6 +244,21 @@ run("探索と戦闘（結合テスト）", () => {
     await retreatExpedition(db, userId, expeditionId);
   });
 
+  it("ボスの特技: 設定すれば図鑑の特技の代わりに使う（パッシブ特技も効く）", async () => {
+    const { buildBattle } = await import("./battle-server");
+    const inserted = await db.from("Skills").insert([{ name: "ボスのいかり", category: "attack" }, { name: "ボスのかたさ", category: "passive" }]).select("id");
+    ok(inserted);
+    const [atk, pas] = inserted.data!;
+    ok(await db.from("Skill_Passives").insert({ skill_id: pas.id, effect_type: "stat", stat: "def", mode: "percent", value: 100 }, { defaultToNull: false }));
+    const plain = await buildBattle(db, userId, [{ id: "boss1", species_id: slime, level: 5, isBoss: true }], true, {});
+    const boss = await buildBattle(db, userId, [{ id: "boss1", species_id: slime, level: 5, isBoss: true, skill_ids: [atk.id, pas.id] }], true, {});
+    const b0 = plain.fighters.find((f) => f.key === "boss1")!;
+    const b1 = boss.fighters.find((f) => f.key === "boss1")!;
+    expect(b1.skillIds).toEqual([atk.id]);
+    expect(b1.passiveSkillIds).toEqual([pas.id]);
+    expect(b1.stats.def).toBe(b0.stats.def * 2);
+  });
+
   it("パッシブ特技: 戦闘のステータス・使う特技の一覧・ペリーカの倍率に効く", async () => {
     const { buildBattle } = await import("./battle-server");
     const { partyPericaRate } = await import("./passives");

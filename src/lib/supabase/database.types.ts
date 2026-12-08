@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "Area_Bosses": {
                   Row: {
-                    "area_id": number,"level": number,"slot": number,"species_id": number
+                    "area_id": number,"level": number,"skill_ids": (number)[] | null,"slot": number,"species_id": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"level"?: number,"slot": number,"species_id": number
+                    "area_id": number,"level"?: number,"skill_ids"?: (number)[] | null,"slot": number,"species_id": number
                   }
                   Update: {
-                    "area_id"?: number,"level"?: number,"slot"?: number,"species_id"?: number
+                    "area_id"?: number,"level"?: number,"skill_ids"?: (number)[] | null,"slot"?: number,"species_id"?: number
                   }
                   Relationships: [
                     {

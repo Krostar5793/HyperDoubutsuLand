@@ -303,7 +303,8 @@ type Client = SupabaseClient<Database>;
  */
 export async function loadUnitSkills(
   supabase: Client,
-  units: { key: string; monsterId: string | null; speciesId: number }[],
+  /** skillIds があれば、個体・図鑑の特技の代わりにそれを使う（ボスなど） */
+  units: { key: string; monsterId: string | null; speciesId: number; skillIds?: number[] }[],
 ): Promise<Map<string, { active: number[]; passive: number[]; passives: PassiveRow[] }>> {
   const monsterIds = [...new Set(units.flatMap((u) => (u.monsterId ? [u.monsterId] : [])))];
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
@@ -317,7 +318,8 @@ export async function loadUnitSkills(
   ]);
   if (own.error) throw new Error(own.error.message);
   if (species.error) throw new Error(species.error.message);
-  const idsOf = (u: { monsterId: string | null; speciesId: number }) => {
+  const idsOf = (u: { monsterId: string | null; speciesId: number; skillIds?: number[] }) => {
+    if (u.skillIds?.length) return u.skillIds;
     const mine = (own.data ?? []).filter((r) => u.monsterId && r.monster_id === u.monsterId).map((r) => r.skill_id);
     return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
   };
