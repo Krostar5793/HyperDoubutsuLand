@@ -20993,7 +20993,7 @@ function multiActionOf(passives) {
   return mergeSpecs(passives.filter((p) => p.effect_type === "multi_action").map(specOf));
 }
 function matchesWithFight(m, skill) {
-  return skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && (m.category === void 0 || m.category === "attack" || m.category === "fight") : modMatches(m, skill);
+  return skill.id === 0 ? m.skillId === void 0 && m.elementId === void 0 && m.typeId === void 0 && (m.category === void 0 || m.category === "attack" || m.category === "fight") : modMatches(m, skill);
 }
 function critBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
@@ -21020,9 +21020,11 @@ function applyPassiveStats(stats, passives) {
   for (const stat of STATS) {
     const rows2 = passives.filter((p) => p.effect_type === "stat" && p.stat === stat);
     if (rows2.length === 0) continue;
-    const pct = rows2.filter((p) => p.mode === "percent").reduce((s, p) => s + num(p.value), 0);
+    const percents = rows2.filter((p) => p.mode === "percent").map((p) => num(p.value));
+    const up = 1 + percents.filter((v) => v > 0).reduce((s, v) => s + v, 0) / 100;
+    const down = percents.filter((v) => v < 0).reduce((r, v) => r * Math.max(0, 1 + v / 100), 1);
     const fixed = rows2.filter((p) => p.mode !== "percent").reduce((s, p) => s + num(p.value), 0);
-    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor(stats[stat] * (100 + pct) / 100 + fixed));
+    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor(stats[stat] * up * down + fixed + 1e-9));
   }
   return result;
 }
@@ -21081,6 +21083,7 @@ function skillModsOf(passives) {
     ...p.target_skill_id !== null ? { skillId: p.target_skill_id } : {},
     ...p.target_element_id !== null ? { elementId: p.target_element_id } : {},
     ...p.target_category !== null ? { category: p.target_category } : {},
+    ...p.skill_type_id != null ? { typeId: p.skill_type_id } : {},
     ...p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}
   }));
 }
@@ -21089,6 +21092,7 @@ function modMatches(mod, skill) {
   if (skill.id === 0) return false;
   if (mod.skillId !== void 0) return mod.skillId === skill.id;
   if (mod.elementId !== void 0) return mod.elementId === skill.element_id;
+  if (mod.typeId !== void 0) return mod.typeId === (skill.typeId ?? null);
   if (mod.category !== void 0) return mod.category === skill.category;
   return true;
 }
@@ -21122,6 +21126,7 @@ async function loadUnitSkills(supabase, units) {
   if (own.error) throw new Error(own.error.message);
   if (species.error) throw new Error(species.error.message);
   const idsOf = (u) => {
+    if (u.skillIds?.length) return u.skillIds;
     const mine = (own.data ?? []).filter((r) => u.monsterId && r.monster_id === u.monsterId).map((r) => r.skill_id);
     return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
   };
@@ -21158,7 +21163,7 @@ async function loadUnitSkills(supabase, units) {
 }
 var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy"]);
 function scaleEquipmentEffect(row, plus, growth) {
-  if (!plus || !SCALABLE.has(row.effect_type) || row.value === null) return row;
+  if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
   return { ...row, value: Math.round(value * 100) / 100 };
 }
@@ -21337,6 +21342,11 @@ function typeFactor(s, target, skill) {
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
+function typeLevelOf(s, target, skill) {
+  if (skill.typeId === null || skill.typeId === void 0) return null;
+  return lowerResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistDownOf(s, target));
+}
+var typeOverrides = (level) => level === "absorb" || level === "reflect";
 function ailmentsOf(s, f, kind) {
   return Object.entries(f.ailments ?? {}).flatMap(([id, a]) => {
     const def = s.statusEffects[id];
@@ -21576,6 +21586,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
       }
     }
     tickOwnTurn(s, actor, "seal", log);
+    tickOwnTurn(s, actor, "charm", log);
     if (!s.result && !actor.fainted) {
       for (const x of ailmentsOf(s, actor, "poison")) {
         if (actor.fainted) break;
@@ -21600,6 +21611,14 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   return s;
 }
 function adjustForAilments(s, actor, c, log, random) {
+  const charm = ailmentsOf(s, actor, "charm")[0];
+  if (charm) {
+    const own = fieldOf(s, actor.side);
+    const target = own.length ? own[Math.floor(random() * own.length)] : actor;
+    log.begin(actor.key, charm.def.name);
+    log.push(`${actor.name} は ${charm.def.name}されている！`);
+    return { actor: actor.key, type: "fight", target: target.key, anyTarget: true };
+  }
   const confusion = ailmentsOf(s, actor, "confusion")[0];
   if (confusion) {
     const others = s.fighters.filter((f) => f.onField && !f.fainted && f.key !== actor.key);
@@ -21799,13 +21818,23 @@ function act(s, actor, c, log, random, extra = false) {
       const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
       if (hits > 1) log.push(`${hits} 回連続！`);
       const forced = c.anyTarget && c.target ? get2(s, c.target) : void 0;
+      const outcome = { hit: false, dealt: 0 };
       for (const t of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
           if (t.fainted) break;
-          applySkillTo(s, actor, t, skill, log, random);
+          applySkillTo(s, actor, t, skill, log, random, outcome);
         }
       }
-      if (skill.self) applySelfEffects(s, actor, skill.self, log, random);
+      if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
+        const healed = Math.min(Math.floor(outcome.dealt * skill.drainPercent / 100), actor.stats.hp - actor.hp);
+        if (healed > 0) {
+          actor.hp += healed;
+          log.push(`${actor.name} は HP を ${healed} 吸収した！`);
+          log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
+        }
+      }
+      const cond = skill.self?.condition ?? "always";
+      if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
     }
   }
 }
@@ -21842,12 +21871,13 @@ function applySelfEffects(s, actor, self2, log, random) {
     damage(s, actor, actor.hp, log, {}, random);
   }
 }
-function applySkillTo(s, actor, target, skill, log, random) {
+function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: false, dealt: 0 }) {
   if (random() * 100 >= hitRateOf(actor, target, skill)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
   }
+  outcome.hit = true;
   if (skill.category === "heal") {
     const amount = Math.max(
       1,
@@ -21875,7 +21905,11 @@ function applySkillTo(s, actor, target, skill, log, random) {
     }
     base = Math.max(1, Math.floor(base * tf));
     const el = skill.element_id === null ? null : String(skill.element_id);
-    const level = (f) => lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
+    const level = (f) => {
+      const t = typeLevelOf(s, f, skill);
+      if (typeOverrides(t)) return t;
+      return lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
+    };
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
@@ -21883,6 +21917,7 @@ function applySkillTo(s, actor, target, skill, log, random) {
         log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
         log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
       } else {
+        if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
       }
     });
@@ -21892,7 +21927,13 @@ function applySkillTo(s, actor, target, skill, log, random) {
     if (!def || target.fainted) continue;
     const id = String(def.id);
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
-    applyHit(s, actor, target, "status", chance / 100, (f) => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f)), log, random, (f, r) => {
+    const statusLevel = (f) => {
+      const t = typeLevelOf(s, f, skill);
+      if (t === "reflect") return "reflect";
+      if (t === "absorb") return "immune";
+      return lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+    };
+    applyHit(s, actor, target, "status", chance / 100, statusLevel, log, random, (f, r) => {
       if (random() >= r.amount) {
         log.push(`${f.name} には ${def.name} の効果がなかった。`);
         log.fx({ kind: "resist", target: f.key });
@@ -22004,7 +22045,7 @@ function tickOwnTurn(s, f, kind, log) {
   for (const x of ailmentsOf(s, f, kind)) {
     if (x.a.turns === null) continue;
     x.a.turns -= 1;
-    if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : void 0);
+    if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : kind === "charm" ? "我に返った。" : void 0);
   }
 }
 function damage(s, f, amount, log, extra = {}, random = Math.random) {
@@ -22044,6 +22085,8 @@ function estimateDamage(s, actor, target, skill) {
   let base = effectiveStat(actor, skill.attack_stat) * modifiedPower(actor.skillMods, skill) / 100 - effectiveStat(target, skill.defense_stat) / 2;
   base = Math.max(1, base);
   if (target.defending) base *= BATTLE.defendMultiplier;
+  const t = typeLevelOf(s, target, skill);
+  if (typeOverrides(t)) return base * resistFactor(s, t);
   const level = skill.element_id === null ? "normal" : target.elementResist[String(skill.element_id)] ?? "normal";
   return base * resistFactor(s, level) * typeFactor(s, target, skill);
 }
@@ -22054,6 +22097,7 @@ function skillValueParts(s, actor, target, skill) {
   if (skill.category === "attack" && foe) {
     const dmg = estimateDamage(s, actor, target, skill) * hits;
     v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    if (skill.drainPercent) v.heal += Math.min(Math.min(dmg, target.hp) * skill.drainPercent / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
     const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
@@ -22066,7 +22110,8 @@ function skillValueParts(s, actor, target, skill) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const factor = resistFactor(s, lowerResist(target.statusResist[String(def.id)] ?? "normal", resistDownOf(s, target))) * typeFactor(s, target, skill);
+      const typeLevel = typeLevelOf(s, target, skill);
+      const factor = typeLevel === "reflect" ? resistFactor(s, "reflect") : typeLevel === "absorb" ? 0 : resistFactor(s, lowerResist(target.statusResist[String(def.id)] ?? "normal", resistDownOf(s, target))) * typeFactor(s, target, skill);
       if (def.effect_type === "stat_down" && def.stat) {
         if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
         const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));
@@ -22080,6 +22125,8 @@ function skillValueParts(s, actor, target, skill) {
         paralysis: fight * turns,
         sleep: fight * turns * 0.7,
         confusion: fight * 1.5,
+        // 魅了: 動けないうえに、相手の味方を攻撃してくれる
+        charm: fight * turns * 1.5,
         seal: fight * turns * 0.3,
         poison: Math.min(target.hp, target.stats.hp * (def.value ?? 0) / 100 * turns),
         resist_down: fight * turns * 0.2
@@ -22123,7 +22170,7 @@ function buffValue(s, target, skill) {
 }
 function selfValue(s, actor, skill, foe) {
   const self2 = skill.self;
-  if (!self2) return { gain: 0, cost: 0 };
+  if (!self2 || self2.condition === "miss") return { gain: 0, cost: 0 };
   const gain = self2.buffs?.length ? buffValue(s, actor, { ...skill, buffs: self2.buffs }) : 0;
   const pct = self2.hpPercent ?? 0;
   let cost = self2.faint ? actor.hp * 1.5 : 0;
@@ -22409,6 +22456,7 @@ async function loadSkillDefs(supabase, skillIds) {
     hitsOnly: s.hits_only,
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
+    drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果
@@ -22430,6 +22478,7 @@ function selfEffectsOf(s, effects, buffs) {
   if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
   return {
     self: {
+      condition: s.self_condition ?? "always",
       faint: s.self_faint,
       hpPercent,
       effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -22465,7 +22514,7 @@ async function buildFighters(supabase, units) {
   const ranks = toRankTable(rows(rankRows));
   const unitSkills = await loadUnitSkills(
     supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId }))
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds }))
   );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId);
@@ -22566,7 +22615,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       speciesId: e.species_id,
       level: e.level,
       monster: null,
-      isBoss: e.isBoss
+      isBoss: e.isBoss,
+      ...e.skill_ids?.length ? { skillIds: e.skill_ids } : {}
     }))
   ]);
   const allies = fighters.filter((f) => f.side === "ally");
@@ -22803,7 +22853,13 @@ function planStep(area, position, ctx = {}) {
   const random = ctx.random ?? Math.random;
   const squares = [...area.squares].sort((a, b) => a.position - b.position);
   if (position >= squares.length) {
-    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).map((b) => ({ id: `boss${b.slot}`, species_id: b.species_id, level: b.level, isBoss: true }));
+    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).map((b) => ({
+      id: `boss${b.slot}`,
+      species_id: b.species_id,
+      level: b.level,
+      isBoss: true,
+      ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {}
+    }));
     if (enemies.length === 0) {
       return {
         advance: false,
@@ -22872,7 +22928,7 @@ async function loadAreaConfig(supabase, areaId) {
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level").eq("area_id", areaId)
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids").eq("area_id", areaId)
   ]);
   return {
     id: area.id,
@@ -23202,7 +23258,7 @@ async function loadRules(supabase) {
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
     supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
     supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
-    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, item:Items(name)"),
+    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots")
   ]);
   return { species: rows(species), recipes: rows(recipes), quad: rows(quad), ranks: rows(ranks), sizes: rows(sizes) };
@@ -23216,6 +23272,14 @@ async function previewFusion(supabase, userId, a, b) {
   const skillIds = [.../* @__PURE__ */ new Set([...pa.skillIds, ...pb.skillIds])];
   const skills = skillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", skillIds)) : [];
   const owned = rows(await supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", userId));
+  const rankTable = toRankTable(rules.ranks);
+  const sizeRules = await loadSizeRules(supabase);
+  const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
+  const statsOf = (sp, level) => applySizeRates(
+    statsAt(sp, { level, ...noAlloc, growth_bonus: bonus.growth_bonus, stat_bonus: bonus.stat_bonus }, rankTable),
+    sizeOf(sp),
+    sizeRules
+  );
   const candidates = err ? [] : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks, rules.quad).map((c) => {
     const s = rules.species.find((x) => x.id === c.speciesId);
     const rank = rules.ranks.find((r) => r.code === s.rank);
@@ -23226,6 +23290,8 @@ async function previewFusion(supabase, userId, a, b) {
       elementId: s.element_id,
       kind: c.kind,
       skillSlots: slotsFor(s.size, rules.sizes),
+      stats: { lv1: statsOf(s, 1), lv50: statsOf(s, 50) },
+      defaultSkillIds: [],
       cost: rank?.fusion_item_id ? {
         itemId: rank.fusion_item_id,
         itemName: rank.item?.name ?? "アイテム",
@@ -23234,7 +23300,18 @@ async function previewFusion(supabase, userId, a, b) {
       } : null
     };
   });
+  if (candidates.length) {
+    const defaults = rows(
+      await supabase.from("Species_Skills").select("species_id, slot, skill_id").in("species_id", candidates.map((c) => c.speciesId)).order("slot")
+    );
+    for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
+  }
+  const passiveSkillIds = [.../* @__PURE__ */ new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
+  const passiveRows = passiveSkillIds.length ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order")) : [];
+  const skillPassives = {};
+  for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r);
   return {
+    skillPassives,
     error: err ?? (candidates.length === 0 ? "この 2 体の組み合わせで生まれるモンスターがいません" : null),
     candidates,
     skills: skillIds.map((id) => skills.find((s) => s.id === id)).filter((s) => !!s).map((s) => ({ id: s.id, name: s.name ?? "特技", slotCost: s.slot_cost })),
