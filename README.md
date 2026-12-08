@@ -659,7 +659,7 @@ npm run deploy
 
 ### 公開の前に確認すること
 - Edge Function `game` がクラウドの Supabase にデプロイされている（上の「Edge Function を変えたとき」）
-- Supabase の **Authentication → URL Configuration** の Site URL を、公開した URL（`https://...workers.dev` や独自ドメイン）にする
+- Supabase の **Authentication → URL Configuration** の Site URL を、公開した URL（`https://...workers.dev` や独自ドメイン）にする。**Redirect URLs** にも `https://(公開した URL)/**` を足す（新規登録の確認メールのリンクは、登録した画面のサイトに戻る（`emailRedirectTo`）。ここに載っていない URL は無視されて Site URL に戻る。初期値の `http://localhost:3000` のままだと、確認メールのリンクが localhost につながる）
 - Supabase の **Authentication → Sign In / Providers** で「Allow anonymous sign-ins」がオンになっている（ゲストプレイ用）
 - 公開前のセキュリティ強化（CAPTCHA、メール確認、漏えいパスワードの検知、管理者の MFA など）は保留中の項目です
 
