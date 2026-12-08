@@ -111,15 +111,23 @@ export function hitSpecOf(mods: SkillMod[] | undefined, skill: SkillRef): CountS
 const num = (v: number | string | null) => Number(v ?? 0);
 const STATS: Stat[] = ["hp", "mp", "atk", "def", "int", "spd"];
 
-/** ステータスの変化（同じステータスの % は足し算、固定値も足し算）。HP は 1、ほかは 0 より下がらない */
+/**
+ * ステータスの変化。HP は 1、ほかは 0 より下がらない。
+ *   ・% のプラスは足し算でまとめる（+20% と +20% → +40%）
+ *   ・% のマイナスはそれぞれ掛ける（プラスでは打ち消せない。−90% と +50% → ×1.5 × 0.1 = ×0.15）
+ *   ・固定値は足し算（% のあとに足す）
+ */
 export function applyPassiveStats(stats: Stats, passives: PassiveRow[]): Stats {
   const result = { ...stats };
   for (const stat of STATS) {
     const rows = passives.filter((p) => p.effect_type === "stat" && p.stat === stat);
     if (rows.length === 0) continue;
-    const pct = rows.filter((p) => p.mode === "percent").reduce((s, p) => s + num(p.value), 0);
+    const percents = rows.filter((p) => p.mode === "percent").map((p) => num(p.value));
+    const up = 1 + percents.filter((v) => v > 0).reduce((s, v) => s + v, 0) / 100;
+    const down = percents.filter((v) => v < 0).reduce((r, v) => r * Math.max(0, 1 + v / 100), 1);
     const fixed = rows.filter((p) => p.mode !== "percent").reduce((s, p) => s + num(p.value), 0);
-    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor((stats[stat] * (100 + pct)) / 100 + fixed));
+    // 小数の誤差（150 が 149.999… になるなど）で 1 減らないように、わずかに足してから切り捨てる
+    result[stat] = Math.max(stat === "hp" ? 1 : 0, Math.floor(stats[stat] * up * down + fixed + 1e-9));
   }
   return result;
 }

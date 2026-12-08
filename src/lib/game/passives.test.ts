@@ -51,6 +51,19 @@ describe("パッシブ特技", () => {
     expect(r).toEqual({ hp: 1, mp: 40, atk: 65, def: 30, int: 20, spd: 5 });
   });
 
+  it("ステータス: % のプラスは足し算、マイナスはそれぞれ掛ける（プラスで打ち消せない）", () => {
+    const hp = (rows: PassiveRow[]) => applyPassiveStats({ ...stats, hp: 1000 }, rows).hp;
+    const pct = (value: number) => row({ stat: "hp", mode: "percent", value });
+    // −90%（メタルボディ）と +50%（鎧）→ ×1.5 × 0.1 = 150（足し算なら 600）
+    expect(hp([pct(-90), pct(50)])).toBe(150);
+    // プラスどうしは足し算: +20% と +20% → ×1.4
+    expect(hp([pct(20), pct(20)])).toBe(1400);
+    // マイナスどうしは掛け算: −50% と −50% → ×0.25
+    expect(hp([pct(-50), pct(-50)])).toBe(250);
+    // 固定値は最後に足す
+    expect(hp([pct(-90), row({ stat: "hp", mode: "fixed", value: 30 })])).toBe(130);
+  });
+
   it("耐性: 種族の耐性を上書きし、パッシブどうしでは強い方", () => {
     const r = applyPassiveResist(
       { "1": "weak", "2": "resist" },
