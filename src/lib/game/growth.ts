@@ -51,6 +51,9 @@ export const GROWTH = {
   defaultLevelCap: 99,
 } as const;
 
+/** 闘技場で戦うときのレベル（全員この値に固定） */
+export const ARENA_LEVEL = 50;
+
 export const STATS = ["hp", "mp", "atk", "def", "int", "spd"] as const;
 export type Stat = (typeof STATS)[number];
 export type Stats = Record<Stat, number>;

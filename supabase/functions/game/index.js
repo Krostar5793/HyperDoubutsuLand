@@ -1352,6 +1352,7 @@ var GROWTH = {
   /** 標準のレベル上限 */
   defaultLevelCap: 99
 };
+var ARENA_LEVEL = 50;
 var STATS2 = ["hp", "mp", "atk", "def", "int", "spd"];
 function toBonusMap(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -1660,7 +1661,6 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
   distinguishNames(allies);
   return assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
 }
-var ARENA_LEVEL = 50;
 async function arenaFighters(supabase, ownerId, slots, side) {
   const ids = slots.map((s) => s.monster_id);
   const monsters = ids.length ? rows(await supabase.from("Player_Monsters").select("*").eq("owner_id", ownerId).in("id", ids)) : [];

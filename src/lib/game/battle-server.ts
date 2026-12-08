@@ -20,7 +20,7 @@ import { check, one, rows } from "./db";
 import { applyPassiveResist, applyPassiveStats, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
-import { statsAt } from "./growth";
+import { ARENA_LEVEL, statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
 import { resolveRecruit } from "./recruit";
@@ -327,7 +327,7 @@ export async function buildBattle(
  * 闘技場の対戦: 2 人の対戦用パーティ（Arena_Party）で戦闘の状態を作る。ホストが味方、ゲストが敵。
  * レベルは ARENA_LEVEL に固定（LP・合成のボーナス・サイズ・パッシブ特技はそのまま）。名前には持ち主を付けない（同じ名前なら A / B…）
  */
-export const ARENA_LEVEL = 50;
+export { ARENA_LEVEL };
 
 /** 対戦用パーティ（Arena_Party）の並び */
 type ArenaSlot = { slot: number; monster_id: string };

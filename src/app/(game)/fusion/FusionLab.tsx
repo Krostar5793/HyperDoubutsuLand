@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { FUSION } from "@/lib/game/fusion";
+import { RANKS } from "@/lib/game/ranks";
 import { STATS } from "@/lib/game/growth";
 import { applyPassiveStats } from "@/lib/game/passives";
 import type { FusionPreview } from "@/lib/game/fusion-server";
@@ -14,12 +15,42 @@ export type LabMonster = {
   id: string;
   name: string;
   speciesName: string;
+  /** 図鑑番号（並べ替え用） */
+  speciesId: number;
   rank: string | null;
   element: string | null;
   imagePath: string | null;
   level: number;
   place: string;
 };
+
+/** 親の並べ替え（level_desc が読み込んだときの並び） */
+const SORTS = {
+  level_desc: "レベル（高い順）",
+  level_asc: "レベル（低い順）",
+  rank_desc: "ランク（高い順）",
+  rank_asc: "ランク（低い順）",
+  dex_asc: "図鑑番号（小さい順）",
+  dex_desc: "図鑑番号（大きい順）",
+} as const;
+type SortKey = keyof typeof SORTS;
+/** ランクの高さ（SS が一番高い。ランクなしは一番低い） */
+const rankValue = (r: string | null) => {
+  const i = RANKS.indexOf(r as (typeof RANKS)[number]);
+  return i < 0 ? -1 : RANKS.length - i;
+};
+
+function sortLab(list: LabMonster[], key: SortKey) {
+  const [field, dir] = key.split("_") as ["level" | "rank" | "dex", "asc" | "desc"];
+  const value = (m: LabMonster) => (field === "level" ? m.level : field === "rank" ? rankValue(m.rank) : m.speciesId);
+  const sign = dir === "asc" ? 1 : -1;
+  return list
+    .map((m, i) => ({ m, i }))
+    .sort((a, b) => (value(a.m) - value(b.m)) * sign || a.i - b.i)
+    .map((x) => x.m);
+}
+
+const box = "rounded border border-black/20 bg-white px-2 py-1 text-sm dark:border-white/20 dark:bg-neutral-900";
 
 const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別な組み合わせ", quad: "4体合成" } as const;
 
@@ -33,6 +64,25 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
   const { monster: cardLayout } = useCardLayouts();
 
   const eligible = monsters.filter((m) => m.level >= FUSION.minParentLevel);
+  // 並べ替え・絞り込み（選んだ親は絞り込みで消えても選んだまま）
+  const [sort, setSort] = useState<SortKey>("level_desc");
+  const [rankFilter, setRankFilter] = useState("");
+  const [elementFilter, setElementFilter] = useState("");
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = sortLab(
+    eligible.filter(
+      (m) =>
+        (!rankFilter || (m.rank ?? "-") === rankFilter) &&
+        (!elementFilter || (m.element ?? "-") === elementFilter) &&
+        (!q || m.name.toLowerCase().includes(q) || m.speciesName.toLowerCase().includes(q)),
+    ),
+    sort,
+  );
+  const rankOptions = RANKS.filter((r) => eligible.some((m) => m.rank === r));
+  const elementOptions = [...new Set(eligible.map((m) => m.element ?? "-"))].sort((a, b) =>
+    a === "-" ? 1 : b === "-" ? -1 : a.localeCompare(b, "ja"),
+  );
   const chosen = preview?.candidates.find((c) => c.speciesId === child) ?? null;
   // 生まれる子のステータス（選んだ特技、選ばなければ図鑑の特技のパッシブ効果込み）
   const childSkillIds = chosen ? (skills.length ? skills : chosen.defaultSkillIds) : [];
@@ -87,8 +137,39 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
         {eligible.length < 2 ? (
           <p className="text-sm opacity-70">Lv{FUSION.minParentLevel} 以上のモンスターが 2 体以上必要です。</p>
         ) : (
+          <>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="名前で検索" className={`${box} w-40`} />
+              <select value={rankFilter} onChange={(e) => setRankFilter(e.target.value)} className={box} aria-label="ランクで絞り込み">
+                <option value="">ランク: すべて</option>
+                {rankOptions.map((r) => (
+                  <option key={r} value={r}>
+                    ランク {r}
+                  </option>
+                ))}
+              </select>
+              <select value={elementFilter} onChange={(e) => setElementFilter(e.target.value)} className={box} aria-label="属性で絞り込み">
+                <option value="">属性: すべて</option>
+                {elementOptions.map((el) => (
+                  <option key={el} value={el}>
+                    {el === "-" ? "属性なし" : `${el}属性`}
+                  </option>
+                ))}
+              </select>
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className={box} aria-label="並べ替え">
+                {Object.entries(SORTS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs opacity-60">
+                {shown.length} / {eligible.length} 体
+              </span>
+            </div>
+            {shown.length === 0 && <p className="text-sm opacity-70">条件に合うモンスターがいません。</p>}
           <ul className="flex max-h-[480px] flex-wrap gap-2 overflow-y-auto">
-            {eligible.map((m) => {
+            {shown.map((m) => {
               const on = parents.includes(m.id);
               return (
                 <li key={m.id}>
@@ -110,6 +191,7 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
               );
             })}
           </ul>
+          </>
         )}
       </section>
 

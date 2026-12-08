@@ -163,7 +163,11 @@ export function MonsterBoard({
               {arena ? "対戦用パーティから外す" : "控えへ戻す"}
             </button>
           )}
-          {arena ? null : embedded ? (
+          {arena ? (
+            <Link href={`${monsterPath(selectedMonster.id)}&from=arena`} className="rounded bg-white/20 px-2 py-1">
+              詳細
+            </Link>
+          ) : embedded ? (
             <button
               onClick={() => {
                 if (confirm(`${selectedMonster.name} をリリースします。元に戻せません。よろしいですか？`)) {

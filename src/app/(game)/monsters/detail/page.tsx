@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { GameScreen } from "@/components/stage/GameScreen";
-import { allocationCost, expToNext, GROWTH, STATS, statsAt } from "@/lib/game/growth";
+import { allocationCost, ARENA_LEVEL, expToNext, GROWTH, STATS, statsAt } from "@/lib/game/growth";
 import {
   applyPassiveResist,
   applyPassiveStats,
@@ -39,7 +39,9 @@ const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
 };
 
 function MonsterDetailContent() {
-  const id = useSearchParams().get("id") ?? "";
+  const params = useSearchParams();
+  const id = params.get("id") ?? "";
+  const fromArena = params.get("from") === "arena";
   const { user } = useSession();
   const state = useLoad(
     async (supabase) => {
@@ -162,23 +164,28 @@ function MonsterDetailContent() {
 
   return (
     <div className="space-y-6">
-      <Link href="/monsters" className="inline-block text-sm underline opacity-70">
-        ← モンスター一覧
+      <Link href={fromArena ? "/arena" : "/monsters"} className="inline-block text-sm underline opacity-70">
+        {fromArena ? "← 闘技場" : "← モンスター一覧"}
       </Link>
       <Loaded state={state}>
         {({ m, ranks, unit, resist, owned, sizeRule, skills, parents, names }) => {
           const species = m.species;
           // サイズの倍率 → パッシブ特技のステータスの変化（戦闘と同じ）
           const size = sizeOf(species);
-          const stats = applyPassiveStats(applySizeRates(statsAt(species, m), size, sizeRule ? [sizeRule] : []), unit.passives);
-          const mods = skillModsOf(unit.passives);
           const rankTable = toRankTable(ranks as Parameters<typeof toRankTable>[0]);
+          const statsOf = (level: number) =>
+            applyPassiveStats(applySizeRates(statsAt(species, { ...m, level }, rankTable), size, sizeRule ? [sizeRule] : []), unit.passives);
+          const stats = statsOf(m.level);
+          // 闘技場ではレベル 50 に固定して戦う
+          const arenaStats = statsOf(ARENA_LEVEL);
+          const mods = skillModsOf(unit.passives);
           const atCap = m.level >= m.level_cap;
           const need = !atCap && species.rank ? expToNext(m.level, species.rank, rankTable) : null;
           const allocations = STATS.map((stat) => ({
             stat,
             label: STAT_LABELS[stat],
             value: stats[stat],
+            arena: arenaStats[stat],
             times: m[`alloc_${stat}`],
             cost: allocationCost(m[`alloc_${stat}`]),
             gain: GROWTH.allocationGain[stat],

@@ -23,6 +23,7 @@ function FusionContent() {
       id: m.id,
       name: m.nickname ?? m.species?.name ?? "？",
       speciesName: m.species?.name ?? "？",
+      speciesId: m.species?.id ?? 0,
       rank: m.species?.rank ?? null,
       element: m.species?.element_id ? (elementName.get(m.species.element_id) ?? null) : null,
       imagePath: m.species?.image_path ?? null,

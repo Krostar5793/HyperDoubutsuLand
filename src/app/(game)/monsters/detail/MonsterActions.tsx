@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import type { Stat } from "@/lib/game/growth";
 import { allocateLimitPointAction, releaseMonsterAction } from "../actions";
 
-type Allocation = { stat: Stat; label: string; value: number; times: number; cost: number; gain: number };
+type Allocation = { stat: Stat; label: string; value: number; times: number; cost: number; gain: number; /** 闘技場（Lv50 固定）での値 */ arena?: number };
 
 export function MonsterActions({
   monsterId,
@@ -46,6 +46,11 @@ export function MonsterActions({
               <tr key={a.stat} className="border-b border-black/5 dark:border-white/10">
                 <th className="py-2 text-left font-medium">{a.label}</th>
                 <td className="py-2 text-right text-lg font-semibold tabular-nums">{a.value.toLocaleString()}</td>
+                {a.arena !== undefined && (
+                  <td className="py-2 pl-3 text-right text-xs tabular-nums opacity-70" title="闘技場ではレベル 50 として戦います">
+                    闘技場 {a.arena.toLocaleString()}
+                  </td>
+                )}
                 <td className="py-2 pl-3 text-right text-xs opacity-70">振った回数 {a.times}</td>
                 <td className="py-2 pl-3 text-right">
                   <button
