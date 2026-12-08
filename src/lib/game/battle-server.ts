@@ -82,6 +82,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     hitsOnly: s.hits_only,
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
+    drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -110,7 +111,7 @@ function toSkillBuff(b: BuffRow): SkillBuff {
 
 /** 自分への効果（なければ何も足さない） */
 function selfEffectsOf(
-  s: { self_faint: boolean; self_hp_percent: number | null },
+  s: { self_faint: boolean; self_hp_percent: number | null; self_condition: string },
   effects: { status_effect_id: number; chance: number }[],
   buffs: BuffRow[],
 ): { self?: SkillDef["self"] } {
@@ -118,6 +119,7 @@ function selfEffectsOf(
   if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
   return {
     self: {
+      condition: (s.self_condition as "always" | "hit" | "miss") ?? "always",
       faint: s.self_faint,
       hpPercent,
       effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),

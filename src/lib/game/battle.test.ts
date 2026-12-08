@@ -799,6 +799,30 @@ describe("自爆と、自分への効果", () => {
     expect(t.log[0].join()).toContain("HP が 50 回復した");
   });
 
+  it("吸収: 与えたダメージの % だけ HP を回復する（全体攻撃は合計して 1 回）", () => {
+    const drain: SkillDef = { ...fire, id: 53, name: "すいとる", element_id: null, mp_cost: 0, target: "all_enemies", drainPercent: 50 };
+    const st = make([drain], [ally(1, { stats: stats({ spd: 99 }), skillIds: [53], hp: 10 })]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 53 }], mid);
+    const lines = t.log[0].join();
+    // 2 体に 30 ずつ → 60 の 50% = 30 回復
+    expect(lines).toContain("敵1 に 30 のダメージ");
+    expect(lines).toContain("HP を 30 吸収した");
+  });
+
+  it("自分への効果の発動条件: 当たったとき / 外れたとき", () => {
+    const onHit: SkillDef = { ...fire, id: 54, name: "あたりで", element_id: null, mp_cost: 0, self: { condition: "hit", hpPercent: 50 } };
+    const onMiss: SkillDef = { ...onHit, id: 55, name: "はずれで", self: { condition: "miss", hpPercent: 50 } };
+    const run = (skill: SkillDef, random: () => number) => {
+      const st = make([skill], [ally(1, { stats: stats({ spd: 99 }), skillIds: [skill.id], hp: 10 })]);
+      return runTurn(st, [{ actor: "a1", type: "skill", skillId: skill.id, target: "e1" }], random).log[0].join();
+    };
+    const missed: SkillDef = { ...onHit, accuracy: 0 };
+    expect(run(onHit, mid)).toContain("HP が 50 回復した");
+    expect(run({ ...missed }, () => 0.99)).not.toContain("HP が 50 回復した");
+    expect(run({ ...onMiss, accuracy: 0 }, () => 0.99)).toContain("HP が 50 回復した");
+    expect(run(onMiss, mid)).not.toContain("HP が 50 回復した");
+  });
+
   it("AI: HP が多いうちは自爆しにくい", () => {
     const st = make([boom]);
     const me = st.fighters.find((f) => f.key === "a1")!;

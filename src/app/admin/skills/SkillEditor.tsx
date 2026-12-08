@@ -39,6 +39,8 @@ const NEW_SKILL: EditorSkill = {
   skill_type_id: null,
   self_faint: false,
   self_hp_percent: null,
+  self_condition: "always",
+  drain_percent: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -106,6 +108,8 @@ export function SkillEditor({
       skill_type_id: rest.skill_type_id,
       self_faint: rest.self_faint,
       self_hp_percent: rest.self_hp_percent,
+      self_condition: rest.self_condition,
+      drain_percent: rest.category === "attack" ? rest.drain_percent : null,
     };
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
@@ -423,8 +427,36 @@ export function SkillEditor({
             <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
               <h3 className="font-semibold">
                 使ったあと自分に{" "}
-                <span className="text-xs font-normal opacity-60">（相手への効果がすべて終わったあとに 1 回。当たらなくてもかかる。状態異常・ステータスアップは上の「自分に」で設定）</span>
+                <span className="text-xs font-normal opacity-60">（相手への効果がすべて終わったあとに 1 回。状態異常・ステータスアップは上の「自分に」で設定）</span>
               </h3>
+              <div className="flex flex-wrap items-center gap-4">
+                {draft.category === "attack" && (
+                  <label className="flex items-center gap-1">
+                    吸収
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={draft.drain_percent ?? ""}
+                      onChange={(e) =>
+                        set("drain_percent", e.target.value === "" || Number(e.target.value) <= 0 ? null : Math.min(1000, num(e.target.value)))
+                      }
+                      placeholder="0"
+                      className={`${box} w-20`}
+                    />
+                    <span className="text-xs opacity-70">% （相手に与えたダメージのこの割合だけ HP を回復）</span>
+                  </label>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">発動条件</span>
+                <select value={draft.self_condition} onChange={(e) => set("self_condition", e.target.value as SkillPayload["self_condition"])} className={box}>
+                  <option value="always">いつも</option>
+                  <option value="hit">当たったとき（1 体にでも）</option>
+                  <option value="miss">外れたとき（1 体にも当たらなかった）</option>
+                </select>
+                <span className="text-xs opacity-60">HP の増減・自爆・「自分に」の追加効果とステータスアップ・デバフ解除が、この条件で起こる（吸収は条件に関係なく、ダメージを与えたぶん）</span>
+              </div>
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-1">
                   HP

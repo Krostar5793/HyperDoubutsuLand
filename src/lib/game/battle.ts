@@ -84,8 +84,10 @@ export type SkillDef = {
   critRate?: number | null;
   /** 特技のタイプ（Skill_Types.id）。なければタイプなし */
   typeId?: number | null;
-  /** 使った本人（自分）への効果。相手への効果がすべて終わったあとに 1 回だけ（当たらなくても） */
+  /** 使った本人（自分）への効果。相手への効果がすべて終わったあとに 1 回だけ（条件は self.condition） */
   self?: SelfEffects;
+  /** 吸収: 相手に与えたダメージのこの % だけ、自分の HP を回復する（1 回使うごとに合計して 1 回） */
+  drainPercent?: number | null;
 };
 
 /**
@@ -96,6 +98,8 @@ export type SkillDef = {
  *   buffs    : 自分にかけるステータスアップ・デバフ解除
  */
 export type SelfEffects = {
+  /** 起こる条件: いつも / 1 体にでも当たったとき / 1 体にも当たらなかったとき（なければ いつも） */
+  condition?: "always" | "hit" | "miss";
   faint?: boolean;
   hpPercent?: number | null;
   effects?: { status_effect_id: number; chance: number }[];
@@ -941,13 +945,25 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       if (hits > 1) log.push(`${hits} 回連続！`);
       // 混乱の攻撃は、味方も含めた相手（adjustForAilments が決める）
       const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
+      // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
+      const outcome = { hit: false, dealt: 0 };
       for (const t of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
         for (let i = 0; i < hits; i++) {
           if (t.fainted) break;
-          applySkillTo(s, actor, t, skill, log, random);
+          applySkillTo(s, actor, t, skill, log, random, outcome);
         }
       }
-      if (skill.self) applySelfEffects(s, actor, skill.self, log, random);
+      // 吸収: 与えたダメージの drainPercent % だけ自分の HP を回復する
+      if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
+        const healed = Math.min(Math.floor((outcome.dealt * skill.drainPercent) / 100), actor.stats.hp - actor.hp);
+        if (healed > 0) {
+          actor.hp += healed;
+          log.push(`${actor.name} は HP を ${healed} 吸収した！`);
+          log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
+        }
+      }
+      const cond = skill.self?.condition ?? "always";
+      if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
     }
   }
 }
@@ -987,12 +1003,22 @@ function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log
   }
 }
 
-function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
+function applySkillTo(
+  s: BattleState,
+  actor: Fighter,
+  target: Fighter,
+  skill: SkillDef,
+  log: Recorder,
+  random: () => number,
+  /** 当たったか・与えたダメージの合計（自分以外が受けたぶん）を書き込む */
+  outcome: { hit: boolean; dealt: number } = { hit: false, dealt: 0 },
+) {
   if (random() * 100 >= hitRateOf(actor, target, skill)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
   }
+  outcome.hit = true;
 
   if (skill.category === "heal") {
     const amount = Math.max(
@@ -1039,6 +1065,8 @@ function applySkillTo(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
         log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
         log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
       } else {
+        // 吸収のために、自分以外が実際に減った HP を数える
+        if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
       }
     });
@@ -1278,6 +1306,8 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る
     const dmg = estimateDamage(s, actor, target, skill) * hits;
     v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    // 吸収: 与えるダメージのぶん、自分の HP が回復する見込み
+    if (skill.drainPercent) v.heal += Math.min((Math.min(dmg, target.hp) * skill.drainPercent) / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
     const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
@@ -1370,7 +1400,8 @@ function buffValue(s: BattleState, target: Fighter, skill: SkillDef): number {
  */
 function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter | undefined): { gain: number; cost: number } {
   const self = skill.self;
-  if (!self) return { gain: 0, cost: 0 };
+  // 外れたときだけの効果は、見込みに入れない
+  if (!self || self.condition === "miss") return { gain: 0, cost: 0 };
   const gain = self.buffs?.length ? buffValue(s, actor, { ...skill, buffs: self.buffs }) : 0;
   const pct = self.hpPercent ?? 0;
   let cost = self.faint ? actor.hp * 1.5 : 0;

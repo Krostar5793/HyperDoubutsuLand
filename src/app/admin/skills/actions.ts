@@ -28,6 +28,10 @@ export type SkillPayload = {
   self_faint: boolean;
   /** 使ったあと、自分の HP が最大 HP のこの % だけ増える（マイナスで減る）。null ならなし */
   self_hp_percent: number | null;
+  /** 使ったあと自分にかかる効果の条件（いつも / 当たったとき / 外れたとき） */
+  self_condition: "always" | "hit" | "miss";
+  /** 吸収: 相手に与えたダメージのこの % だけ HP を回復する。null ならなし */
+  drain_percent: number | null;
 };
 
 /** 追加効果（to_self なら、使った本人にかける） */
