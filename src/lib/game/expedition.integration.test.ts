@@ -148,7 +148,7 @@ run("探索と戦闘（結合テスト）", () => {
   it("全滅すると拾ったものは消える", async () => {
     // 勇者を弱くしてスライムに負けるようにする
     ok(await db.from("Monster_Species").update({ hp: 1, atk: 0, def: 0 }).eq("name", "テスト勇者"));
-    ok(await db.from("Monster_Species").update({ atk: 999 }).eq("id", slime));
+    ok(await db.from("Monster_Species").update({ atk: 999, hp: 999, spd: 999 }).eq("id", slime));
     const before = (await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data;
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
@@ -159,7 +159,7 @@ run("探索と戦闘（結合テスト）", () => {
     expect((await db.from("Expeditions").select("status").eq("id", expeditionId).single()).data!.status).toBe("failed");
     expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual(before);
     ok(await db.from("Monster_Species").update({ hp: 50, atk: 100, def: 50 }).eq("name", "テスト勇者"));
-    ok(await db.from("Monster_Species").update({ atk: 1 }).eq("id", slime));
+    ok(await db.from("Monster_Species").update({ atk: 1, hp: 10, spd: 1 }).eq("id", slime));
   });
 
   it("引き返すと落とし物は受け取れるが、宝箱とクリア報酬はない", async () => {

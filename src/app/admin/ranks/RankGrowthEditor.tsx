@@ -77,7 +77,7 @@ export function RankGrowthEditor({ ranks }: { ranks: Row[] }) {
         </tbody>
       </table>
       <p className="text-xs opacity-70">
-        Lv50 の値 = 初期値 + (固定値 + 伸びの元 × 割合) × 49 × 成長倍率（LP・合成のボーナス・サイズの倍率を除く）。伸びの元は初期値を 1.3 乗で強調した値で、初期値の高い種族ほど比例以上に伸びます。1 倍のとき、攻撃は初期値 5 → 192、13 → 300、30 → 592 が目安です。
+        Lv50 の値 = 初期値 + (固定値 + 伸びの元 × 割合) × 49 × 成長倍率（LP・合成のボーナス・サイズの倍率を除く）。伸びの元は初期値を 1.3 乗で強調した値で、初期値の高い種族ほど比例以上に伸びます。1 倍のとき、攻撃は初期値 5 → 297、13 → 351、30 → 493、77 → 994 が目安です。
       </p>
       <button onClick={save} disabled={pending} className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
         {pending ? "保存中…" : "保存"}
