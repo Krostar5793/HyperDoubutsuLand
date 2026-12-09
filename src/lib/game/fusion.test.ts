@@ -4,7 +4,7 @@ import { statsAt } from "./growth";
 
 const sp = (id: number, rank: string, element: number | null, o: Partial<FusionSpecies> = {}): FusionSpecies => ({
   id, name: `種${id}`, rank, element_id: element, fusion_selectable: true,
-  hp: 20, mp: 20, atk: 10, def: 10, int: 10, spd: 10, ...o,
+  hp: 600, mp: 150, atk: 300, def: 300, int: 300, spd: 300, ...o,
 });
 const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 const parent = (id: string, species: FusionSpecies, level = 10, o: Partial<FusionParent> = {}): FusionParent => ({
@@ -89,7 +89,7 @@ describe("checkParents", () => {
 
 describe("fusionBonuses", () => {
   it("HP・MP を除いて最も高い項目に 2 割の成長ボーナス", () => {
-    const fast = sp(9, "E", 1, { hp: 99, spd: 30 });
+    const fast = sp(9, "E", 1, { hp: 2000, spd: 600 });
     const r = fusionBonuses(parent("a", fast), parent("b", ALL[0]));
     expect(r.bestStat).toBe("spd");
     expect(r.growth_bonus).toEqual({ spd: 0.2 });

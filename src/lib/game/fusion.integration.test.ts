@@ -37,10 +37,10 @@ run("合成（結合テスト）", () => {
       await db
         .from("Monster_Species")
         .insert([
-          { name: "合成E1", rank: "E", element_id: el, size: 1, hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 20 },
-          { name: "合成E2", rank: "E", element_id: el, size: 1, hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5 },
-          { name: "合成D", rank: "D", element_id: el, size: 1, hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5 },
-          { name: "合成ひみつ", rank: "SS", element_id: el, size: 1, fusion_selectable: false, hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5 },
+          { name: "合成E1", rank: "E", element_id: el, size: 1, hp: 493, mp: 89, atk: 297, def: 297, int: 297, spd: 405 },
+          { name: "合成E2", rank: "E", element_id: el, size: 1, hp: 493, mp: 89, atk: 297, def: 297, int: 297, spd: 297 },
+          { name: "合成D", rank: "D", element_id: el, size: 1, hp: 493, mp: 89, atk: 297, def: 297, int: 297, spd: 297 },
+          { name: "合成ひみつ", rank: "SS", element_id: el, size: 1, fusion_selectable: false, hp: 493, mp: 89, atk: 297, def: 297, int: 297, spd: 297 },
         ], { defaultToNull: false })
         .select("id, name"),
     )!;
@@ -88,7 +88,8 @@ run("合成（結合テスト）", () => {
     expect(skills.map((s) => s.skill_id)).toEqual([skill["合成大技"], skill["合成技B"]]);
     // ボーナスはステータスに反映される
     const species = ok(await db.from("Monster_Species").select("*").eq("id", sp["合成D"]).single())!;
-    expect(statsAt(species, child).atk).toBe(5 + 6);
+    // Lv1 の攻撃（5 + 目標値 × 0.015）に LP ボーナス 6
+    expect(statsAt(species, child).atk).toBe(Math.floor(5 + species.atk! * 0.015) + 6);
   });
 
   it("ランクごとの必要アイテムが足りなければ合成できない", async () => {

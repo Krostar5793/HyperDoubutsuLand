@@ -24,11 +24,12 @@ export default function SpeciesImagesPage() {
     const list = (species ?? []).map((s) => ({
       ...s,
       rank: s.rank,
-      // Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率は入れる）
-      baseStats: statsAt(s, { level: 1, ...noAlloc }, rankTable),
+      // 図鑑の値（Lv50 の目標値）
+      baseStats: { hp: s.hp ?? 0, mp: s.mp ?? 0, atk: s.atk ?? 0, def: s.def ?? 0, int: s.int ?? 0, spd: s.spd ?? 0 },
       expMultiplier: Number(s.exp_multiplier),
       // Lv10 の敵として倒したときの経験値（倍率 1 のとき。ランクが空なら出さない）
       expAt10: s.rank ? enemyExp({ level: 10, rank: s.rank, expMultiplier: 1 }, rankTable) : null,
+      // Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率は入れる）
       lv50Stats: applySizeRates(statsAt(s, { level: 50, ...noAlloc }, rankTable), sizeOf(s), sizeRules),
       // 枠の数はサイズの決まり（Size_Rules）から。決まりがなければ 5（DB の skill_slots_for_species と同じ）
       skillSlots: sizeRules.get(sizeOf(s))?.skill_slots ?? 5,
@@ -43,7 +44,7 @@ export default function SpeciesImagesPage() {
             画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
             カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。「特技」ボタンで最初から覚えている特技を編集できます。
             サイズを変えると、特技の枠の数とステータスの倍率（「サイズ」タブで設定）も変わります。
-            「初期」の欄に数字を入れるとステータスを直接変えられます（Lv50 の値がその場で変わり、Enter か「ステータスを保存」で保存）。
+            「目標」の欄が図鑑のステータス（Lv50 でちょうどこの値になる）です。数字を入れると Lv1〜Lv50 の値がその場で変わり、Enter か「ステータスを保存」で保存します。
           </p>
         </header>
         <SpeciesImages species={list} rankTable={rankTable} sizeRules={[...sizeRules.values()]} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />

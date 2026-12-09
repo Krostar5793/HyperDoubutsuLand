@@ -30,57 +30,52 @@ describe("expToNext", () => {
 });
 
 describe("statsAt", () => {
-  it("Lv1 は図鑑の初期値", () => {
-    expect(statsAt(sp(), { level: 1, ...noAlloc })).toEqual({ hp: 10, mp: 10, atk: 5, def: 5, int: 5, spd: 5 });
+  const tgt = (over: Partial<SpeciesGrowthData> = {}) => sp({ hp: 600, mp: 150, atk: 300, def: 300, int: 300, spd: 300, ...over });
+  it("Lv50 で図鑑の値（目標値）ちょうどになる", () => {
+    expect(statsAt(tgt(), { level: 50, ...noAlloc })).toEqual({ hp: 600, mp: 150, atk: 300, def: 300, int: 300, spd: 300 });
+    expect(statsAt(tgt({ atk: 1000 }), { level: 50, ...noAlloc }).atk).toBe(1000);
   });
-  it("Lv50 の目安: HP 10〜50 → 約500〜1200、MP 10〜50 → 約90〜700、その他 5〜30 → 約300〜500", () => {
-    const low = statsAt(sp(), { level: 50, ...noAlloc });
-    expect(low).toEqual({ hp: 493, mp: 89, atk: 297, def: 297, int: 297, spd: 297 });
-    const high = statsAt(sp({ hp: 50, mp: 50, atk: 30, def: 30, int: 30, spd: 30 }), { level: 50, ...noAlloc });
-    expect(high).toEqual({ hp: 1183, mp: 696, atk: 493, def: 493, int: 493, spd: 493 });
+  it("Lv1 は 固定値 + 目標値 × 割合（攻撃なら 5 + 目標値 × 0.015）", () => {
+    expect(statsAt(tgt(), { level: 1, ...noAlloc })).toEqual({ hp: 27, mp: 9, atk: 9, def: 9, int: 9, spd: 9 });
+    expect(statsAt(tgt({ atk: 1000 }), { level: 1, ...noAlloc }).atk).toBe(20);
   });
-  it("初期値が基準値（HP 20・MP 15・その他 13）なら、伸びは初期値に比例したときと同じ。高いほど比例以上に伸びる", () => {
-    const mid = statsAt(sp({ hp: 20, mp: 15, atk: 13 }), { level: 50, ...noAlloc });
-    // (5.6 + 13 × 0.1) × 49 = 338.1
-    expect(mid.atk).toBe(13 + 338);
-    // 初期値 77 → 約 1000（攻撃〜素早さの Lv50 は 300〜1000 が目安）
-    expect(statsAt(sp({ atk: 77 }), { level: 50, ...noAlloc }).atk).toBe(994);
+  it("序盤は種族の差が小さく、育つほど目標値の差に近づく（攻撃 300 と 1000）", () => {
+    const ratio = (level: number) =>
+      statsAt(tgt({ atk: 1000 }), { level, ...noAlloc }).atk / statsAt(tgt(), { level, ...noAlloc }).atk;
+    expect(ratio(10)).toBeLessThan(1.6);
+    expect(ratio(20)).toBeLessThan(2);
+    expect(ratio(30)).toBeLessThan(2.5);
+    expect(ratio(50)).toBeCloseTo(3.33, 1);
+    // 途中の値（目標 300 はまっすぐ、1000 は後半ほど伸びる）
+    expect([10, 30].map((level) => statsAt(tgt({ atk: 1000 }), { level, ...noAlloc }).atk)).toEqual([95, 430]);
+    expect([10, 30].map((level) => statsAt(tgt(), { level, ...noAlloc }).atk)).toEqual([62, 181]);
   });
-  it("序盤はなだらかに伸びる（Lv2 で 1.3 倍以下）", () => {
-    const lv1 = statsAt(sp(), { level: 1, ...noAlloc });
-    const lv2 = statsAt(sp(), { level: 2, ...noAlloc });
-    for (const k of ["hp", "mp", "atk"] as const) expect(lv2[k] / lv1[k]).toBeLessThanOrEqual(1.3);
-  });
-  it("初期値が小さくても毎レベル伸びる", () => {
-    let prev = statsAt(sp(), { level: 1, ...noAlloc });
-    for (let level = 2; level <= 50; level++) {
-      const now = statsAt(sp(), { level, ...noAlloc });
-      for (const k of ["hp", "mp", "atk"] as const) expect(now[k]).toBeGreaterThan(prev[k]);
-      prev = now;
+  it("毎レベル伸びる（目標値が小さくても）", () => {
+    for (const species of [tgt(), tgt({ atk: 1000, mp: 0 }), sp({ hp: 1, mp: 0, atk: 1, def: 1, int: 1, spd: 1 })]) {
+      let prev = statsAt(species, { level: 1, ...noAlloc });
+      for (let level = 2; level <= 50; level++) {
+        const now = statsAt(species, { level, ...noAlloc });
+        for (const k of ["hp", "mp", "atk"] as const) expect(now[k]).toBeGreaterThan(prev[k]);
+        prev = now;
+      }
     }
   });
-  it("atk〜spd の合計: 初期値合計 35 → 約1290、95 → 約1760", () => {
-    const sum = (s: ReturnType<typeof statsAt>) => s.atk + s.def + s.int + s.spd;
-    expect(sum(statsAt(sp({ atk: 5, def: 5, int: 10, spd: 15 }), { level: 50, ...noAlloc }))).toBe(1289);
-    expect(sum(statsAt(sp({ atk: 30, def: 30, int: 20, spd: 15 }), { level: 50, ...noAlloc }))).toBe(1757);
+  it("ランクの成長倍率は一律 1（ランクで伸びは変わらない）", () => {
+    const lv = (rank: string | null) => statsAt(tgt({ rank }), { level: 50, ...noAlloc }).atk;
+    expect([lv("E"), lv("SS"), lv(null)]).toEqual([300, 300, 300]);
   });
-  it("初期値ではランクの成長倍率は一律 1（ランクで伸びは変わらない）", () => {
-    const lv = (rank: string) => statsAt(sp({ rank }), { level: 50, ...noAlloc }).atk;
-    expect(lv("E")).toBe(297);
-    expect(lv("SS")).toBe(297);
-    expect(statsAt(sp({ rank: null }), { level: 50, ...noAlloc }).atk).toBe(297);
-  });
-  it("ランクの成長倍率を変えると、成長量にかかる（初期値はそのまま）", () => {
-    const table = { ...DEFAULT_RANK_TABLE, E: { ...DEFAULT_RANK_TABLE.E, growth_rate: 1.3 } };
-    expect(statsAt(sp({ rank: "E" }), { level: 1, ...noAlloc }, table).atk).toBe(5);
-    expect(statsAt(sp({ rank: "E" }), { level: 50, ...noAlloc }, table).atk).toBe(385); // 成長量 292 × 1.3
+  it("ランクの成長倍率・合成のボーナスは Lv1 からの伸びにかかる", () => {
+    const table = { ...DEFAULT_RANK_TABLE, E: { ...DEFAULT_RANK_TABLE.E, growth_rate: 1.2 } };
+    expect(statsAt(tgt({ rank: "E" }), { level: 1, ...noAlloc }, table).atk).toBe(9);
+    expect(statsAt(tgt({ rank: "E" }), { level: 50, ...noAlloc }, table).atk).toBe(9 + Math.floor(291 * 1.2));
+    expect(statsAt(tgt(), { level: 50, ...noAlloc, growth_bonus: { atk: 0.1 }, stat_bonus: { atk: 5 } }).atk).toBe(9 + 320 + 5);
   });
   it("Lv50 で成長が止まる", () => {
-    expect(statsAt(sp(), { level: 99, ...noAlloc })).toEqual(statsAt(sp(), { level: 50, ...noAlloc }));
+    expect(statsAt(tgt(), { level: 99, ...noAlloc })).toEqual(statsAt(tgt(), { level: 50, ...noAlloc }));
   });
   it("LP: HP は 1回 +10、MP は +5、その他は +1", () => {
-    const s = statsAt(sp(), { level: 1, ...noAlloc, alloc_hp: 2, alloc_mp: 2, alloc_atk: 3 });
-    expect(s).toMatchObject({ hp: 30, mp: 20, atk: 8 });
+    const s = statsAt(tgt(), { level: 1, ...noAlloc, alloc_hp: 2, alloc_mp: 2, alloc_atk: 3 });
+    expect(s).toMatchObject({ hp: 47, mp: 19, atk: 12 });
   });
 });
 

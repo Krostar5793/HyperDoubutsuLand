@@ -25,7 +25,7 @@ type Species = {
   image_path: string | null;
   size: number | null;
   skillSlots: number;
-  /** 初期値（Lv1） */
+  /** 図鑑の値（Lv50 の目標値） */
   baseStats: Stats;
   /** Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率込み） */
   lv50Stats: Stats;
@@ -132,8 +132,9 @@ export function SpeciesImages({
     const d = draftStats(s);
     return STATS.some((k) => d[k] !== s.baseStats[k]);
   };
-  const lv50Of = (s: Species, base: Stats) =>
-    applySizeRates(statsAt({ rank: s.rank, ...base }, { level: 50, ...NO_ALLOC }, rankTable), Math.max(1, s.size ?? 1), sizeRules);
+  /** そのレベルのステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率込み） */
+  const statsAtLevel = (s: Species, base: Stats, level: number) =>
+    applySizeRates(statsAt({ rank: s.rank, ...base }, { level, ...NO_ALLOC }, rankTable), Math.max(1, s.size ?? 1), sizeRules);
   const saveStats = async (s: Species) => {
     const d = draftStats(s);
     setBusy(s.id);
@@ -164,7 +165,7 @@ export function SpeciesImages({
         </p>
       )}
       {species.length === 0 && <p className="text-sm opacity-70">図鑑（Monster_Species）にモンスターがいません。</p>}
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
         {species.map((s) => (
           <li
             key={s.id}
@@ -240,7 +241,7 @@ export function SpeciesImages({
                 画像を外す
               </button>
             )}
-            <table className="w-full table-fixed text-center text-[11px] tabular-nums [&_td]:px-px [&_th]:px-px" title="Lv50 は LP・合成のボーナスなし（ランクの成長倍率・サイズの倍率込み）。計は攻撃〜素早さの合計">
+            <table className="w-full table-fixed text-center text-[11px] tabular-nums [&_td]:px-px [&_th]:px-px" title="目標は図鑑の値（Lv50 の値）。各レベルは LP・合成のボーナスなし（ランクの成長倍率・サイズの倍率込み）。計は攻撃〜素早さの合計">
               <thead>
                 <tr className="opacity-60">
                   <th className="w-8" />
@@ -252,13 +253,13 @@ export function SpeciesImages({
               </thead>
               <tbody>
                 <tr>
-                  <td className="text-left opacity-60">初期</td>
+                  <td className="text-left opacity-60" title="図鑑の値（Lv50 でこの値になる）">目標</td>
                   {STAT_HEAD.map(([k]) => (
                     <td key={k}>
                       <input
                         type="number"
                         min={k === "hp" ? 1 : 0}
-                        aria-label={`${s.name} の初期の${k}`}
+                        aria-label={`${s.name} の目標の${k}`}
                         value={statText[s.id]?.[k] ?? String(s.baseStats[k])}
                         onChange={(e) => setStatText((t) => ({ ...t, [s.id]: { ...t[s.id], [k]: e.target.value } }))}
                         onKeyDown={(e) => {
@@ -274,23 +275,23 @@ export function SpeciesImages({
                   ))}
                   <td className="opacity-60">{(() => { const d = draftStats(s); return d.atk + d.def + d.int + d.spd; })()}</td>
                 </tr>
-                {(() => {
-                  const st = statsChanged(s) ? lv50Of(s, draftStats(s)) : s.lv50Stats;
+                {([1, 10, 30, 50] as const).map((level) => {
+                  const st = statsAtLevel(s, draftStats(s), level);
                   return (
-                    <tr className="text-emerald-700 dark:text-emerald-400">
-                      <td className="text-left">Lv50</td>
+                    <tr key={level} className={level === 50 ? "text-emerald-700 dark:text-emerald-400" : "opacity-60"}>
+                      <td className="text-left">Lv{level}</td>
                       {STAT_HEAD.map(([k]) => (
                         <td key={k}>{st[k]}</td>
                       ))}
                       <td>{st.atk + st.def + st.int + st.spd}</td>
                     </tr>
                   );
-                })()}
+                })}
               </tbody>
             </table>
             {statsChanged(s) && (
               <div className="flex w-full items-center justify-end gap-2 text-xs">
-                <span className="mr-auto text-amber-700 dark:text-amber-400">未保存（Lv50 は変更後の値）</span>
+                <span className="mr-auto text-amber-700 dark:text-amber-400">未保存（各レベルは変更後の値）</span>
                 <button
                   onClick={() =>
                     setStatText((t) => {

@@ -27,7 +27,7 @@ run("闘技場（結合テスト）", () => {
     };
     host = await user("arena-host");
     guest = await user("arena-guest");
-    const sp = (await db.from("Monster_Species").insert({ name: "テスト闘士", rank: "C", hp: 50, mp: 10, atk: 30, def: 20, int: 10, spd: 20 }).select("id").single()).data!.id;
+    const sp = (await db.from("Monster_Species").insert({ name: "テスト闘士", rank: "C", hp: 1183, mp: 89, atk: 493, def: 405, int: 329, spd: 405 }).select("id").single()).data!.id;
     for (const owner of [host, guest]) {
       for (const slot of [1, 5]) {
         const m = await db.rpc("grant_monster", { p_owner_id: owner, p_species_id: sp, p_level: 3, p_source: "test" });

@@ -53,9 +53,9 @@ run("探索と戦闘（結合テスト）", () => {
     const sp = await db
       .from("Monster_Species")
       .insert([
-        { name: "テストスライム", rank: "E", hp: 10, mp: 0, atk: 1, def: 1, int: 1, spd: 1 },
-        { name: "テストボス", rank: "SS", hp: 10, mp: 0, atk: 1, def: 1, int: 1, spd: 1 },
-        { name: "テスト勇者", rank: "C", hp: 50, mp: 10, atk: 100, def: 50, int: 10, spd: 50 },
+        { name: "テストスライム", rank: "E", hp: 493, mp: 49, atk: 277, def: 277, int: 277, spd: 277 },
+        { name: "テストボス", rank: "SS", hp: 493, mp: 49, atk: 277, def: 277, int: 277, spd: 277 },
+        { name: "テスト勇者", rank: "C", hp: 1183, mp: 89, atk: 1278, def: 691, int: 329, spd: 691 },
       ])
       .select("id, name");
     const id = (n: string) => sp.data!.find((s) => s.name === n)!.id;
@@ -148,7 +148,7 @@ run("探索と戦闘（結合テスト）", () => {
   it("全滅すると拾ったものは消える", async () => {
     // 勇者を弱くしてスライムに負けるようにする
     ok(await db.from("Monster_Species").update({ hp: 1, atk: 0, def: 0 }).eq("name", "テスト勇者"));
-    ok(await db.from("Monster_Species").update({ atk: 999, hp: 999, spd: 999 }).eq("id", slime));
+    ok(await db.from("Monster_Species").update({ atk: 99999, hp: 99999, spd: 99999 }).eq("id", slime));
     const before = (await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data;
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });
@@ -158,8 +158,8 @@ run("探索と戦闘（結合テスト）", () => {
     expect(b.state.result).toBe("lost");
     expect((await db.from("Expeditions").select("status").eq("id", expeditionId).single()).data!.status).toBe("failed");
     expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId)).data).toEqual(before);
-    ok(await db.from("Monster_Species").update({ hp: 50, atk: 100, def: 50 }).eq("name", "テスト勇者"));
-    ok(await db.from("Monster_Species").update({ atk: 1, hp: 10, spd: 1 }).eq("id", slime));
+    ok(await db.from("Monster_Species").update({ hp: 1183, atk: 1278, def: 691 }).eq("name", "テスト勇者"));
+    ok(await db.from("Monster_Species").update({ atk: 277, hp: 493, spd: 277 }).eq("id", slime));
   });
 
   it("引き返すと落とし物は受け取れるが、宝箱とクリア報酬はない", async () => {

@@ -1322,28 +1322,23 @@ var GROWTH = {
   /** レベルごとの必要経験値の増加率（1.1 = 毎レベル1割増） */
   expGrowth: 1.1,
   /**
-   * Lv50 までに増える量 = (flat + 伸びの元 × rate) × 49 × ランクの成長倍率（Ranks.growth_rate）。途中の伸び方は curveExponent で決まる。
-   * 伸びの元 = reference × (図鑑の初期値 / reference) ^ baseExponent（初期値が reference のときは初期値そのまま。
-   * それより高いほど比例以上に伸び、低いほど伸びが控えめになる。growthBaseOf）
-   * Lv50 の目安: HP 初期値10〜50 → 約500〜1200 / MP 10〜50 → 約90〜700 /
-   *             攻撃〜素早さ 初期値5〜77 → 約300〜1000（13 → 約350）
+   * 図鑑（Monster_Species）の hp〜spd は「Lv50 の値（目標値）」。そこまでの伸び方:
+   *   Lv1 の値   = lv1Flat + 目標値 × lv1Rate（目標値より大きくはならない）
+   *   共通の伸び = Lv1 から min(目標値, common) まで、レベルに沿ってまっすぐ伸びる（全種族ほぼ同じペース）
+   *   上乗せ     = 目標値 − common のぶん。((Lv−1)/49) ^ extraExponent で後半ほど大きく伸びる
+   * 序盤は種族の差が小さく、育つほど個性（目標値の差）がはっきりする。
+   * 例（攻撃）: 目標 300 → Lv1 9 / Lv10 62 / Lv30 181、目標 1000 → Lv1 20 / Lv10 95 / Lv30 430
    */
   statGrowth: {
-    hp: { flat: 8, rate: 0.23, reference: 20 },
-    mp: { flat: 0, rate: 0.184, reference: 15 },
-    atk: { flat: 5.6, rate: 0.1, reference: 13 },
-    def: { flat: 5.6, rate: 0.1, reference: 13 },
-    int: { flat: 5.6, rate: 0.1, reference: 13 },
-    spd: { flat: 5.6, rate: 0.1, reference: 13 }
+    hp: { lv1Flat: 15, lv1Rate: 0.02, common: 400 },
+    mp: { lv1Flat: 5, lv1Rate: 0.03, common: 100 },
+    atk: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
+    def: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
+    int: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
+    spd: { lv1Flat: 5, lv1Rate: 0.015, common: 300 }
   },
-  /** 初期値による伸びの差の指数（1 なら初期値に比例。大きいほど、初期値の高い種族が Lv50 でより大きく伸びる） */
-  baseExponent: 1.3,
-  /**
-   * 成長カーブの指数。Lv50 までの成長量（上の flat + rate × 49 レベル分）を、
-   * (上がったレベル数 / 49) ^ curveExponent の割合で配分する。
-   * 1 なら毎レベル同じだけ伸びる。1 より大きいほど序盤の伸びがなだらかになり、Lv50 の値は変わらない
-   */
-  curveExponent: 1.3,
+  /** 上乗せ（目標値 − common）の伸び方の指数。大きいほど後半に寄る */
+  extraExponent: 2,
   /** 1 レベルごとに必ず伸びる最低量（序盤に伸びないレベルができないように） */
   minGrowthPerLevel: 1,
   /** 基礎ステータスの成長が止まるレベル */
@@ -1361,10 +1356,10 @@ var GROWTH = {
   /** 標準のレベル上限 */
   defaultLevelCap: 99
 };
-function growthBaseOf(stat, base) {
-  const { reference } = GROWTH.statGrowth[stat];
-  if (base <= 0) return 0;
-  return reference * Math.pow(base / reference, GROWTH.baseExponent);
+function lv1Of(stat, target) {
+  const { lv1Flat, lv1Rate } = GROWTH.statGrowth[stat];
+  const v = Math.min(Math.floor(lv1Flat + target * lv1Rate), target);
+  return stat === "hp" ? Math.max(1, v) : Math.max(0, v);
 }
 var ARENA_LEVEL = 50;
 var STATS2 = ["hp", "mp", "atk", "def", "int", "spd"];
@@ -1383,15 +1378,15 @@ function statsAt(species, monster, ranks = DEFAULT_RANK_TABLE) {
   const statBonus = toBonusMap(monster.stat_bonus);
   const grownLevels = Math.min(monster.level, GROWTH.growthStopLevel) - 1;
   const result = {};
+  const t = grownLevels / (GROWTH.growthStopLevel - 1);
   for (const stat of STATS2) {
-    const base = species[stat] ?? 0;
-    const { flat, rate } = GROWTH.statGrowth[stat];
-    const span = GROWTH.growthStopLevel - 1;
-    const total = (flat + growthBaseOf(stat, base) * rate) * span * rankRate * (1 + (growthBonus[stat] ?? 0));
-    const curved = Math.floor(total * Math.pow(grownLevels / span, GROWTH.curveExponent));
-    const growth = Math.max(curved, GROWTH.minGrowthPerLevel * grownLevels);
+    const target = species[stat] ?? 0;
+    const lv1 = lv1Of(stat, target);
+    const commonEnd = Math.max(lv1, Math.min(target, GROWTH.statGrowth[stat].common));
+    const total = ((commonEnd - lv1) * t + Math.max(0, target - commonEnd) * Math.pow(t, GROWTH.extraExponent)) * rankRate * (1 + (growthBonus[stat] ?? 0));
+    const growth = Math.max(Math.floor(total + 1e-9), GROWTH.minGrowthPerLevel * grownLevels);
     const bonus = monster[`alloc_${stat}`] * GROWTH.allocationGain[stat] + Math.floor(statBonus[stat] ?? 0);
-    result[stat] = base + growth + bonus;
+    result[stat] = lv1 + growth + bonus;
   }
   return result;
 }

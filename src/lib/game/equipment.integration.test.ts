@@ -21,7 +21,7 @@ run("装備（結合テスト）", () => {
     const { data, error } = await db.auth.admin.createUser({ email: `equip-${Date.now()}@example.com`, password: "password123", email_confirm: true });
     if (error) throw error;
     userId = data.user.id;
-    speciesId = (await db.from("Monster_Species").insert({ name: "テスト剣士", rank: "B", hp: 30, mp: 10, atk: 20, def: 10, int: 5, spd: 10 }).select("id").single()).data!.id;
+    speciesId = (await db.from("Monster_Species").insert({ name: "テスト剣士", rank: "B", hp: 803, mp: 89, atk: 405, def: 329, int: 297, spd: 329 }).select("id").single()).data!.id;
     monsterId = (await db.rpc("grant_monster", { p_owner_id: userId, p_species_id: speciesId, p_level: 5, p_source: "test" })).data![0].monster_id;
     await db.from("Player_Monsters").update({ party_slot: 1 }).eq("id", monsterId);
   });
