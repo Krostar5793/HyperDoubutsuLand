@@ -296,6 +296,18 @@ export function SpeciesImages({
                     </tr>
                   );
                 })}
+                {(() => {
+                  const st = applySizeRates(statsAt({ rank: s.rank, ...draftStats(s) }, { level: 50, ...NO_ALLOC }, rankTable), 1, sizeRules);
+                  return (
+                    <tr className="border-t border-black/10 text-violet-700 dark:border-white/10 dark:text-violet-400" title="この種族がサイズ 1 だったときの Lv50 の値（サイズによる倍率をかける前）">
+                      <td className="text-left">S1時</td>
+                      {STAT_HEAD.map(([k]) => (
+                        <td key={k}>{st[k]}</td>
+                      ))}
+                      <td>{st.atk + st.def + st.int + st.spd}</td>
+                    </tr>
+                  );
+                })()}
                 {size1Max && (
                   <tr className="border-t border-black/10 text-sky-700 dark:border-white/10 dark:text-sky-400" title="サイズ 1 の種族の Lv50 の最大値（ステータスごと。計は攻撃〜素早さの合計がいちばん大きい種族の値）。サイズの大きい種族の目安">
                     <td className="text-left">S1最大</td>
