@@ -36,7 +36,7 @@ describe("statsAt", () => {
     expect(statsAt(tgt({ atk: 1000 }), { level: 50, ...noAlloc }).atk).toBe(1000);
   });
   it("Lv1 は 固定値 + 目標値 × 割合（攻撃なら 5 + 目標値 × 0.015）", () => {
-    expect(statsAt(tgt(), { level: 1, ...noAlloc })).toEqual({ hp: 27, mp: 9, atk: 9, def: 9, int: 9, spd: 9 });
+    expect(statsAt(tgt(), { level: 1, ...noAlloc })).toEqual({ hp: 22, mp: 9, atk: 9, def: 9, int: 9, spd: 9 });
     expect(statsAt(tgt({ atk: 1000 }), { level: 1, ...noAlloc }).atk).toBe(20);
   });
   it("序盤は種族の差が小さく、育つほど目標値の差に近づく（攻撃 300 と 1000）", () => {
@@ -75,7 +75,7 @@ describe("statsAt", () => {
   });
   it("LP: HP は 1回 +10、MP は +5、その他は +1", () => {
     const s = statsAt(tgt(), { level: 1, ...noAlloc, alloc_hp: 2, alloc_mp: 2, alloc_atk: 3 });
-    expect(s).toMatchObject({ hp: 47, mp: 19, atk: 12 });
+    expect(s).toMatchObject({ hp: 42, mp: 19, atk: 12 });
   });
 });
 

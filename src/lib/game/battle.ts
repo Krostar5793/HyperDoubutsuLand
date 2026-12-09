@@ -19,6 +19,14 @@ export const BATTLE = {
   critRate: 0.05,
   critMultiplier: 1.5,
   defendMultiplier: 0.5,
+  /**
+   * ダメージの式: 攻撃 × 攻撃 ÷ (攻撃 + 防御) × damageScale（攻撃 = 使い手のステータス × 威力 ÷ 100）。
+   * 攻撃と防御の取り合いで、防御が上がるほどなめらかに減り、ダメージは攻撃 × damageScale を超えない。
+   * 同じくらいの強さどうしで 4〜6 回で倒れるくらい
+   */
+  damageScale: 0.7,
+  /** 1 ヒットあたりのダメージの上限（会心・属性などをすべてかけたあと） */
+  maxDamagePerHit: 999,
   /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
   /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
@@ -1034,9 +1042,8 @@ function applySkillTo(
   }
 
   if (skill.category === "attack") {
-    // 威力の変化（パッシブ・装備）は、防御を引いたあとのダメージにかける
-    let base =
-      ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+    // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
+    let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1062,6 +1069,8 @@ function applySkillTo(
       return lowerResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistDownOf(s, f));
     };
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
+      // 1 ヒットあたりの上限（属性の弱点・反射などをかけたあと）
+      r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
         f.hp += healed;
@@ -1286,11 +1295,18 @@ function resistFactor(s: BattleState, level: ResistanceLevelCode): number {
   return r.multiplier;
 }
 
+/** 攻撃と防御から出すダメージ（揺れ・会心・耐性・威力の変化をかける前）。攻撃 = ステータス × 威力 ÷ 100 */
+export function baseDamage(attackStat: number, defenseStat: number, power: number): number {
+  const a = Math.max(0, (attackStat * power) / 100);
+  const d = Math.max(0, defenseStat);
+  if (a + d <= 0) return 0;
+  return ((a * a) / (a + d)) * BATTLE.damageScale;
+}
+
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base =
-    ((effectiveStat(actor, skill.attack_stat) * skill.power) / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
-  base = Math.max(1, base);
+  let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+  base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
   const t = typeLevelOf(s, target, skill);

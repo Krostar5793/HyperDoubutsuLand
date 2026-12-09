@@ -349,6 +349,14 @@ var BATTLE = {
   critRate: 0.05,
   critMultiplier: 1.5,
   defendMultiplier: 0.5,
+  /**
+   * ダメージの式: 攻撃 × 攻撃 ÷ (攻撃 + 防御) × damageScale（攻撃 = 使い手のステータス × 威力 ÷ 100）。
+   * 攻撃と防御の取り合いで、防御が上がるほどなめらかに減り、ダメージは攻撃 × damageScale を超えない。
+   * 同じくらいの強さどうしで 4〜6 回で倒れるくらい
+   */
+  damageScale: 0.7,
+  /** 1 ヒットあたりのダメージの上限（会心・属性などをすべてかけたあと） */
+  maxDamagePerHit: 999,
   /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
   /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
@@ -928,7 +936,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+    let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -950,6 +958,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       return lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
     };
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
+      r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
         f.hp += healed;
@@ -1120,9 +1129,15 @@ function resistFactor(s, level) {
   if (r.effect === "reflect") return -0.5;
   return r.multiplier;
 }
+function baseDamage(attackStat, defenseStat, power) {
+  const a = Math.max(0, attackStat * power / 100);
+  const d = Math.max(0, defenseStat);
+  if (a + d <= 0) return 0;
+  return a * a / (a + d) * BATTLE.damageScale;
+}
 function estimateDamage(s, actor, target, skill) {
-  let base = (effectiveStat(actor, skill.attack_stat) * skill.power / 100 - effectiveStat(target, skill.defense_stat) / 2) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
-  base = Math.max(1, base);
+  let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+  base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
   if (typeOverrides(t)) return base * resistFactor(s, t);
@@ -1330,7 +1345,7 @@ var GROWTH = {
    * 例（攻撃）: 目標 300 → Lv1 9 / Lv10 62 / Lv30 181、目標 1000 → Lv1 20 / Lv10 95 / Lv30 430
    */
   statGrowth: {
-    hp: { lv1Flat: 15, lv1Rate: 0.02, common: 400 },
+    hp: { lv1Flat: 10, lv1Rate: 0.02, common: 400 },
     mp: { lv1Flat: 5, lv1Rate: 0.03, common: 100 },
     atk: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
     def: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },

@@ -66,18 +66,38 @@ describe("createBattle", () => {
 });
 
 describe("runTurn", () => {
-  it("戦う: (攻撃 − 防御/2) のダメージ", () => {
+  it("戦う: 攻撃 × 攻撃 ÷ (攻撃 + 防御) × 0.7 のダメージ", () => {
     const s = runTurn(battle([ally(1)], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
-    // 50 − 20/2 = 40
-    expect(s.fighters.find((f) => f.key === "e1")?.hp).toBe(60);
+    // 50 × 50 ÷ 70 × 0.7 = 25
+    expect(s.fighters.find((f) => f.key === "e1")?.hp).toBe(75);
     expect(s.turn).toBe(2);
+  });
+
+  it("防御が上がるほどなめらかに減り、防御が攻撃を大きく上回っても 1 に張り付かない", () => {
+    const dmg = (def: number) =>
+      100 - runTurn(battle([ally(1)], [enemy(1, { stats: stats({ def, spd: 1 }) })]), [{ actor: "a1", type: "fight", target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.hp;
+    // 攻撃 50: 防御 0 → 35、50 → 17、150 → 8
+    expect([dmg(0), dmg(50), dmg(150)]).toEqual([35, 17, 8]);
+  });
+
+  it("1 ヒットのダメージは 999 まで（弱点などをかけたあとも）", () => {
+    const strong = () =>
+      runTurn(
+        battle([ally(1, { stats: stats({ atk: 5000 }) })], [enemy(1, { stats: stats({ hp: 9999, spd: 1 }) })]),
+        [{ actor: "a1", type: "fight", target: "e1" }],
+        mid,
+      ).fighters.find((f) => f.key === "e1")!.hp;
+    expect(9999 - strong()).toBe(999);
+    const s0 = battle([ally(1, { skillIds: [1], stats: stats({ int: 1000 }) })], [enemy(1, { stats: stats({ hp: 9999, spd: 1 }), elementResist: { "1": "weak" } })]);
+    const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
+    expect(9999 - s.fighters.find((f) => f.key === "e1")!.hp).toBe(999);
   });
 
   it("特技は指定したステータスで計算し、MP を使う。属性の弱点で 2 倍", () => {
     const s0 = battle([ally(1, { skillIds: [1] })], [enemy(1, { elementResist: { "1": "weak" } })]);
     const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
-    // (30 × 1.5 − 30/2) = 30 → 弱点 60
-    expect(s.fighters.find((f) => f.key === "e1")?.hp).toBe(40);
+    // 攻撃 30 × 1.5 = 45、45 × 45 ÷ 75 × 0.7 = 18.9 → 18 → 弱点 36
+    expect(s.fighters.find((f) => f.key === "e1")?.hp).toBe(64);
     expect(s.fighters.find((f) => f.key === "a1")?.mp).toBe(40);
   });
 
@@ -108,8 +128,8 @@ describe("runTurn", () => {
 
   it("防御中はダメージ半分", () => {
     const s = runTurn(battle([ally(1)], [enemy(1, { stats: stats({ spd: 1, atk: 60 }) })]), [{ actor: "a1", type: "defend" }], mid);
-    // 敵: 60 − 10 = 50 → 防御 25
-    expect(s.fighters.find((f) => f.key === "a1")?.hp).toBe(75);
+    // 敵: 60 × 60 ÷ 80 × 0.7 = 31.5 → 防御 15
+    expect(s.fighters.find((f) => f.key === "a1")?.hp).toBe(85);
   });
 
   it("回復", () => {
@@ -294,24 +314,24 @@ describe("runTurn", () => {
       expect(100 - e(boosted).hp).toBeGreaterThan(100 - e(plain).hp);
     });
 
-    it("威力の変化は、防御を引いたあとのダメージにかかる", () => {
+    it("威力の変化は、攻撃と防御から出したダメージの最後にかかる", () => {
       const hp = (value: number) =>
         runTurn(
           battle([ally(1, { skillMods: [{ kind: "power", mode: "percent", value, category: "fight" }] })], [enemy(1)]),
           [{ actor: "a1", type: "fight", target: "e1" }],
           mid,
         ).fighters.find((f) => f.key === "e1")!.hp;
-      expect(100 - hp(0)).toBe(40);
-      expect(100 - hp(-60)).toBe(16); // 40 × 0.4
-      expect(100 - hp(50)).toBe(60); // 40 × 1.5
+      expect(100 - hp(0)).toBe(25);
+      expect(100 - hp(-60)).toBe(10); // 25 × 0.4
+      expect(100 - hp(50)).toBe(37); // 25 × 1.5
     });
 
     it("被ダメージ減少は、受けるダメージの最後にかかる", () => {
       const hp = (damageTaken?: number) =>
         runTurn(battle([ally(1)], [enemy(1, { damageTaken })]), [{ actor: "a1", type: "fight", target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.hp;
-      expect(100 - hp()).toBe(40);
-      expect(100 - hp(0.7)).toBe(28); // 40 × 0.7
-      expect(100 - hp(1.5)).toBe(60);
+      expect(100 - hp()).toBe(25);
+      expect(100 - hp(0.7)).toBe(17); // 25 × 0.7
+      expect(100 - hp(1.5)).toBe(37);
     });
 
     it("パッシブ特技は使えない（場の特技の一覧に入っていない）", () => {
@@ -324,29 +344,30 @@ describe("runTurn", () => {
         [{ actor: "a1", type: "fight", target: "e1" }],
         mid,
       );
-      expect(twice.fighters.find((f) => f.key === "e1")!.hp).toBe(20); // 40 × 2
+      expect(twice.fighters.find((f) => f.key === "e1")!.hp).toBe(50); // 25 × 2
       expect(twice.log[0].join()).toContain("追加行動");
       const chain = (chance: number) =>
         runTurn(battle([ally(1, { multiAction: { min: 1, max: 3, chance } })], [enemy(1, { stats: stats({ hp: 500, spd: 1 }) })]), [], mid)
           .fighters.find((f) => f.key === "e1")!.hp;
-      expect(chain(100)).toBe(500 - 40 * 3);
-      expect(chain(0)).toBe(500 - 40);
+      expect(chain(100)).toBe(500 - 25 * 3);
+      expect(chain(0)).toBe(500 - 25);
     });
 
     it("複数回ヒット: 同じ相手に何回も当たり、倒れたら止まる", () => {
       const hits = (min: number) => [{ kind: "hits" as const, mode: "percent" as const, value: 0, min, max: min }];
       const two = runTurn(battle([ally(1, { skillMods: hits(2) })], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
-      expect(two.fighters.find((f) => f.key === "e1")!.hp).toBe(20);
+      expect(two.fighters.find((f) => f.key === "e1")!.hp).toBe(50);
       expect(two.log[0].join()).toContain("2 回連続");
       const five = runTurn(battle([ally(1, { skillMods: hits(5) })], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
-      expect(five.events![0][0].effects.filter((e) => e.kind === "damage")).toHaveLength(3);
+      // 25 × 4 = 100 で倒れ、5 回目はない
+      expect(five.events![0][0].effects.filter((e) => e.kind === "damage")).toHaveLength(4);
       // 対象が別の特技なら「戦う」は 1 回
       const other = runTurn(
         battle([ally(1, { skillMods: [{ ...hits(2)[0], skillId: 1 }] })], [enemy(1)]),
         [{ actor: "a1", type: "fight", target: "e1" }],
         mid,
       );
-      expect(other.fighters.find((f) => f.key === "e1")!.hp).toBe(60);
+      expect(other.fighters.find((f) => f.key === "e1")!.hp).toBe(75);
     });
 
     it("特技ごとのヒット数。パッシブの複数回ヒットとは掛け算（特技のヒット数だけを使う設定もできる）", () => {
@@ -354,9 +375,9 @@ describe("runTurn", () => {
       const make = (o: Partial<FighterInput> = {}) =>
         createBattle({ allies: [ally(1, { skillIds: [9], ...o })], enemies: [enemy(1, { stats: stats({ hp: 999 }) })], skills: [twice], statusEffects: effects, boss: false });
       const hp = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!.hp;
-      expect(999 - hp(runTurn(make(), [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(80); // 40 × 2
+      expect(999 - hp(runTurn(make(), [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(50); // 25 × 2
       const passive = make({ skillMods: [{ kind: "hits", mode: "percent", value: 0, min: 3, max: 3 }] });
-      expect(999 - hp(runTurn(passive, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(240); // 2 × 3 = 6 回
+      expect(999 - hp(runTurn(passive, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(150); // 2 × 3 = 6 回
       const only = createBattle({
         allies: [ally(1, { skillIds: [9], skillMods: [{ kind: "hits", mode: "percent", value: 0, min: 3, max: 3 }] })],
         enemies: [enemy(1, { stats: stats({ hp: 999 }) })],
@@ -364,7 +385,7 @@ describe("runTurn", () => {
         statusEffects: effects,
         boss: false,
       });
-      expect(999 - hp(runTurn(only, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(80); // 特技の 2 回だけ
+      expect(999 - hp(runTurn(only, [{ actor: "a1", type: "skill", skillId: 9, target: "e1" }], mid))).toBe(50); // 特技の 2 回だけ
     });
 
     it("自動の行動は、効果的な特技と相手を選ぶ", () => {
@@ -433,7 +454,7 @@ describe("演出用の記録（events）", () => {
     const mine = groups.find((g) => g.actor === "a1")!;
     expect(mine.label).toBe("ひのこ");
     expect(mine.effects).toContainEqual({ kind: "mp", target: "a1", mp: 40 });
-    expect(mine.effects).toContainEqual(expect.objectContaining({ kind: "damage", target: "e1", amount: 60, hp: 40, level: "weak" }));
+    expect(mine.effects).toContainEqual(expect.objectContaining({ kind: "damage", target: "e1", amount: 36, hp: 64, level: "weak" }));
   });
   it("反射されたダメージは via: reflected、倒れたら faint、スタンバイが入ったら enter", () => {
     const strong = ally(1, { skillIds: [1], hp: 1 });
@@ -550,7 +571,8 @@ describe("作戦とオートスイッチ（自動の行動）", () => {
 
   it("いのちだいじに: 味方の HP が半分を下回ったら回復", () => {
     const hurt = [ally(2, { hp: 40 })];
-    expect(pick(make({ skillIds: [3] }, [enemy(1)], hurt))).toMatchObject({ type: "fight" });
+    // ふだんは、回復（30）より攻撃（防御 0 の相手に 35）
+    expect(pick(make({ skillIds: [3] }, [enemy(1, { stats: stats({ def: 0, spd: 1 }) })], hurt))).toMatchObject({ type: "fight" });
     expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], hurt))).toMatchObject({ skillId: 3, target: "a2" });
     // 半分以上なら、ふだんどおり
     expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], [ally(2, { hp: 80 })]))).toMatchObject({ type: "fight" });
@@ -610,11 +632,11 @@ describe("特技のタイプへの耐性", () => {
   const dmg = (e: Partial<FighterInput>) => 999 - runTurn(make(e), [{ actor: "a1", type: "skill", skillId: 12, target: "e1" }], mid).fighters.find((f) => f.key === "e1")!.hp;
 
   it("耐性があればそのタイプの特技のダメージが減り、無効なら効かない", () => {
-    expect(dmg({})).toBe(40);
-    expect(dmg({ typeResist: { "1": "resist" } })).toBe(24); // 40 × 0.6
-    expect(dmg({ typeResist: { "1": "weak" } })).toBe(80);
+    expect(dmg({})).toBe(25);
+    expect(dmg({ typeResist: { "1": "resist" } })).toBe(15); // 25 × 0.6
+    expect(dmg({ typeResist: { "1": "weak" } })).toBe(50);
     expect(dmg({ typeResist: { "1": "immune" } })).toBe(0);
-    expect(dmg({ typeResist: { "2": "immune" } })).toBe(40); // 別のタイプには関係ない
+    expect(dmg({ typeResist: { "2": "immune" } })).toBe(25); // 別のタイプには関係ない
   });
 
   it("ステータスダウンの付与率も下がる", () => {
@@ -625,7 +647,7 @@ describe("特技のタイプへの耐性", () => {
   });
 
   it("タイプの吸収・反射は、属性の耐性より優先して等倍で吸収・反射する", () => {
-    // 火属性・タイプ 1 の攻撃。敵は火に弱点だが、タイプ 1 を吸収する → 弱点の倍率はかけず、等倍（40）回復
+    // 火属性・タイプ 1 の攻撃。敵は火に弱点だが、タイプ 1 を吸収する → 弱点の倍率はかけず、等倍（25）回復
     const fireBlow: SkillDef = { ...blow, id: 14, element_id: 1 };
     const run = (e: Partial<FighterInput>, a: Partial<FighterInput> = {}) => {
       const st = createBattle({
@@ -638,14 +660,14 @@ describe("特技のタイプへの耐性", () => {
       return runTurn(st, [{ actor: "a1", type: "skill", skillId: 14, target: "e1" }], mid);
     };
     const absorbed = run({ elementResist: { "1": "weak" }, typeResist: { "1": "absorb" } });
-    expect(absorbed.fighters.find((f) => f.key === "e1")!.hp).toBe(540);
+    expect(absorbed.fighters.find((f) => f.key === "e1")!.hp).toBe(525);
     // 敵の属性が反射でも、タイプが吸収なら吸収
-    expect(run({ elementResist: { "1": "reflect" }, typeResist: { "1": "absorb" } }).fighters.find((f) => f.key === "e1")!.hp).toBe(540);
+    expect(run({ elementResist: { "1": "reflect" }, typeResist: { "1": "absorb" } }).fighters.find((f) => f.key === "e1")!.hp).toBe(525);
     // タイプが反射: 属性が吸収でも等倍で反射する。跳ね返った先は、ほかの反射と同じく自分の耐性で受ける（火に弱点なら 2 倍）
     const reflected = run({ elementResist: { "1": "absorb" }, typeResist: { "1": "reflect" } }, { elementResist: { "1": "weak" } });
     expect(reflected.fighters.find((f) => f.key === "e1")!.hp).toBe(500);
     expect(reflected.log[0].join()).toContain("跳ね返した");
-    expect(reflected.log[0].join()).toContain("味方1 に 80 のダメージ");
+    expect(reflected.log[0].join()).toContain("味方1 に 50 のダメージ");
   });
 
   it("タイプが反射なら、状態異常も反射する（吸収なら無効）", () => {
@@ -824,9 +846,9 @@ describe("自爆と、自分への効果", () => {
     const st = make([drain], [ally(1, { stats: stats({ spd: 99 }), skillIds: [53], hp: 10 })]);
     const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 53 }], mid);
     const lines = t.log[0].join();
-    // 2 体に 30 ずつ → 60 の 50% = 30 回復
-    expect(lines).toContain("敵1 に 30 のダメージ");
-    expect(lines).toContain("HP を 30 吸収した");
+    // 2 体に 18 ずつ → 36 の 50% = 18 回復
+    expect(lines).toContain("敵1 に 18 のダメージ");
+    expect(lines).toContain("HP を 18 吸収した");
   });
 
   it("自分への効果の発動条件: 当たったとき / 外れたとき", () => {

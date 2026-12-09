@@ -23,7 +23,7 @@ export const GROWTH = {
    * 例（攻撃）: 目標 300 → Lv1 9 / Lv10 62 / Lv30 181、目標 1000 → Lv1 20 / Lv10 95 / Lv30 430
    */
   statGrowth: {
-    hp: { lv1Flat: 15, lv1Rate: 0.02, common: 400 },
+    hp: { lv1Flat: 10, lv1Rate: 0.02, common: 400 },
     mp: { lv1Flat: 5, lv1Rate: 0.03, common: 100 },
     atk: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
     def: { lv1Flat: 5, lv1Rate: 0.015, common: 300 },
