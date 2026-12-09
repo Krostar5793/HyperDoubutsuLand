@@ -1322,18 +1322,22 @@ var GROWTH = {
   /** レベルごとの必要経験値の増加率（1.1 = 毎レベル1割増） */
   expGrowth: 1.1,
   /**
-   * Lv50 までに増える量 = (flat + 図鑑の初期値 × rate) × 49 × ランクの成長倍率（Ranks.growth_rate）。途中の伸び方は curveExponent で決まる
+   * Lv50 までに増える量 = (flat + 伸びの元 × rate) × 49 × ランクの成長倍率（Ranks.growth_rate）。途中の伸び方は curveExponent で決まる。
+   * 伸びの元 = reference × (図鑑の初期値 / reference) ^ baseExponent（初期値が reference のときは初期値そのまま。
+   * それより高いほど比例以上に伸び、低いほど伸びが控えめになる。growthBaseOf）
    * Lv50 の目安: HP 初期値10〜50 → 約500〜1000 / MP 10〜50 → 100〜500 /
    *             その他 5〜30 → 約200〜500（atk〜spd の合計は 588 + 初期値合計 × 11.8）
    */
   statGrowth: {
-    hp: { flat: 8, rate: 0.23 },
-    mp: { flat: 0, rate: 0.184 },
-    atk: { flat: 3, rate: 0.22 },
-    def: { flat: 3, rate: 0.22 },
-    int: { flat: 3, rate: 0.22 },
-    spd: { flat: 3, rate: 0.22 }
+    hp: { flat: 8, rate: 0.23, reference: 20 },
+    mp: { flat: 0, rate: 0.184, reference: 15 },
+    atk: { flat: 3, rate: 0.22, reference: 13 },
+    def: { flat: 3, rate: 0.22, reference: 13 },
+    int: { flat: 3, rate: 0.22, reference: 13 },
+    spd: { flat: 3, rate: 0.22, reference: 13 }
   },
+  /** 初期値による伸びの差の指数（1 なら初期値に比例。大きいほど、初期値の高い種族が Lv50 でより大きく伸びる） */
+  baseExponent: 1.3,
   /**
    * 成長カーブの指数。Lv50 までの成長量（上の flat + rate × 49 レベル分）を、
    * (上がったレベル数 / 49) ^ curveExponent の割合で配分する。
@@ -1357,6 +1361,11 @@ var GROWTH = {
   /** 標準のレベル上限 */
   defaultLevelCap: 99
 };
+function growthBaseOf(stat, base) {
+  const { reference } = GROWTH.statGrowth[stat];
+  if (base <= 0) return 0;
+  return reference * Math.pow(base / reference, GROWTH.baseExponent);
+}
 var ARENA_LEVEL = 50;
 var STATS2 = ["hp", "mp", "atk", "def", "int", "spd"];
 function toBonusMap(value) {
@@ -1378,7 +1387,7 @@ function statsAt(species, monster, ranks = DEFAULT_RANK_TABLE) {
     const base = species[stat] ?? 0;
     const { flat, rate } = GROWTH.statGrowth[stat];
     const span = GROWTH.growthStopLevel - 1;
-    const total = (flat + base * rate) * span * rankRate * (1 + (growthBonus[stat] ?? 0));
+    const total = (flat + growthBaseOf(stat, base) * rate) * span * rankRate * (1 + (growthBonus[stat] ?? 0));
     const curved = Math.floor(total * Math.pow(grownLevels / span, GROWTH.curveExponent));
     const growth = Math.max(curved, GROWTH.minGrowthPerLevel * grownLevels);
     const bonus = monster[`alloc_${stat}`] * GROWTH.allocationGain[stat] + Math.floor(statBonus[stat] ?? 0);
