@@ -20,13 +20,13 @@ export type RankData = {
 export type RankTable = Record<Rank, RankData>;
 
 export const DEFAULT_RANK_TABLE: RankTable = {
-  SS: { code: "SS", exp_rate: 2.0, recruit_rate: 0.001, growth_rate: 0.85 },
-  S: { code: "S", exp_rate: 1.8, recruit_rate: 0.005, growth_rate: 0.9 },
-  A: { code: "A", exp_rate: 1.6, recruit_rate: 0.01, growth_rate: 0.95 },
-  B: { code: "B", exp_rate: 1.4, recruit_rate: 0.02, growth_rate: 1.0 },
-  C: { code: "C", exp_rate: 1.2, recruit_rate: 0.05, growth_rate: 1.1 },
-  D: { code: "D", exp_rate: 1.0, recruit_rate: 0.1, growth_rate: 1.2 },
-  E: { code: "E", exp_rate: 0.8, recruit_rate: 0.2, growth_rate: 1.3 },
+  SS: { code: "SS", exp_rate: 2.0, recruit_rate: 0.001, growth_rate: 1 },
+  S: { code: "S", exp_rate: 1.8, recruit_rate: 0.005, growth_rate: 1 },
+  A: { code: "A", exp_rate: 1.6, recruit_rate: 0.01, growth_rate: 1 },
+  B: { code: "B", exp_rate: 1.4, recruit_rate: 0.02, growth_rate: 1 },
+  C: { code: "C", exp_rate: 1.2, recruit_rate: 0.05, growth_rate: 1 },
+  D: { code: "D", exp_rate: 1.0, recruit_rate: 0.1, growth_rate: 1 },
+  E: { code: "E", exp_rate: 0.8, recruit_rate: 0.2, growth_rate: 1 },
 };
 
 /** DB から取得した Ranks の行を、code で引ける表にする */

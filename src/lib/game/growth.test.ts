@@ -1,3 +1,4 @@
+import { DEFAULT_RANK_TABLE } from "./ranks";
 import { describe, expect, it } from "vitest";
 import {
   allocationCost,
@@ -56,14 +57,17 @@ describe("statsAt", () => {
     expect(sum(statsAt(sp({ atk: 5, def: 5, int: 10, spd: 15 }), { level: 50, ...noAlloc }))).toBe(997);
     expect(sum(statsAt(sp({ atk: 30, def: 30, int: 20, spd: 15 }), { level: 50, ...noAlloc }))).toBe(1705);
   });
-  it("低いランクほどよく伸びる（初期値はそのまま。成長量にランクの成長倍率をかける）", () => {
-    const lv = (rank: string, level: number) => statsAt(sp({ rank }), { level, ...noAlloc }).atk;
-    expect(lv("E", 1)).toBe(lv("SS", 1));
-    // 成長量 (3 + 5 × 0.22) × 49 = 200.9 に、E は 1.3 倍（261.2）、SS は 0.85 倍（170.8）
-    expect(lv("E", 50)).toBe(5 + 261);
-    expect(lv("SS", 50)).toBe(5 + 170);
-    // ランクが空なら 1 倍
+  it("初期値ではランクの成長倍率は一律 1（ランクで伸びは変わらない）", () => {
+    const lv = (rank: string) => statsAt(sp({ rank }), { level: 50, ...noAlloc }).atk;
+    // 成長量 (3 + 5 × 0.22) × 49 = 200.9
+    expect(lv("E")).toBe(205);
+    expect(lv("SS")).toBe(205);
     expect(statsAt(sp({ rank: null }), { level: 50, ...noAlloc }).atk).toBe(205);
+  });
+  it("ランクの成長倍率を変えると、成長量にかかる（初期値はそのまま）", () => {
+    const table = { ...DEFAULT_RANK_TABLE, E: { ...DEFAULT_RANK_TABLE.E, growth_rate: 1.3 } };
+    expect(statsAt(sp({ rank: "E" }), { level: 1, ...noAlloc }, table).atk).toBe(5);
+    expect(statsAt(sp({ rank: "E" }), { level: 50, ...noAlloc }, table).atk).toBe(5 + 261);
   });
   it("Lv50 で成長が止まる", () => {
     expect(statsAt(sp(), { level: 99, ...noAlloc })).toEqual(statsAt(sp(), { level: 50, ...noAlloc }));
