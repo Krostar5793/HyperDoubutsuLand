@@ -157,6 +157,15 @@ export function SpeciesImages({
     setMessage(res.error ? { text: res.error, error: true } : { text: `${s.name} の画像を外しました` });
   };
 
+  // サイズ 1 の種族の Lv50 の最大値（ステータスごと。計は攻撃〜素早さの合計の最大）。サイズの大きい種族の目安。編集中の値も入れる
+  const size1 = species.filter((x) => Math.max(1, x.size ?? 1) === 1).map((x) => statsAtLevel(x, draftStats(x), 50));
+  const size1Max = size1.length
+    ? {
+        ...(Object.fromEntries(STATS.map((k) => [k, Math.max(...size1.map((st) => st[k]))])) as Stats),
+        total: Math.max(...size1.map((st) => st.atk + st.def + st.int + st.spd)),
+      }
+    : null;
+
   return (
     <div className="space-y-3 p-4">
       {message && (
@@ -287,6 +296,15 @@ export function SpeciesImages({
                     </tr>
                   );
                 })}
+                {size1Max && (
+                  <tr className="border-t border-black/10 text-sky-700 dark:border-white/10 dark:text-sky-400" title="サイズ 1 の種族の Lv50 の最大値（ステータスごと。計は攻撃〜素早さの合計がいちばん大きい種族の値）。サイズの大きい種族の目安">
+                    <td className="text-left">S1最大</td>
+                    {STAT_HEAD.map(([k]) => (
+                      <td key={k}>{size1Max[k]}</td>
+                    ))}
+                    <td>{size1Max.total}</td>
+                  </tr>
+                )}
               </tbody>
             </table>
             {statsChanged(s) && (
