@@ -9,8 +9,8 @@ import type { Stat, Stats } from "./growth";
  *
  *   ・毎ターン、場に出ている味方全員のコマンドを受け取り、敵のコマンドを決め、
  *     交代・防御 → アイテム → それ以外（素早さ順）の順に行動する
- *   ・ダメージ = (使い手の[攻撃ステータス] × 威力/100 − 受け手の[防御ステータス]/2) × 0.75〜1.25
- *               × 会心 1.5（5%）× 防御中 0.5 × 属性耐性（反射・とばっちりを含む）。最低 1
+ *   ・ダメージ = a² / (a + 防御) × 0.7（a = 攻撃ステータス × 威力/100）× 威力増減 × 被ダメージ増減 × 0.95〜1.05
+ *               × 会心 1.5（5%）× 防御中 0.5 × 属性耐性（反射・とばっちりを含む）。最低 1、1 ヒット最大 999
  *   ・ステータスダウン: 1 段階 20%、最大 4 段階。戦闘が終わるまで続く
  *   ・場の味方が倒れたら、スタンバイ（枠の小さい順）が自動で入る。全員倒れたら負け
  */
@@ -27,8 +27,10 @@ export const BATTLE = {
   damageScale: 0.7,
   /** 1 ヒットあたりのダメージの上限（会心・属性などをすべてかけたあと） */
   maxDamagePerHit: 999,
-  /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
+  /** 行動順を決める素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
+  /** ダメージ・回復量の揺れ（0.05 なら ±5%）。乱数に頼りすぎないよう小さめ */
+  amountVariance: 0.05,
   /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
   downPercentPerStage: 20,
   maxDownStages: 4,
@@ -1033,7 +1035,7 @@ function applySkillTo(
   if (skill.category === "heal") {
     const amount = Math.max(
       1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2)),
+      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)),
     );
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
@@ -1044,7 +1046,7 @@ function applySkillTo(
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
     let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
-    base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
+    base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
       base *= BATTLE.critMultiplier;

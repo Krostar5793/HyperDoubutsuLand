@@ -357,8 +357,10 @@ var BATTLE = {
   damageScale: 0.7,
   /** 1 ヒットあたりのダメージの上限（会心・属性などをすべてかけたあと） */
   maxDamagePerHit: 999,
-  /** ダメージ・回復量・素早さの揺れ（0.25 なら ±25%） */
+  /** 行動順を決める素早さの揺れ（0.25 なら ±25%） */
   variance: 0.25,
+  /** ダメージ・回復量の揺れ（0.05 なら ±5%）。乱数に頼りすぎないよう小さめ */
+  amountVariance: 0.05,
   /** 1 段階で下がる割合（%）。ステータスアップも 1 段階でこの割合だけ上がる */
   downPercentPerStage: 20,
   maxDownStages: 4,
@@ -928,7 +930,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   if (skill.category === "heal") {
     const amount = Math.max(
       1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.variance + random() * BATTLE.variance * 2))
+      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2))
     );
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
@@ -937,7 +939,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   if (skill.category === "attack") {
     let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
-    base *= 1 - BATTLE.variance + random() * BATTLE.variance * 2;
+    base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
       base *= BATTLE.critMultiplier;
