@@ -5,11 +5,12 @@ import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { MonsterImage } from "@/components/MonsterImage";
 import { AREA_SCENE_TIMINGS, type AreaSceneTiming } from "@/lib/game/scenes";
+import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
 import { deleteAreaAction, saveAreaAction, type AreaPayload } from "../actions";
 
 type Square = AreaPayload["squares"][number];
 type Loot = AreaPayload["loot"][number];
-type Species = { id: number; name: string; rank: string | null; image_path: string | null };
+type Species = { id: number; name: string; rank: string | null; image_path: string | null; size: number | null };
 
 const EVENTS = [
   { key: "monster_rate", label: "モンスター", color: "#ef4444" },
@@ -129,6 +130,8 @@ export function AreaEditor({
   if (data.squares.length === 0) problems.push("マスが 1 つもありません");
   if (data.squares.some((s) => s.monster_rate > 0) && data.encounters.length === 0) problems.push("モンスターが出るマスがありますが、出現するモンスターが登録されていません");
   if (data.encounters.some((e) => e.min_level > e.max_level)) problems.push("出現モンスター: レベルの最小が最大より大きいものがあります");
+  const bossSize = data.bosses.reduce((sum, b) => sum + sizeOf(speciesById.get(b.species_id) ?? {}), 0);
+  if (bossSize > PARTY_SIZE_LIMIT) problems.push(`ボス: サイズの合計が ${bossSize} です（プレイヤーと同じく ${PARTY_SIZE_LIMIT} まで）`);
   if (data.loot.some((l) => l.min_quantity > l.max_quantity)) problems.push("落とし物・宝箱: 個数の最小が最大より大きいものがあります");
   if (data.loot.some((l) => !l.item_id && !l.currency_code)) problems.push("落とし物・宝箱: 中身が選ばれていないものがあります");
   if (data.squares.some((s) => s.item_rate > 0) && lootWeight("field") === 0) problems.push("落とし物のマスがありますが、落とし物の候補がありません");
@@ -343,6 +346,9 @@ export function AreaEditor({
           {/* ---------------- 出現するモンスター ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">
             <h2 className="mb-2 font-bold">出現するモンスター</h2>
+            <p className="mb-2 text-xs opacity-70">
+              敵のサイズの合計は、プレイヤーのバトルメンバーと同じく {PARTY_SIZE_LIMIT} までです。合計が {PARTY_SIZE_LIMIT} を超えるモンスターは選ばれず、収まるモンスターがなければ敵の数はそこまでになります。
+            </p>
             <table className="w-full">
               <thead className="text-left text-xs opacity-70">
                 <tr>
@@ -366,7 +372,7 @@ export function AreaEditor({
                           <select value={e.species_id} onChange={(ev) => set({ species_id: Number(ev.target.value) })} className={input}>
                             {species.map((s) => (
                               <option key={s.id} value={s.id}>
-                                {s.name}（{s.rank ?? "-"}）
+                                {s.name}（{s.rank ?? "-"}{sizeOf(s) > 1 ? ` / サイズ${sizeOf(s)}` : ""}）
                               </option>
                             ))}
                           </select>
@@ -537,7 +543,12 @@ export function AreaEditor({
 
           {/* ---------------- ボス ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">
-            <h2 className="mb-2 font-bold">ボス（最大 3 体。仲間にはならない）</h2>
+            <h2 className="mb-2 font-bold">
+              ボス（最大 3 体。仲間にはならない）
+              <span className={`ml-2 text-xs font-normal ${bossSize > PARTY_SIZE_LIMIT ? "text-red-600" : "opacity-70"}`}>
+                サイズ {bossSize} / {PARTY_SIZE_LIMIT}
+              </span>
+            </h2>
             <p className="mb-2 text-xs opacity-70">「特技をボス専用にする」と、図鑑の特技の代わりにここで選んだ特技（パッシブ特技も。使用枠の制限なし）を使います。</p>
             <div className="flex flex-wrap gap-3">
               {data.bosses.map((b, i) => {
@@ -550,7 +561,7 @@ export function AreaEditor({
                       <select value={b.species_id} onChange={(ev) => set({ species_id: Number(ev.target.value) })} className={input}>
                         {species.map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name}（{s.rank ?? "-"}）
+                            {s.name}（{s.rank ?? "-"}{sizeOf(s) > 1 ? ` / サイズ${sizeOf(s)}` : ""}）
                           </option>
                         ))}
                       </select>

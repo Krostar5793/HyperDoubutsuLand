@@ -62,9 +62,39 @@ describe("rollEnemies", () => {
     expect(three).toHaveLength(3);
     expect(three.every((e) => e.species_id === 2 && e.level === 60)).toBe(true);
   });
+
+  it("サイズの合計はプレイヤーと同じ 4 まで。収まらないモンスターは選ばれず、収まるものがなければそこまで", () => {
+    const sized = (encounters: AreaConfig["encounters"]): AreaConfig => ({ ...area, min_enemies: 3, max_enemies: 3, encounters });
+    // サイズ 3 が出たら、残り 1 にはサイズ 1 しか入らない
+    const mixed = rollEnemies(
+      sized([
+        { species_id: 1, weight: 1, min_level: 1, max_level: 1, size: 1 },
+        { species_id: 3, weight: 1, min_level: 1, max_level: 1, size: 3 },
+      ]),
+      () => 0.99,
+    );
+    expect(mixed.map((e) => e.species_id)).toEqual([3, 1]);
+    // サイズ 2 だけなら 2 体まで
+    expect(rollEnemies(sized([{ species_id: 4, weight: 1, min_level: 1, max_level: 1, size: 2 }]), () => 0)).toHaveLength(2);
+  });
 });
 
 describe("planStep", () => {
+  it("ボスも枠の順に、サイズの合計 4 までが出る", () => {
+    const plan = planStep(
+      {
+        ...area,
+        bosses: [
+          { slot: 1, species_id: 7, level: 10, size: 3 },
+          { slot: 2, species_id: 8, level: 10, size: 2 },
+          { slot: 3, species_id: 9, level: 10, size: 1 },
+        ],
+      },
+      area.squares.length,
+    );
+    expect(plan.encounter?.enemies.map((e) => e.species_id)).toEqual([7, 9]);
+  });
+
   it("落とし物を拾う", () => {
     // マス抽選 0.6 → item、候補選択、個数 0.99 → 3
     const plan = planStep(area, 0, ctx({ random: seq(0.6, 0, 0.99) }));

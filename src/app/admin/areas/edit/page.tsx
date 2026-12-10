@@ -18,7 +18,7 @@ function AreaEditorContent() {
           )
           .eq("id", areaId)
           .maybeSingle(),
-        supabase.from("Monster_Species").select("id, name, rank, image_path").order("id"),
+        supabase.from("Monster_Species").select("id, name, rank, image_path, size").order("id"),
         supabase.from("Items").select("id, name").order("id"),
         supabase.from("Currencies").select("code, name, short_name").order("sort_order"),
         supabase.from("Expeditions").select("id", { count: "exact", head: true }).eq("area_id", areaId).eq("status", "exploring"),

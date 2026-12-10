@@ -3,15 +3,18 @@
  * 探索の 1 マス分の抽選（サーバー側で使う。結果は commit_expedition_step で保存する）
  *
  *   ・position（進んだマス数）がマス数より少なければ、次のマスのイベントを抽選する
- *     - monster: 敵 1〜3 体との戦闘を始める（戦闘は battle.ts。勝てば次のマスへ）
+ *     - monster: 敵 1〜3 体との戦闘を始める（戦闘は battle.ts。勝てば次のマスへ）。
+ *                敵のサイズの合計はプレイヤーのバトルメンバーと同じ PARTY_SIZE_LIMIT まで（収まらないモンスターは出ない）
  *     - item   : 落とし物（エリアの field 候補から 1 つ）
  *     - chest  : 宝箱（エリアの chest 候補から 1 つ。中身は隠したまま持ち歩き、クリアしたら開けられる）
  *     - choice : 選択イベント（※内容は未定。今は何も起きない扱い）
  *     - nothing: 何も起きない
- *   ・全マスを進んだらボス戦。勝てばクリア
+ *   ・全マスを進んだらボス戦。勝てばクリア（ボスも枠の順にサイズの合計 PARTY_SIZE_LIMIT までが出る）
  *   ・戦闘に負けたら全滅（探索で拾ったものは消える。仲間になったモンスターは残る）
  *   ・戦闘の勝ち負け・仲間になる判定・経験値は、戦闘の終わりに battle-server.ts で処理する
  */
+
+import { PARTY_SIZE_LIMIT, sizeOf } from "./size";
 
 export type SquareEvent = "monster" | "item" | "chest" | "choice" | "nothing";
 
@@ -28,6 +31,8 @@ export type AreaEncounter = {
   weight: number;
   min_level: number;
   max_level: number;
+  /** 種族のサイズ（空なら 1） */
+  size?: number | null;
 };
 
 export type AreaLoot = {
@@ -40,7 +45,7 @@ export type AreaLoot = {
 };
 
 /** ボス。skill_ids があれば、図鑑の特技の代わりにその特技（パッシブ特技も）を使う */
-export type AreaBoss = { slot: number; species_id: number; level: number; skill_ids?: number[] | null };
+export type AreaBoss = { slot: number; species_id: number; level: number; skill_ids?: number[] | null; size?: number | null };
 
 export type AreaConfig = {
   id: number;
@@ -152,9 +157,12 @@ export function rollSquareEvent(square: AreaSquare, random: () => number): Squar
 export function rollEnemies(area: AreaConfig, random: () => number): Enemy[] {
   const count = randomInt(area.min_enemies, area.max_enemies, random);
   const enemies: Enemy[] = [];
+  let load = 0;
   for (let i = 0; i < count; i++) {
-    const e = pickWeighted(area.encounters, random);
+    // サイズの合計がプレイヤーと同じ上限に収まるモンスターだけから選ぶ（収まるものがなければそこまで）
+    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf(x) <= PARTY_SIZE_LIMIT), random);
     if (!e) break;
+    load += sizeOf(e);
     enemies.push({
       id: `e${i + 1}`,
       species_id: e.species_id,
@@ -198,8 +206,15 @@ export function planStep(area: AreaConfig, position: number, ctx: StepContext = 
 
   // ボス戦
   if (position >= squares.length) {
+    let load = 0;
     const enemies = [...area.bosses]
       .sort((a, b) => a.slot - b.slot)
+      // サイズの合計がプレイヤーと同じ上限に収まるぶんだけ（エリアエディタでも保存前に確かめる）
+      .filter((b) => {
+        if (load + sizeOf(b) > PARTY_SIZE_LIMIT) return false;
+        load += sizeOf(b);
+        return true;
+      })
       .map((b) => ({
         id: `boss${b.slot}`,
         species_id: b.species_id,

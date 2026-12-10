@@ -1883,9 +1883,11 @@ function rollSquareEvent(square, random) {
 function rollEnemies(area, random) {
   const count = randomInt(area.min_enemies, area.max_enemies, random);
   const enemies = [];
+  let load = 0;
   for (let i = 0; i < count; i++) {
-    const e = pickWeighted(area.encounters, random);
+    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf(x) <= PARTY_SIZE_LIMIT), random);
     if (!e) break;
+    load += sizeOf(e);
     enemies.push({
       id: `e${i + 1}`,
       species_id: e.species_id,
@@ -1914,7 +1916,12 @@ function planStep(area, position, ctx = {}) {
   const random = ctx.random ?? Math.random;
   const squares = [...area.squares].sort((a, b) => a.position - b.position);
   if (position >= squares.length) {
-    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).map((b) => ({
+    let load = 0;
+    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).filter((b) => {
+      if (load + sizeOf(b) > PARTY_SIZE_LIMIT) return false;
+      load += sizeOf(b);
+      return true;
+    }).map((b) => ({
       id: `boss${b.slot}`,
       species_id: b.species_id,
       level: b.level,
@@ -1987,9 +1994,9 @@ async function loadAreaConfig(supabase, areaId) {
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
   const [squares, encounters, loot, bosses] = await Promise.all([
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
-    supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level").eq("area_id", areaId),
+    supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids").eq("area_id", areaId)
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, species:Monster_Species(size)").eq("area_id", areaId)
   ]);
   return {
     id: area.id,
@@ -1997,9 +2004,9 @@ async function loadAreaConfig(supabase, areaId) {
     min_enemies: area.min_enemies,
     max_enemies: area.max_enemies,
     squares: rows(squares),
-    encounters: rows(encounters),
+    encounters: rows(encounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
     loot: rows(loot),
-    bosses: rows(bosses)
+    bosses: rows(bosses).map(({ species, ...b }) => ({ ...b, size: species?.size ?? null }))
   };
 }
 async function startExpedition(supabase, userId, areaId) {
