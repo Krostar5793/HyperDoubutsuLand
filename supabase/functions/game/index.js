@@ -624,7 +624,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     } else {
       act(s, actor, adjustForAilments(s, actor, c, log, random), log, random);
       s.result = judge(s);
-      const extra = rollCount(actor.multiAction, random) - 1;
+      const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
       const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
       for (let i = 0; i < extra; i++) {
         if (s.result || actor.fainted || !actor.onField) break;

@@ -665,8 +665,8 @@ export function runTurn(
     } else {
       act(s, actor, adjustForAilments(s, actor, c, log, random), log, random);
       s.result = judge(s);
-      // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ
-      const extra = rollCount(actor.multiAction, random) - 1;
+      // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ。防御した番は防御だけで終わる
+      const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
       // 戦闘中にまとめて切り替えた作戦があれば、そちらで考える
       const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : undefined;
       for (let i = 0; i < extra; i++) {

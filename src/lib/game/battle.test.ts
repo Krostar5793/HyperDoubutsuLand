@@ -353,6 +353,16 @@ describe("runTurn", () => {
       expect(chain(0)).toBe(500 - 25);
     });
 
+    it("複数回行動: 防御した番は防御だけで終わる", () => {
+      const r = runTurn(
+        battle([ally(1, { multiAction: { min: 3, max: 3, chance: 0 } })], [enemy(1, { stats: stats({ hp: 500, spd: 1 }) })]),
+        [{ actor: "a1", type: "defend" }],
+        mid,
+      );
+      expect(r.fighters.find((f) => f.key === "e1")!.hp).toBe(500);
+      expect(r.log[0].join()).not.toContain("追加行動");
+    });
+
     it("複数回ヒット: 同じ相手に何回も当たり、倒れたら止まる", () => {
       const hits = (min: number) => [{ kind: "hits" as const, mode: "percent" as const, value: 0, min, max: min }];
       const two = runTurn(battle([ally(1, { skillMods: hits(2) })], [enemy(1)]), [{ actor: "a1", type: "fight", target: "e1" }], mid);
