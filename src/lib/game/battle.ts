@@ -211,9 +211,13 @@ export type SkillBuff =
  *   paralysis  : 麻痺。行動できない（自分の番 turns 回ぶん）
  *   resist_down: 耐性低下。状態異常・属性・タイプへの耐性が value 段階下がる（ターンの終わりに数えて turns ターン。重ねると足し算で 4 段階まで）
  *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める
+ *   doom       : 死亡カウント。turns にカウント（value）を持ち、自分の番が終わるたびに 1 減り、0 になると倒れる。
+ *                カウント中は、死に至るダメージを受けても HP 1 で耐える。もう一度かけられてもカウントは変わらない
+ *   endure     : 生き残る状態（ターンの終わりに数えて turns ターン）。死に至るダメージを受けると HP 1 で耐え、
+ *                この状態は消えて、triggerStatusIds の状態異常と triggerBuffs が自分にかかる（1 回の戦闘で 1 回まで）
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm";
+export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure";
 
 export type StatusEffectDef = {
   id: number;
@@ -225,6 +229,10 @@ export type StatusEffectDef = {
   turnsMax?: number | null;
   value?: number | null;
   chance?: number | null;
+  /** 生き残る状態: 発動したときに自分にかかる状態異常（死亡カウントなど。耐性はなし） */
+  triggerStatusIds?: number[];
+  /** 生き残る状態: 発動したときに自分にかかるステータスアップ・デバフ解除 */
+  triggerBuffs?: SkillBuff[];
 };
 
 /** かかっている状態異常（ステータスダウン以外）。turns は残り（混乱は null） */
@@ -277,6 +285,10 @@ export type Fighter = {
   evasion?: number;
   /** 受けるダメージの倍率（パッシブ特技・装備の被ダメージ減少。なければ 1）。攻撃のダメージの最後にかける */
   damageTaken?: number;
+  /** パッシブ特技・装備の「生き残る」: 生き残る状態（Status_Effects.id）。持っているだけで発動する */
+  endure?: number | null;
+  /** この戦闘で、もう生き残る効果が発動したか（1 回の戦闘で 1 回まで） */
+  endured?: boolean;
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
@@ -371,14 +383,18 @@ export type BattleEffect =
   | { kind: "cure"; target: string; stats?: DownStat[]; statuses?: number[] }
   | { kind: "buff"; target: string; stat: DownStat; percent: number; turns: number }
   | { kind: "buffend"; target: string; stat: DownStat }
-  | { kind: "ailment"; target: string; statusId: number; name: string; turns: number | null; stages?: number }
-  | { kind: "ailment_end"; target: string; statusId: number }
+  /** tick: 死亡カウントが減った */
+  | { kind: "ailment"; target: string; statusId: number; name: string; turns: number | null; stages?: number; tick?: boolean }
+  /** quiet: 「治った」と出さない（生き残る状態が使われた・死亡カウントが 0 になった） */
+  | { kind: "ailment_end"; target: string; statusId: number; quiet?: boolean }
   | { kind: "skip"; target: string; reason: string }
   | { kind: "nomp"; target: string }
   | { kind: "mp"; target: string; mp: number; gain?: number }
   | { kind: "reflect"; target: string }
   | { kind: "tobacchiri"; target: string }
-  | { kind: "dissipated"; target: string };
+  | { kind: "dissipated"; target: string }
+  /** 死に至るダメージを受けたが HP 1 で耐えた（name: 生き残る状態・死亡カウントの名前） */
+  | { kind: "endure"; target: string; name: string };
 
 /** 演出用: 1 体の 1 回の行動（行動したモンスター・技の名前・起きたこと） */
 export type ActionGroup = { actor: string | null; label: string | null; effects: BattleEffect[] };
@@ -693,6 +709,12 @@ export function runTurn(
       tickOwnTurn(s, actor, "poison", log);
       s.result = judge(s);
     }
+    // 死亡カウント: 自分の番が終わるたびに 1 減り、0 で倒れる
+    if (!s.result && !actor.fainted && hasAilment(s, actor, "doom")) {
+      log.begin(actor.key, null);
+      tickDoom(s, actor, log);
+      s.result = judge(s);
+    }
   }
 
   for (const f of s.fighters) f.defending = false;
@@ -741,14 +763,14 @@ function adjustForAilments(s: BattleState, actor: Fighter, c: Command, log: Reco
   return c;
 }
 
-/** ターンの終わりに、混乱は chance % で治り、耐性低下は残りを 1 減らす */
+/** ターンの終わりに、混乱は chance % で治り、耐性低下・生き残る状態は残りを 1 減らす */
 function countDownAilments(s: BattleState, log: Recorder, random: () => number) {
   for (const f of s.fighters) {
     if (f.fainted || !f.ailments) continue;
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of ailmentsOf(s, f, "resist_down")) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -980,22 +1002,25 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
   }
 }
 
+/** 状態異常を自分にかける（耐性・反射はなし） */
+function applyStatusToSelf(f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
+  if (def.effect_type !== "stat_down" || !def.stat) {
+    applyAilment(f, def, log, random);
+    return;
+  }
+  const before = f.downs[def.stat];
+  f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
+  log.fx({ kind: "down", target: f.key, stat: def.stat, stages: f.downs[def.stat], changed: f.downs[def.stat] !== before });
+  log.push(f.downs[def.stat] === before ? `${f.name} の ${def.name} はこれ以上効かない。` : `${f.name} に ${def.name}！（${f.downs[def.stat]} 段階）`);
+}
+
 /** 特技を使った本人への効果（状態異常 → ステータスアップ・デバフ解除 → HP → 自爆 の順）。耐性・反射はなし */
 function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log: Recorder, random: () => number) {
   if (actor.fainted) return;
   for (const eff of self.effects ?? []) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || actor.fainted || random() * 100 >= eff.chance) continue;
-    if (def.effect_type !== "stat_down" || !def.stat) {
-      applyAilment(actor, def, log, random);
-      continue;
-    }
-    const before = actor.downs[def.stat];
-    actor.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
-    log.fx({ kind: "down", target: actor.key, stat: def.stat, stages: actor.downs[def.stat], changed: actor.downs[def.stat] !== before });
-    log.push(
-      actor.downs[def.stat] === before ? `${actor.name} の ${def.name} はこれ以上効かない。` : `${actor.name} に ${def.name}！（${actor.downs[def.stat]} 段階）`,
-    );
+    applyStatusToSelf(actor, def, log, random);
   }
   if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
   const pct = self.hpPercent ?? 0;
@@ -1011,7 +1036,8 @@ function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log
   }
   if (self.faint && !actor.fainted) {
     log.push(`${actor.name} は力を使い果たした！`);
-    damage(s, actor, actor.hp, log, {}, random);
+    // 自爆は、生き残る効果・死亡カウントでも耐えられない
+    damage(s, actor, actor.hp, log, { unavoidable: true }, random);
   }
 }
 
@@ -1219,15 +1245,31 @@ function applyAilment(f: Fighter, def: StatusEffectDef, log: Recorder, random: (
   const ailments = (f.ailments ??= {});
   const id = String(def.id);
   const cur = ailments[id];
+  // 死亡カウント: もうかかっていればカウントは変わらない
+  if (def.effect_type === "doom" && cur) {
+    log.push(`${f.name} の ${def.name} は変わらない。`);
+    return;
+  }
   const min = def.turnsMin ?? 1;
-  const turns = def.effect_type === "confusion" ? null : min + Math.floor(random() * (Math.max(min, def.turnsMax ?? min) - min + 1));
+  const turns =
+    def.effect_type === "confusion"
+      ? null
+      : def.effect_type === "doom"
+        ? Math.max(1, Math.trunc(def.value ?? 1))
+        : min + Math.floor(random() * (Math.max(min, def.turnsMax ?? min) - min + 1));
   const next: Ailment = {
     name: def.name,
     turns: turns === null ? null : Math.max(cur?.turns ?? 0, turns),
     ...(def.effect_type === "resist_down" ? { stages: Math.min(BATTLE.maxDownStages, (cur?.stages ?? 0) + (def.value ?? 1)) } : {}),
   };
   ailments[id] = next;
-  log.push(cur ? `${f.name} の ${def.name} が長引いた！` : `${f.name} は ${def.name} になった！`);
+  log.push(
+    cur
+      ? `${f.name} の ${def.name} が長引いた！`
+      : def.effect_type === "doom"
+        ? `${f.name} に ${def.name}！（あと ${next.turns}）`
+        : `${f.name} は ${def.name} になった！`,
+  );
   log.fx({ kind: "ailment", target: f.key, statusId: def.id, name: def.name, turns: next.turns, stages: next.stages });
 }
 
@@ -1253,24 +1295,77 @@ function damage(
   f: Fighter,
   amount: number,
   log: Recorder,
-  extra: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri" } = {},
+  { unavoidable, ...extra }: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri"; unavoidable?: boolean } = {},
   random: () => number = Math.random,
 ) {
-  f.hp = Math.max(0, f.hp - amount);
+  // 死に至るダメージ: 死亡カウント中か、生き残る効果（戦闘ごとに 1 回）があれば HP 1 で耐える
+  const doom = amount >= f.hp && !unavoidable ? ailmentsOf(s, f, "doom")[0] : undefined;
+  const endure = amount >= f.hp && !unavoidable && !doom && !f.endured ? endureOf(s, f) : null;
+  f.hp = doom || endure ? 1 : Math.max(0, f.hp - amount);
   log.push(`${f.name} に ${amount} のダメージ！`);
   log.fx({ kind: "damage", target: f.key, amount, hp: f.hp, ...extra });
+  if (doom) {
+    log.push(`${f.name} は ${doom.def.name}で倒れない！`);
+    log.fx({ kind: "endure", target: f.key, name: doom.def.name });
+  }
+  if (endure) triggerEndure(s, f, endure, log, random);
   // 眠り: ダメージを受けると chance % で目が覚める
   if (f.hp > 0) {
     for (const x of ailmentsOf(s, f, "sleep")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
     }
   }
-  if (f.hp === 0) {
-    f.fainted = true;
-    // 倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve）
-    log.push(`${f.name} は倒れた！`);
-    log.fx({ kind: "faint", target: f.key });
-    bringReserve(s, log, f.side);
+  if (f.hp === 0) faint(s, f, log);
+}
+
+/** 倒れる。倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve） */
+function faint(s: BattleState, f: Fighter, log: Recorder) {
+  f.fainted = true;
+  log.push(`${f.name} は倒れた！`);
+  log.fx({ kind: "faint", target: f.key });
+  bringReserve(s, log, f.side);
+}
+
+/** 生き残る効果（状態の「生き残る」→ パッシブ特技・装備の順）。なければ null */
+function endureOf(s: BattleState, f: Fighter): { def: StatusEffectDef; ailmentId: string | null } | null {
+  const state = ailmentsOf(s, f, "endure")[0];
+  if (state) return { def: state.def, ailmentId: state.id };
+  const def = f.endure != null ? s.statusEffects[String(f.endure)] : undefined;
+  return def && def.effect_type === "endure" ? { def, ailmentId: null } : null;
+}
+
+/** 生き残る効果が発動した: 生き残る状態を消し、発動したときの状態異常・ステータスアップを自分にかける */
+function triggerEndure(s: BattleState, f: Fighter, e: { def: StatusEffectDef; ailmentId: string | null }, log: Recorder, random: () => number) {
+  f.endured = true;
+  if (e.ailmentId) delete f.ailments![e.ailmentId];
+  log.push(`${f.name} は ${e.def.name}で踏みとどまった！`);
+  log.fx({ kind: "endure", target: f.key, name: e.def.name });
+  if (e.ailmentId) log.fx({ kind: "ailment_end", target: f.key, statusId: Number(e.ailmentId), quiet: true });
+  for (const id of e.def.triggerStatusIds ?? []) {
+    const def = s.statusEffects[String(id)];
+    if (def && def.effect_type !== "endure") applyStatusToSelf(f, def, log, random);
+  }
+  if (e.def.triggerBuffs?.length) applyBuffList(s, f, e.def.triggerBuffs, log, random);
+}
+
+/** 死亡カウント: 自分の番が終わるたびに 1 減らし、0 になったら倒れる */
+function tickDoom(s: BattleState, f: Fighter, log: Recorder) {
+  if (f.fainted) return;
+  for (const x of ailmentsOf(s, f, "doom")) {
+    if (x.a.turns === null) continue;
+    x.a.turns -= 1;
+    if (x.a.turns > 0) {
+      log.push(`${f.name} の ${x.def.name}：あと ${x.a.turns}`);
+      log.fx({ kind: "ailment", target: f.key, statusId: x.def.id, name: x.def.name, turns: x.a.turns, tick: true });
+      continue;
+    }
+    delete f.ailments![x.id];
+    log.fx({ kind: "ailment_end", target: f.key, statusId: x.def.id, quiet: true });
+    log.push(`${f.name} の ${x.def.name}が 0 になった…`);
+    f.hp = 0;
+    log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
+    faint(s, f, log);
+    return;
   }
 }
 
@@ -1370,6 +1465,9 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
         seal: fight * turns * 0.3,
         poison: Math.min(target.hp, ((target.stats.hp * (def.value ?? 0)) / 100) * turns),
         resist_down: fight * turns * 0.2,
+        // 相手を倒れにくくもするので、相手にはかけない
+        doom: 0,
+        endure: 0,
       };
       v.debuff += chance * factor * worth[def.effect_type as AilmentKind];
     }
@@ -1442,7 +1540,9 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
           ? fight * turns
           : def.effect_type === "poison"
             ? ((actor.stats.hp * (def.value ?? 0)) / 100) * turns
-            : fight * turns * 0.3;
+            : def.effect_type === "doom" || def.effect_type === "endure"
+              ? 0
+              : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
   return { gain: gain + healGain, cost };

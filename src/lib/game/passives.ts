@@ -92,6 +92,11 @@ export function accuracyBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
  * 回避率と同じく掛け算で重ねる: 30% と 30% なら 0.7 × 0.7 = 0.49 倍（51% 減）。マイナスは受けるダメージが増える。
  * 攻撃のダメージの最後（威力の変化と同じところ）にかける
  */
+/** 生き残る（endure）: 最初の 1 つの「生き残る状態」の id（なければ null）。発動は 1 回の戦闘で 1 回まで */
+export function endureStatusOf(passives: PassiveRow[]): number | null {
+  return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
+}
+
 export function damageTakenRateOf(passives: PassiveRow[]) {
   const values = passives.filter((p) => p.effect_type === "damage_taken").map((p) => Math.min(100, num(p.value)));
   if (values.length === 0) return 1;
@@ -437,6 +442,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   perica_rate: "ペリーカが増える（パーティ全体）",
   evasion: "回避率",
   damage_taken: "被ダメージ減少",
+  endure: "死に至るダメージで生き残る",
   crit_rate: "会心率",
   accuracy: "命中率",
   multi_action: "複数回行動",
@@ -501,6 +507,8 @@ export function describePassive(
       return `攻撃の回避率 ${sign(v)}%`;
     case "damage_taken":
       return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
+    case "endure":
+      return `死に至るダメージを受けても HP 1 で生き残る（${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}。戦闘ごとに 1 回）`;
     case "crit_rate":
     case "accuracy": {
       const who =

@@ -51,11 +51,14 @@ export function BuffsEditor({
   value,
   onChange,
   ailments,
+  selfOnly,
 }: {
   value: BuffPayload[];
   onChange: (v: BuffPayload[]) => void;
   /** 治せる状態異常（ステータスダウン以外） */
   ailments: Ailment[];
+  /** 自分にかけるものだけ（「相手に / 自分に」を出さない。生き残る状態の発動したときの効果） */
+  selfOnly?: boolean;
 }) {
   const update = (i: number, b: BuffPayload) => onChange(value.map((x, j) => (j === i ? b : x)));
   const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || 0)));
@@ -64,15 +67,19 @@ export function BuffsEditor({
     <section className="space-y-2 text-sm">
       <h3 className="font-semibold">
         ステータスアップ・デバフ解除{" "}
-        <span className="text-xs font-normal opacity-60">（特技の相手か、使った自分にかかる。耐性・反射はなし。重ねると % は足し算で上限 +100%、ターン数は長い方）</span>
+        <span className="text-xs font-normal opacity-60">
+          （{selfOnly ? "自分にかかる" : "特技の相手か、使った自分にかかる"}。耐性・反射はなし。重ねると % は足し算で上限 +100%、ターン数は長い方）
+        </span>
       </h3>
       {value.length === 0 && <p className="text-xs opacity-60">なし</p>}
       {value.map((b, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
-          <select value={b.to_self ? "self" : "target"} onChange={(e) => update(i, { ...b, to_self: e.target.value === "self" })} className={box}>
-            <option value="target">相手に</option>
-            <option value="self">自分に</option>
-          </select>
+          {!selfOnly && (
+            <select value={b.to_self ? "self" : "target"} onChange={(e) => update(i, { ...b, to_self: e.target.value === "self" })} className={box}>
+              <option value="target">相手に</option>
+              <option value="self">自分に</option>
+            </select>
+          )}
           <select value={b.kind} onChange={(e) => update(i, { ...(e.target.value === "cure" ? CURE : STAT_UP), to_self: b.to_self })} className={box}>
             <option value="stat_up">ステータスアップ</option>
             <option value="cure">デバフ解除</option>

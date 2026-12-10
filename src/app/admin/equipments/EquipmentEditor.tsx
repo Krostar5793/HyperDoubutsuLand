@@ -84,7 +84,7 @@ export function EquipmentEditor({
   equipments: EditorEquipment[];
   skills: Named[];
   elements: Named[];
-  statusEffects: Named[];
+  statusEffects: (Named & { effect_type?: string })[];
   levels: { code: string; name: string }[];
   /** 素材に選べるアイテム */
   items: Named[];

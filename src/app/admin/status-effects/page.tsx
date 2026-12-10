@@ -31,6 +31,8 @@ export default function StatusEffectsPage() {
       turns_max: e.turns_max,
       value: e.value == null ? null : Number(e.value),
       chance: e.chance == null ? null : Number(e.chance),
+      trigger_status_ids: (e.trigger_status_ids ?? []).map(Number),
+      trigger_buffs: (Array.isArray(e.trigger_buffs) ? e.trigger_buffs : []) as unknown as EditorStatusEffect["trigger_buffs"],
       resistances: Object.fromEntries(
         (resistances ?? []).filter((r) => r.status_effect_id === e.id).map((r) => [r.species_id, r.level]),
       ),

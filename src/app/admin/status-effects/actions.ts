@@ -1,9 +1,10 @@
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
+import type { BuffPayload } from "../skills/BuffsEditor";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure";
 
 export type StatusEffectPayload = {
   name: string;
@@ -19,6 +20,10 @@ export type StatusEffectPayload = {
   value: number | null;
   /** 混乱: ターンの終わりに治る確率 % / 眠り: ダメージで目が覚める確率 % */
   chance: number | null;
+  /** 生き残る: 発動したときに自分にかかる状態異常（死亡カウントなど） */
+  trigger_status_ids?: number[];
+  /** 生き残る: 発動したときに自分にかかるステータスアップ・デバフ解除 */
+  trigger_buffs?: BuffPayload[];
 };
 
 export type StatusResistancePayload = { species_id: number; level: string };

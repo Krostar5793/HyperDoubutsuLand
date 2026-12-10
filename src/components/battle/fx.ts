@@ -91,9 +91,11 @@ export function effectVisual(e: BattleEffect): {
     case "buffend":
       return { popups: [[e.target, `${STAT_LABELS[e.stat]}↑ 切れた`, "miss"]] };
     case "ailment":
-      return { popups: [[e.target, e.name, "down"]], flash: [e.target, "info"] };
+      return e.tick ? { popups: [[e.target, `${e.name} ${e.turns}`, "down"]] } : { popups: [[e.target, e.name, "down"]], flash: [e.target, "info"] };
     case "ailment_end":
-      return { popups: [[e.target, "治った", "heal"]] };
+      return e.quiet ? { popups: [] } : { popups: [[e.target, "治った", "heal"]] };
+    case "endure":
+      return { popups: [[e.target, "踏みとどまった！", "good"]], flash: [e.target, "info"] };
     case "skip":
       return { popups: [[e.target, "動けない", "miss"]] };
   }

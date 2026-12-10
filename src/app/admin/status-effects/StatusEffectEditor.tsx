@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
+import { BuffsEditor } from "../skills/BuffsEditor";
 import { deleteStatusEffectAction, saveStatusEffectAction, type StatusEffectPayload, type StatusEffectType } from "./actions";
 
 export type EditorStatusEffect = StatusEffectPayload & {
@@ -29,6 +30,8 @@ const NEW_EFFECT: EditorStatusEffect = {
   turns_max: null,
   value: null,
   chance: null,
+  trigger_status_ids: [],
+  trigger_buffs: [],
   resistances: {},
   usedBy: [],
 };
@@ -43,6 +46,16 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
   resist_down: { label: "耐性低下", help: "状態異常・属性・タイプへの耐性が下がる（重ねると足し算。4 段階まで）", turns: true, value: "下げる段階（1〜4）" },
   sleep: { label: "眠り", help: "一切の行動ができない。ダメージを受けると一定の確率で目が覚める", turns: true, chance: "ダメージで目が覚める確率（%）" },
   charm: { label: "魅了", help: "コマンドを選べず、自分か味方（場にいるもの）を「戦う」で攻撃する", turns: true },
+  doom: {
+    label: "死亡カウント",
+    help: "自分の番が終わるたびにカウントが 1 減り、0 になると倒れる。カウント中は、死に至るダメージを受けても HP 1 で耐える",
+    value: "カウント（1〜99）",
+  },
+  endure: {
+    label: "生き残る",
+    help: "死に至るダメージを受けても HP 1 で生き残る。発動するとこの状態は消え、下で選んだ効果が自分にかかる（1 回の戦闘で 1 回まで）",
+    turns: true,
+  },
 };
 
 /** 種類を変えたときの初期値（空のところだけ埋める） */
@@ -53,7 +66,7 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     effect_type: t,
     turns_min: spec.turns ? (d.turns_min ?? 2) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? 4) : d.turns_max,
-    value: spec.value ? (d.value ?? (t === "poison" ? 10 : 1)) : d.value,
+    value: spec.value ? (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1)) : d.value,
     chance: spec.chance ? (d.chance ?? (t === "sleep" ? 50 : 30)) : d.chance,
   };
 }
@@ -62,7 +75,7 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
 function summary(e: EditorStatusEffect) {
   if (e.effect_type === "stat_down") return `${STAT_LABELS[e.stat]}−${e.stages}`;
   const spec = TYPES[e.effect_type];
-  const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : "";
+  const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : e.effect_type === "doom" ? ` ${e.value}` : "";
   return `${spec.label}${turns}`;
 }
 
@@ -129,6 +142,8 @@ export function StatusEffectEditor({
       turns_max: TYPES[draft.effect_type].turns ? draft.turns_max : null,
       value: TYPES[draft.effect_type].value ? draft.value : null,
       chance: TYPES[draft.effect_type].chance ? draft.chance : null,
+      trigger_status_ids: draft.effect_type === "endure" ? (draft.trigger_status_ids ?? []) : [],
+      trigger_buffs: draft.effect_type === "endure" ? (draft.trigger_buffs ?? []) : [],
     };
     const resistances = Object.entries(draft.resistances)
       .filter(([, level]) => level !== "normal")
@@ -261,7 +276,7 @@ export function StatusEffectEditor({
                   value={draft.value}
                   onChange={(v) => set("value", v)}
                   min={1}
-                  max={draft.effect_type === "resist_down" ? 4 : 100}
+                  max={draft.effect_type === "resist_down" ? 4 : draft.effect_type === "doom" ? 99 : 100}
                 />
               )}
               {TYPES[draft.effect_type].chance && (
@@ -269,10 +284,62 @@ export function StatusEffectEditor({
               )}
               {TYPES[draft.effect_type].turns && (
                 <p className="col-span-2 text-xs opacity-60">
-                  もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。ターンは、かかったモンスター自身の番で数えます{draft.effect_type === "resist_down" ? "（耐性低下はターンの終わりに数えます）" : ""}。
+                  もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。
+                  {draft.effect_type === "resist_down" || draft.effect_type === "endure"
+                    ? "ターンの終わりに数えます。"
+                    : "ターンは、かかったモンスター自身の番で数えます。"}
+                </p>
+              )}
+              {draft.effect_type === "doom" && (
+                <p className="col-span-2 text-xs opacity-60">
+                  もう一度かけられても、カウントは変わりません。カウントは、行動できなかった番（麻痺・眠り）も 1 回と数えます。特技の追加効果で相手にかけることもできます（「死の宣告」のように）。
                 </p>
               )}
             </div>
+
+            {draft.effect_type === "endure" && (
+              <section className="space-y-3 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+                <h3 className="font-semibold">
+                  発動したときに自分にかかる効果 <span className="text-xs font-normal opacity-60">（耐性・反射はなし）</span>
+                </h3>
+                <div>
+                  <p className="mb-1 text-xs opacity-70">状態異常（死亡カウントなど。いくつでも）</p>
+                  <div className="flex flex-wrap gap-2">
+                    {effects
+                      .filter((e) => e.id !== null && e.effect_type !== "endure")
+                      .map((e) => {
+                        const on = (draft.trigger_status_ids ?? []).includes(e.id!);
+                        return (
+                          <label key={e.id} className={`flex items-center gap-1 rounded px-2 py-1 ${on ? "bg-violet-100 dark:bg-violet-950" : "bg-black/5 dark:bg-white/10"}`}>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              onChange={() =>
+                                set(
+                                  "trigger_status_ids",
+                                  on ? (draft.trigger_status_ids ?? []).filter((x) => x !== e.id) : [...(draft.trigger_status_ids ?? []), e.id!],
+                                )
+                              }
+                            />
+                            {e.name}
+                            <span className="text-xs opacity-60">{summary(e)}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                  {!effects.some((e) => e.effect_type === "doom") && (
+                    <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">死亡カウントの状態異常がまだありません。先に種類「死亡カウント」の状態異常を作ってください。</p>
+                  )}
+                </div>
+                <BuffsEditor
+                  value={draft.trigger_buffs ?? []}
+                  onChange={(v) => set("trigger_buffs", v)}
+                  ailments={effects.filter((e) => e.id !== null && e.effect_type !== "stat_down").map((e) => ({ id: e.id!, name: e.name }))}
+                  selfOnly
+                />
+                <p className="text-xs opacity-60">パッシブ特技・装備の「死に至るダメージで生き残る」も、ここで選んだ効果を使います。</p>
+              </section>
+            )}
 
             {/* 種族ごとの耐性 */}
             <section className="space-y-2 text-sm">

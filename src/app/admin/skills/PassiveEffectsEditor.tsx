@@ -3,6 +3,8 @@
 import { describePassive, PASSIVE_TYPE_LABELS, type PassiveRow } from "@/lib/game/passives";
 
 type Named = { id: number; name: string };
+/** 状態異常（effect_type があれば、「生き残る」の選択肢を絞る） */
+type StatusNamed = Named & { effect_type?: string };
 export type PassivePayload = Omit<PassiveRow, "skill_id">;
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
@@ -24,7 +26,7 @@ const EMPTY: PassivePayload = {
 };
 
 /** 種類を変えたときの初期値 */
-function reset(type: string, elements: Named[], statusEffects: Named[], skillTypes: Named[]): PassivePayload {
+function reset(type: string, elements: Named[], statusEffects: StatusNamed[], skillTypes: Named[]): PassivePayload {
   switch (type) {
     case "stat":
       return { ...EMPTY };
@@ -53,6 +55,8 @@ function reset(type: string, elements: Named[], statusEffects: Named[], skillTyp
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 2, max_count: 3, target_category: "attack" };
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
+    case "endure":
+      return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects.find((s) => s.effect_type === "endure")?.id ?? null };
     default:
       return { ...EMPTY, effect_type: type, stat: null, value: type === "skill_power" ? 20 : 50 };
   }
@@ -163,7 +167,7 @@ export function PassiveEffectsEditor({
   /** 強化の対象に選べる特技（パッシブ以外） */
   skills: Named[];
   elements: Named[];
-  statusEffects: Named[];
+  statusEffects: StatusNamed[];
   levels: { code: string; name: string }[];
   /** 特技のタイプ */
   skillTypes?: Named[];
@@ -236,6 +240,25 @@ export function PassiveEffectsEditor({
                     ))}
                 </select>
                 <span className="text-xs opacity-60">にする（種族の耐性より優先）</span>
+              </>
+            )}
+
+            {p.effect_type === "endure" && (
+              <>
+                {statusEffects.some((s) => s.effect_type === "endure") ? (
+                  <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
+                    {statusEffects
+                      .filter((s) => s.effect_type === "endure")
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                  </select>
+                ) : (
+                  <span className="text-xs text-red-600">種類「生き残る」の状態異常がまだありません（「状態異常」タブで作れます）</span>
+                )}
+                <span className="text-xs opacity-60">
+                  の設定で、死に至るダメージを受けても HP 1 で生き残る（発動したときにかかる効果も、その状態異常で決める。1 回の戦闘で 1 回まで）
+                </span>
               </>
             )}
 

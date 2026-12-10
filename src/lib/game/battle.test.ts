@@ -965,3 +965,71 @@ describe("スタンバイとの入れ替え", () => {
     expect(mirrorBattle(make(true)).manualReplace).toEqual({ ally: undefined, enemy: true });
   });
 });
+
+describe("生き残る効果と死亡カウント", () => {
+  const defs: StatusEffectDef[] = [
+    ...effects,
+    { id: 31, name: "死亡カウント", effect_type: "doom", value: 2 },
+    {
+      id: 30, name: "食いしばり", effect_type: "endure", turnsMin: 3, turnsMax: 3,
+      triggerStatusIds: [31], triggerBuffs: [{ kind: "stat_up", stat: "atk", percent: 50, turnsMin: 3, turnsMax: 3, chance: 100 }],
+    },
+    { id: 32, name: "根性", effect_type: "endure", turnsMin: 1, turnsMax: 1, triggerStatusIds: [] },
+  ];
+  // 味方（速い・HP 10）が先に動き、敵（攻撃 999）の一撃で倒れるダメージを受ける
+  const make = (a: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ hp: 10, spd: 99 }), ...a })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, atk: 999, spd: 1 }) })],
+      skills: [fire, weaken, heal],
+      statusEffects: defs,
+      boss: false,
+    });
+  const me = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "a1")!;
+  const attack = (st: ReturnType<typeof make>) => runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+
+  it("生き残る状態: HP 1 で耐え、状態は消えて、死亡カウントとステータスアップがかかる", () => {
+    const st = make();
+    me(st).ailments = { "30": { turns: 3, name: "食いしばり" } };
+    const t1 = attack(st);
+    expect(me(t1)).toMatchObject({ hp: 1, fainted: false, endured: true });
+    expect(me(t1).ailments?.["30"]).toBeUndefined();
+    expect(me(t1).ailments?.["31"]?.turns).toBe(2);
+    expect(me(t1).buffs?.atk?.percent).toBe(50);
+    expect(t1.log[0].join()).toContain("食いしばりで踏みとどまった");
+  });
+
+  it("死亡カウント: 自分の番のあとに 1 ずつ減り、その間は HP 1 で耐え続け、0 で倒れる", () => {
+    const st = make();
+    me(st).ailments = { "30": { turns: 3, name: "食いしばり" } };
+    const t1 = attack(st);
+    const t2 = attack(t1);
+    // 2 ターン目: 自分の番のあとで 1 に。敵の攻撃は HP 1 で耐える
+    expect(me(t2)).toMatchObject({ hp: 1, fainted: false });
+    expect(me(t2).ailments?.["31"]?.turns).toBe(1);
+    expect(t2.log[1].join()).toContain("死亡カウントで倒れない");
+    const t3 = attack(t2);
+    expect(me(t3).fainted).toBe(true);
+    expect(t3.result).toBe("lost");
+  });
+
+  it("パッシブ特技・装備の生き残る効果: 戦闘ごとに 1 回まで", () => {
+    const t1 = attack(make({ endure: 32 }));
+    expect(me(t1)).toMatchObject({ hp: 1, fainted: false, endured: true });
+    const t2 = attack(t1);
+    expect(me(t2).fainted).toBe(true);
+  });
+
+  it("生き残る状態はターンの終わりに数えて切れる", () => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, atk: 0, spd: 1 }) })],
+      skills: [fire],
+      statusEffects: defs,
+      boss: false,
+    });
+    me(st).ailments = { "32": { turns: 1, name: "根性" } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }], mid);
+    expect(me(t).ailments?.["32"]).toBeUndefined();
+  });
+});
