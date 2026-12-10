@@ -2,7 +2,7 @@ import type { ArenaListEntry } from "@/lib/game/arena-server";
 import type { TurnResult } from "@/lib/game/battle-server";
 import type { AdvanceResult } from "@/lib/game/expedition";
 import type { ExploreParty } from "@/lib/game/explore-items";
-import type { FusionPreview } from "@/lib/game/fusion-server";
+import type { FusionPreview, FusionSearch } from "@/lib/game/fusion-server";
 import type { GameAction, GameActions } from "@/edge/handlers";
 import { createClient } from "@/lib/supabase/client";
 
@@ -20,6 +20,7 @@ type Results = {
   explore_party: ExploreParty;
   explore_use_item: ExploreParty & { message: string };
   fusion_preview: FusionPreview;
+  fusion_search: FusionSearch;
   fusion_perform: { monsterId: string; inStorage: boolean };
   tutorial_start: { expeditionId: string | null };
   tutorial_skip: Record<string, never>;

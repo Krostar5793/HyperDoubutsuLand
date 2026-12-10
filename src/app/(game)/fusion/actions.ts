@@ -1,7 +1,12 @@
 /** 合成の操作（ブラウザから Edge Function「game」を呼ぶ） */
-import type { FusionPreview } from "@/lib/game/fusion-server";
+import type { FusionPreview, FusionSearch } from "@/lib/game/fusion-server";
 import { tryGame } from "@/lib/game/api";
 import { notifyChanged } from "@/lib/session";
+
+export async function searchFusionAction(): Promise<{ search?: FusionSearch; error?: string }> {
+  const res = await tryGame("fusion_search", {});
+  return res.error ? { error: res.error } : { search: res.result };
+}
 
 export async function previewFusionAction(a: string, b: string): Promise<{ preview?: FusionPreview; error?: string }> {
   const res = await tryGame("fusion_preview", { a, b });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { FUSION } from "@/lib/game/fusion";
@@ -54,8 +54,17 @@ const box = "rounded border border-black/20 bg-white px-2 py-1 text-sm dark:bord
 
 const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別な組み合わせ", quad: "4体合成" } as const;
 
-export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; elementNames: Record<string, string> }) {
-  const [parents, setParents] = useState<string[]>([]);
+export function FusionLab({
+  monsters,
+  elementNames,
+  initial,
+}: {
+  monsters: LabMonster[];
+  elementNames: Record<string, string>;
+  /** 検索合成で選んだ親と子（最初から選んだ状態で開く） */
+  initial?: { parents: [string, string]; child: number } | null;
+}) {
+  const [parents, setParents] = useState<string[]>(initial?.parents ?? []);
   const [preview, setPreview] = useState<FusionPreview | null>(null);
   const [child, setChild] = useState<number | null>(null);
   const [skills, setSkills] = useState<number[]>([]);
@@ -107,6 +116,19 @@ export function FusionLab({ monsters, elementNames }: { monsters: LabMonster[]; 
       });
     }
   };
+
+  // 検索合成から来たとき: 親 2 体の候補を調べて、子を選んだ状態にする
+  useEffect(() => {
+    if (!initial) return;
+    startTransition(async () => {
+      const res = await previewFusionAction(initial.parents[0], initial.parents[1]);
+      if (res.error) return setMessage({ text: res.error, error: true });
+      setPreview(res.preview ?? null);
+      if (res.preview?.candidates.some((c) => c.speciesId === initial.child)) setChild(initial.child);
+    });
+    // 開いたときに 1 回だけ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleSkill = (id: number) =>
     setSkills((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));

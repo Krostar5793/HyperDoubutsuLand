@@ -4,7 +4,7 @@ import type { Command } from "@/lib/game/battle";
 import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
 import { advanceExpedition, retreatExpedition, startExpedition } from "@/lib/game/expedition";
 import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
-import { performFusion, previewFusion } from "@/lib/game/fusion-server";
+import { performFusion, previewFusion, searchFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
 import { check, one, rows } from "@/lib/game/db";
 import { placeInBattleIfRoom } from "@/lib/game/size";
@@ -40,6 +40,7 @@ export type GameActions = {
   explore_party: { expeditionId: string };
   explore_use_item: { expeditionId: string; itemId: number; monsterId?: string | null };
   fusion_preview: { a: string; b: string };
+  fusion_search: Record<string, never>;
   fusion_perform: { a: string; b: string; childSpeciesId: number; skillIds: number[] };
   tutorial_start: Record<string, never>;
   tutorial_skip: Record<string, never>;
@@ -129,6 +130,8 @@ export async function handleGameAction(
         int(args.itemId, "itemId"),
         typeof args.monsterId === "string" ? args.monsterId : null,
       );
+    case "fusion_search":
+      return searchFusion(admin, userId);
     case "fusion_preview":
       return previewFusion(admin, userId, str(args.a, "a"), str(args.b, "b"));
     case "fusion_perform": {

@@ -2507,6 +2507,63 @@ async function performFusion(supabase, userId, a, b, childSpeciesId, skillIds) {
   }
   return { monsterId: row.monster_id, inStorage: row.in_storage };
 }
+var SEARCH_PAIR_LIMIT = 100;
+async function searchFusion(supabase, userId) {
+  const [monsters, rules, dex, knownRecipes, knownQuads, extra] = await Promise.all([
+    supabase.from("Player_Monsters").select(`*, species:Monster_Species(${SPECIES_COLUMNS})`).eq("owner_id", userId),
+    loadRules(supabase),
+    supabase.from("Player_Dex").select("species_id").eq("owner_id", userId),
+    supabase.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", userId),
+    supabase.from("Player_Fusion_Quad_Recipes").select("recipe_id").eq("owner_id", userId),
+    supabase.from("Monster_Species").select("id, image_path")
+  ]);
+  const parents = rows(monsters).filter((m) => m.species && m.level >= FUSION.minParentLevel).map((m) => ({ ...m, species: m.species, skillIds: [] }));
+  const found = /* @__PURE__ */ new Map();
+  for (let i = 0; i < parents.length; i++) {
+    for (let j = i + 1; j < parents.length; j++) {
+      const a = parents[i];
+      const b = parents[j];
+      for (const c of fusionCandidates(a, b, rules.species, rules.recipes, rules.ranks, rules.quad)) {
+        const list = found.get(c.speciesId) ?? [];
+        list.push({ a: a.id, b: b.id, kind: c.kind, sum: a.level + b.level });
+        found.set(c.speciesId, list);
+      }
+    }
+  }
+  const seen = new Set(rows(dex).map((d) => d.species_id));
+  const known = new Set(rows(knownRecipes).map((r) => r.recipe_id));
+  const knownQ = new Set(rows(knownQuads).map((r) => r.recipe_id));
+  const image = new Map(rows(extra).map((s) => [s.id, s.image_path]));
+  const byId = new Map(rules.species.map((s) => [s.id, s]));
+  const parentOf = (ok, id) => {
+    const s = byId.get(id);
+    return { name: ok ? s?.name ?? "？？？" : null, rank: s?.rank ?? null, elementId: s?.element_id ?? null };
+  };
+  return {
+    species: rules.species.filter((s) => found.has(s.id) || seen.has(s.id)).sort((x, y) => x.id - y.id).map((s) => {
+      const pairs = (found.get(s.id) ?? []).sort((x, y) => x.sum - y.sum);
+      return {
+        id: s.id,
+        name: s.name,
+        rank: s.rank,
+        elementId: s.element_id,
+        size: sizeOf(s),
+        imagePath: image.get(s.id) ?? null,
+        pairs: pairs.slice(0, SEARCH_PAIR_LIMIT).map(({ a, b, kind }) => ({ a, b, kind })),
+        pairTotal: pairs.length,
+        hints: {
+          normal: s.fusion_selectable,
+          recipes: rules.recipes.filter((r) => r.child_species_id === s.id).map((r) => [parentOf(known.has(r.id), r.parent_a_species_id), parentOf(known.has(r.id), r.parent_b_species_id)]),
+          quads: rules.quad.filter((r) => r.child_species_id === s.id).map((r) => [
+            [parentOf(knownQ.has(r.id), r.a1_species_id), parentOf(knownQ.has(r.id), r.a2_species_id)],
+            [parentOf(knownQ.has(r.id), r.b1_species_id), parentOf(knownQ.has(r.id), r.b2_species_id)]
+          ])
+        }
+      };
+    }),
+    rankupSums: Object.fromEntries(rules.ranks.map((r) => [r.code, r.fusion_rankup_level_sum]))
+  };
+}
 
 // src/lib/game/tutorial.ts
 async function getTutorialStatus(supabase, userId) {
@@ -2915,6 +2972,8 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
         int(args.itemId, "itemId"),
         typeof args.monsterId === "string" ? args.monsterId : null
       );
+    case "fusion_search":
+      return searchFusion(admin, userId);
     case "fusion_preview":
       return previewFusion(admin, userId, str(args.a, "a"), str(args.b, "b"));
     case "fusion_perform": {

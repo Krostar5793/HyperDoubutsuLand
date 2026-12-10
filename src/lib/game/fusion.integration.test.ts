@@ -4,7 +4,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
-import { performFusion, previewFusion } from "./fusion-server";
+import { performFusion, previewFusion, searchFusion } from "./fusion-server";
 import { statsAt } from "./growth";
 
 const url = process.env.TEST_SUPABASE_URL;
@@ -129,6 +129,25 @@ run("合成（結合テスト）", () => {
       await performFusion(db, userId, a, b, sp["合成ひみつ"], []);
     }
     expect(ok(await db.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", userId))).toEqual([{ recipe_id: recipe }]);
+  });
+
+  it("検索合成: 今の仲間でできる組み合わせが出る。出会っていない種族は、作れなければ出ない", async () => {
+    const hidden = ok(
+      await db.from("Monster_Species").insert({ name: `合成みえない${Date.now()}`, rank: "SS", hp: 100, mp: 10, atk: 100, def: 100, int: 100, spd: 100 }).select("id").single(),
+    )!.id;
+    const a = await grant(sp["合成E1"], 20);
+    const b = await grant(sp["合成E2"], 20);
+    const low = await grant(sp["合成E2"], 9);
+    const r = await searchFusion(db, userId);
+    const secret = r.species.find((s) => s.id === sp["合成ひみつ"])!;
+    // 特別な組み合わせ（合成E1 × 合成E2）。Lv10 未満の親は入らない
+    expect(secret.pairs).toContainEqual({ a: expect.any(String), b: expect.any(String), kind: "recipe" });
+    expect(secret.pairs.some((p) => [p.a, p.b].includes(a) && [p.a, p.b].includes(b))).toBe(true);
+    expect(r.species.flatMap((s) => s.pairs).some((p) => p.a === low || p.b === low)).toBe(false);
+    expect(r.species.some((s) => s.id === hidden)).toBe(false);
+    // 作り方の目安: 特別な組み合わせの親（合成したことがあるので名前が出る）
+    expect(secret.hints.recipes[0].map((p) => p.name).sort()).toEqual(["合成E1", "合成E2"]);
+    ok(await db.from("Monster_Species").delete().eq("id", hidden));
   });
 
   it("探索中は合成できない", async () => {
