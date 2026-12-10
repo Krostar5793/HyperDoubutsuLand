@@ -74,6 +74,8 @@ describe("rollEnemies", () => {
       () => 0.99,
     );
     expect(mixed.map((e) => e.species_id)).toEqual([3, 1]);
+    // サイズ 1 だけなら 4 体まで出る
+    expect(rollEnemies({ ...area, min_enemies: 4, max_enemies: 4 }, () => 0)).toHaveLength(4);
     // サイズ 2 だけなら 2 体まで
     expect(rollEnemies(sized([{ species_id: 4, weight: 1, min_level: 1, max_level: 1, size: 2 }]), () => 0)).toHaveLength(2);
   });

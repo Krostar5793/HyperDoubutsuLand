@@ -8,7 +8,7 @@ import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { Loaded, useLoad, useSession } from "@/lib/session";
-import { DexBook, type DexEntry, type DexRecipe } from "./DexBook";
+import { DexBook, type DexEntry, type DexRecipe, type DexRecipeParent } from "./DexBook";
 
 const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 
@@ -36,10 +36,19 @@ function DexContent() {
     for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad]) if (r.error) throw new Error(r.error.message);
 
     // 特別な組み合わせ: 合成したことがあれば親の名前、まだなら「？？？」（null）
-    const speciesName = new Map((species.data ?? []).map((s) => [s.id, s.name]));
+    const speciesById = new Map((species.data ?? []).map((s) => [s.id, s]));
+    const elementNameOf = new Map((elements.data ?? []).map((e) => [e.id, e.name]));
     const known = new Set((knownRecipes.data ?? []).map((r) => r.recipe_id));
     const knownQ = new Set((knownQuad.data ?? []).map((r) => r.recipe_id));
-    const reveal = (ok: boolean, id: number) => (ok ? (speciesName.get(id) ?? "？？？") : null);
+    // 知らない組み合わせでも、親の属性とランクは見せる
+    const reveal = (ok: boolean, id: number): DexRecipeParent => {
+      const sp = speciesById.get(id);
+      return {
+        name: ok ? (sp?.name ?? "？？？") : null,
+        rank: sp?.rank ?? null,
+        element: !sp ? "？" : sp.element_id === null ? "無属性" : (elementNameOf.get(sp.element_id) ?? "？"),
+      };
+    };
     const recipesOf = (childId: number): DexRecipe[] => [
       ...(recipes.data ?? [])
         .filter((r) => r.child_species_id === childId)

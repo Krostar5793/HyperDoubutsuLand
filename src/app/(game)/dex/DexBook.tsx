@@ -9,10 +9,11 @@ import { describePassive, type PassiveRow } from "@/lib/game/passives";
 import type { ResistanceLevelCode } from "@/lib/game/resistance";
 
 type Resist = { name: string; level: ResistanceLevelCode };
-/** 特別な組み合わせ。親の名前が null なら、まだ合成したことがない（「？？？」と出す） */
+/** 特別な組み合わせの親。name が null なら、まだ合成したことがない（「？？？」と属性・ランクだけ出す） */
+export type DexRecipeParent = { name: string | null; rank: string | null; element: string };
 export type DexRecipe =
-  | { kind: "pair"; parents: [string | null, string | null] }
-  | { kind: "quad"; parents: [[string | null, string | null], [string | null, string | null]] };
+  | { kind: "pair"; parents: [DexRecipeParent, DexRecipeParent] }
+  | { kind: "quad"; parents: [[DexRecipeParent, DexRecipeParent], [DexRecipeParent, DexRecipeParent]] };
 export type DexEntry =
   | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[] }
   | {
@@ -43,9 +44,17 @@ const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
 };
 const STAT_ORDER = ["hp", "mp", "atk", "def", "int", "spd"] as const;
 
-const parentName = (n: string | null) => (
-  <span className={`rounded bg-black/5 px-1.5 py-0.5 font-semibold dark:bg-white/10 ${n === null ? "opacity-50" : ""}`}>{n ?? "？？？"}</span>
-);
+const parentName = (p: DexRecipeParent) =>
+  p.name !== null ? (
+    <span className="rounded bg-black/5 px-1.5 py-0.5 font-semibold dark:bg-white/10">{p.name}</span>
+  ) : (
+    <span className="rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
+      <span className="font-semibold opacity-50">？？？</span>
+      <span className="ml-1 text-xs opacity-70">
+        {p.element} / {p.rank ? `ランク ${p.rank}` : "ランクなし"}
+      </span>
+    </span>
+  );
 
 /** 特別な組み合わせ（合成したことのある組み合わせは名前、まだなら「？？？」） */
 function RecipeList({ recipes }: { recipes: DexRecipe[] }) {
@@ -53,7 +62,7 @@ function RecipeList({ recipes }: { recipes: DexRecipe[] }) {
   return (
     <section>
       <h3 className="mb-1 font-bold">
-        特別な組み合わせ <span className="text-xs font-normal opacity-60">（合成したことのある組み合わせだけ名前がわかります）</span>
+        特別な組み合わせ <span className="text-xs font-normal opacity-60">（合成したことのある組み合わせだけ名前がわかります。まだの組み合わせは属性とランクだけ）</span>
       </h3>
       <ul className="space-y-1 text-sm">
         {recipes.map((r, i) => (

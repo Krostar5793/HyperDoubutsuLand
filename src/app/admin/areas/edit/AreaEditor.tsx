@@ -197,8 +197,8 @@ export function AreaEditor({
           <div className="space-y-1">
             <span className="text-xs opacity-70">通常戦闘の敵の数</span>
             <div className="flex items-center gap-2">
-              {num(data.area.min_enemies, (v) => setArea({ min_enemies: Math.min(3, Math.max(1, v)) }), "w-16", 1)}〜
-              {num(data.area.max_enemies, (v) => setArea({ max_enemies: Math.min(3, Math.max(1, v)) }), "w-16", 1)}体
+              {num(data.area.min_enemies, (v) => setArea({ min_enemies: Math.min(4, Math.max(1, v)) }), "w-16", 1)}〜
+              {num(data.area.max_enemies, (v) => setArea({ max_enemies: Math.min(4, Math.max(1, v)) }), "w-16", 1)}体
             </div>
           </div>
           <div className="space-y-1">
@@ -544,7 +544,7 @@ export function AreaEditor({
           {/* ---------------- ボス ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">
             <h2 className="mb-2 font-bold">
-              ボス（最大 3 体。仲間にはならない）
+              ボス（最大 4 体。仲間にはならない）
               <span className={`ml-2 text-xs font-normal ${bossSize > PARTY_SIZE_LIMIT ? "text-red-600" : "opacity-70"}`}>
                 サイズ {bossSize} / {PARTY_SIZE_LIMIT}
               </span>
@@ -634,7 +634,7 @@ export function AreaEditor({
                   </div>
                 );
               })}
-              {data.bosses.length < 3 && (
+              {data.bosses.length < 4 && (
                 <button
                   disabled={species.length === 0}
                   onClick={() => edit((d) => ({ ...d, bosses: [...d.bosses, { species_id: species[0].id, level: 5 }] }))}
