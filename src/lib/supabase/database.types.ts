@@ -851,6 +851,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Fusion_Quad_Recipes": {
+                  Row: {
+                    "created_at": string,"owner_id": string,"recipe_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"owner_id": string,"recipe_id": number
+                  }
+                  Update: {
+                    "created_at"?: string,"owner_id"?: string,"recipe_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Fusion_Quad_Recipes_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "Fusion_Quad_Recipes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Player_Fusion_Recipes": {
+                  Row: {
+                    "created_at": string,"owner_id": string,"recipe_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"owner_id": string,"recipe_id": number
+                  }
+                  Update: {
+                    "created_at"?: string,"owner_id"?: string,"recipe_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Fusion_Recipes_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "Fusion_Recipes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Items": {
                   Row: {
                     "item_id": number,"owner_id": string,"quantity": number

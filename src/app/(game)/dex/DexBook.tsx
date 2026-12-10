@@ -9,12 +9,17 @@ import { describePassive, type PassiveRow } from "@/lib/game/passives";
 import type { ResistanceLevelCode } from "@/lib/game/resistance";
 
 type Resist = { name: string; level: ResistanceLevelCode };
+/** 特別な組み合わせ。親の名前が null なら、まだ合成したことがない（「？？？」と出す） */
+export type DexRecipe =
+  | { kind: "pair"; parents: [string | null, string | null] }
+  | { kind: "quad"; parents: [[string | null, string | null], [string | null, string | null]] };
 export type DexEntry =
-  | { id: number; status: "unknown" | "seen"; name: string }
+  | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[] }
   | {
       id: number;
       status: "owned";
       name: string;
+      recipes: DexRecipe[];
       rank: string | null;
       element: string;
       size: number;
@@ -37,6 +42,45 @@ const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
   reflect: "border-fuchsia-500 bg-fuchsia-50 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-200",
 };
 const STAT_ORDER = ["hp", "mp", "atk", "def", "int", "spd"] as const;
+
+const parentName = (n: string | null) => (
+  <span className={`rounded bg-black/5 px-1.5 py-0.5 font-semibold dark:bg-white/10 ${n === null ? "opacity-50" : ""}`}>{n ?? "？？？"}</span>
+);
+
+/** 特別な組み合わせ（合成したことのある組み合わせは名前、まだなら「？？？」） */
+function RecipeList({ recipes }: { recipes: DexRecipe[] }) {
+  if (recipes.length === 0) return null;
+  return (
+    <section>
+      <h3 className="mb-1 font-bold">
+        特別な組み合わせ <span className="text-xs font-normal opacity-60">（合成したことのある組み合わせだけ名前がわかります）</span>
+      </h3>
+      <ul className="space-y-1 text-sm">
+        {recipes.map((r, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-black/10 px-3 py-2 dark:border-white/15">
+            {r.kind === "pair" ? (
+              <>
+                {parentName(r.parents[0])} <span className="opacity-60">×</span> {parentName(r.parents[1])}
+              </>
+            ) : (
+              <>
+                <span className="text-xs opacity-60">4体合成</span>
+                {r.parents.map((pair, j) => (
+                  <span key={j} className="flex items-center gap-1">
+                    {j > 0 && <span className="opacity-60">×</span>}
+                    <span className="opacity-60">（</span>
+                    {parentName(pair[0])} <span className="opacity-60">×</span> {parentName(pair[1])}
+                    <span className="opacity-60">の子）</span>
+                  </span>
+                ))}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 const no = (id: number) => `No.${String(id).padStart(3, "0")}`;
 
 /** プレイヤー用の図鑑 */
@@ -106,6 +150,9 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
             <p className="text-sm opacity-70">
               {current.status === "seen" ? "出会ったことがあります。仲間にすると、くわしいことがわかります。" : "まだ出会ったことがありません。"}
             </p>
+            <div className="w-full max-w-xl text-left">
+              <RecipeList recipes={current.recipes} />
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
@@ -120,6 +167,8 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
               </div>
             </section>
             {current.description && <p className="text-sm">{current.description}</p>}
+
+            <RecipeList recipes={current.recipes} />
 
             <section>
               <h3 className="mb-1 font-bold">

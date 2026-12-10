@@ -116,6 +116,19 @@ run("合成（結合テスト）", () => {
     expect((await previewFusion(db, userId, a, other)).candidates.some((c) => c.name === "合成ひみつ")).toBe(false);
     const r = await performFusion(db, userId, a, b, sp["合成ひみつ"], []);
     expect(ok(await db.from("Player_Monsters").select("species_id").eq("id", r.monsterId).single())!.species_id).toBe(sp["合成ひみつ"]);
+    // 図鑑用に、合成したことのある 4 体合成として残る（2 体の組み合わせは使っていない）
+    expect(ok(await db.from("Player_Fusion_Quad_Recipes").select("recipe_id").eq("owner_id", userId))).toHaveLength(1);
+    expect(ok(await db.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", userId))).toHaveLength(0);
+  });
+
+  it("特別な組み合わせで合成すると、図鑑用に合成したことのある組み合わせとして残る（2 回目は重ならない）", async () => {
+    const recipe = ok(await db.from("Fusion_Recipes").select("id").eq("child_species_id", sp["合成ひみつ"]).single())!.id;
+    for (let i = 0; i < 2; i++) {
+      const a = await grant(sp["合成E1"], 20);
+      const b = await grant(sp["合成E2"], 20);
+      await performFusion(db, userId, a, b, sp["合成ひみつ"], []);
+    }
+    expect(ok(await db.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", userId))).toEqual([{ recipe_id: recipe }]);
   });
 
   it("探索中は合成できない", async () => {

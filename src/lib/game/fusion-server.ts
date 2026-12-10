@@ -11,6 +11,7 @@ import {
   checkSkillChoice,
   fusionBonuses,
   fusionCandidates,
+  usedRecipeIds,
   type FusionParent,
   type FusionSpecies,
 } from "./fusion";
@@ -58,8 +59,8 @@ async function loadParents(supabase: Admin, userId: string, ids: [string, string
 async function loadRules(supabase: Admin) {
   const [species, recipes, quad, ranks, sizes] = await Promise.all([
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
-    supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
-    supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
+    supabase.from("Fusion_Recipes").select("id, parent_a_species_id, parent_b_species_id, child_species_id"),
+    supabase.from("Fusion_Quad_Recipes").select("id, a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
     supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots"),
   ]);
@@ -206,5 +207,25 @@ export async function performFusion(
   );
   const row = result?.[0];
   if (!row) throw new Error("合成に失敗しました");
+
+  // 特別な組み合わせを使ったら、図鑑に「合成したことのある組み合わせ」として残す
+  if (child.kind === "recipe" || child.kind === "quad") {
+    const rules = await loadRules(supabase);
+    const used = usedRecipeIds(pa, pb, childSpeciesId, rules.recipes, rules.quad);
+    if (used.recipeIds.length) {
+      check(
+        await supabase
+          .from("Player_Fusion_Recipes")
+          .upsert(used.recipeIds.map((recipe_id) => ({ owner_id: userId, recipe_id })), { ignoreDuplicates: true }),
+      );
+    }
+    if (used.quadIds.length) {
+      check(
+        await supabase
+          .from("Player_Fusion_Quad_Recipes")
+          .upsert(used.quadIds.map((recipe_id) => ({ owner_id: userId, recipe_id })), { ignoreDuplicates: true }),
+      );
+    }
+  }
   return { monsterId: row.monster_id, inStorage: row.in_storage };
 }

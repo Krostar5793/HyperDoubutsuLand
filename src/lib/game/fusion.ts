@@ -148,6 +148,35 @@ export function fusionCandidates(
 }
 
 const pairKey = (x: number, y: number) => `${Math.min(x, y)}-${Math.max(x, y)}`;
+
+/**
+ * 合成で使われた特別な組み合わせ（2体・4体）の id。図鑑で「合成したことのある組み合わせ」として記録する
+ */
+export function usedRecipeIds(
+  a: FusionParent,
+  b: FusionParent,
+  childSpeciesId: number,
+  recipes: (FusionRecipe & { id: number })[],
+  quadRecipes: (QuadRecipe & { id: number })[],
+): { recipeIds: number[]; quadIds: number[] } {
+  const pair = pairKey(a.species.id, b.species.id);
+  const recipeIds = recipes
+    .filter((r) => r.child_species_id === childSpeciesId && pairKey(r.parent_a_species_id, r.parent_b_species_id) === pair)
+    .map((r) => r.id);
+  const pa = parentsKey(a);
+  const pb = parentsKey(b);
+  const mine = pa && pb ? [pa, pb].sort().join("|") : null;
+  const quadIds = mine
+    ? quadRecipes
+        .filter(
+          (r) =>
+            r.child_species_id === childSpeciesId &&
+            [pairKey(r.a1_species_id, r.a2_species_id), pairKey(r.b1_species_id, r.b2_species_id)].sort().join("|") === mine,
+        )
+        .map((r) => r.id)
+    : [];
+  return { recipeIds, quadIds };
+}
 /** 個体の両親の組み合わせ（両親が記録されていなければ null） */
 const parentsKey = (p: FusionParent) =>
   p.parent_a_species_id != null && p.parent_b_species_id != null ? pairKey(p.parent_a_species_id, p.parent_b_species_id) : null;

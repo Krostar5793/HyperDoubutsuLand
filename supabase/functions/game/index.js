@@ -2253,6 +2253,17 @@ function fusionCandidates(a, b, allSpecies, recipes, rankRules, quadRecipes = []
   return [...result.values()];
 }
 var pairKey = (x, y) => `${Math.min(x, y)}-${Math.max(x, y)}`;
+function usedRecipeIds(a, b, childSpeciesId, recipes, quadRecipes) {
+  const pair = pairKey(a.species.id, b.species.id);
+  const recipeIds = recipes.filter((r) => r.child_species_id === childSpeciesId && pairKey(r.parent_a_species_id, r.parent_b_species_id) === pair).map((r) => r.id);
+  const pa = parentsKey(a);
+  const pb = parentsKey(b);
+  const mine = pa && pb ? [pa, pb].sort().join("|") : null;
+  const quadIds = mine ? quadRecipes.filter(
+    (r) => r.child_species_id === childSpeciesId && [pairKey(r.a1_species_id, r.a2_species_id), pairKey(r.b1_species_id, r.b2_species_id)].sort().join("|") === mine
+  ).map((r) => r.id) : [];
+  return { recipeIds, quadIds };
+}
 var parentsKey = (p) => p.parent_a_species_id != null && p.parent_b_species_id != null ? pairKey(p.parent_a_species_id, p.parent_b_species_id) : null;
 function checkParents(a, b) {
   if (a.id === b.id) return "同じモンスターどうしは合成できません";
@@ -2317,8 +2328,8 @@ async function loadParents(supabase, userId, ids) {
 async function loadRules(supabase) {
   const [species, recipes, quad, ranks, sizes] = await Promise.all([
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
-    supabase.from("Fusion_Recipes").select("parent_a_species_id, parent_b_species_id, child_species_id"),
-    supabase.from("Fusion_Quad_Recipes").select("a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
+    supabase.from("Fusion_Recipes").select("id, parent_a_species_id, parent_b_species_id, child_species_id"),
+    supabase.from("Fusion_Quad_Recipes").select("id, a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
     supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items(name)"),
     supabase.from("Size_Rules").select("size, skill_slots")
   ]);
@@ -2407,6 +2418,20 @@ async function performFusion(supabase, userId, a, b, childSpeciesId, skillIds) {
   );
   const row = result?.[0];
   if (!row) throw new Error("合成に失敗しました");
+  if (child.kind === "recipe" || child.kind === "quad") {
+    const rules = await loadRules(supabase);
+    const used = usedRecipeIds(pa, pb, childSpeciesId, rules.recipes, rules.quad);
+    if (used.recipeIds.length) {
+      check(
+        await supabase.from("Player_Fusion_Recipes").upsert(used.recipeIds.map((recipe_id) => ({ owner_id: userId, recipe_id })), { ignoreDuplicates: true })
+      );
+    }
+    if (used.quadIds.length) {
+      check(
+        await supabase.from("Player_Fusion_Quad_Recipes").upsert(used.quadIds.map((recipe_id) => ({ owner_id: userId, recipe_id })), { ignoreDuplicates: true })
+      );
+    }
+  }
   return { monsterId: row.monster_id, inStorage: row.in_storage };
 }
 

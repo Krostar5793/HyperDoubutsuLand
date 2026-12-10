@@ -8,7 +8,7 @@ import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { Loaded, useLoad, useSession } from "@/lib/session";
-import { DexBook, type DexEntry } from "./DexBook";
+import { DexBook, type DexEntry, type DexRecipe } from "./DexBook";
 
 const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 
@@ -19,7 +19,7 @@ const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_i
 function DexContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase) => {
-    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names] = await Promise.all([
+    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names, recipes, quadRecipes, knownRecipes, knownQuad] = await Promise.all([
       supabase.from("Player_Dex").select("species_id, owned").eq("owner_id", user.id),
       supabase.from("Monster_Species").select("*").order("id"),
       supabase.from("Elements").select("id, name").order("id"),
@@ -28,8 +28,35 @@ function DexContent() {
       supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
       loadSizeRules(supabase),
       loadPassiveNames(supabase),
+      supabase.from("Fusion_Recipes").select("id, parent_a_species_id, parent_b_species_id, child_species_id").order("id"),
+      supabase.from("Fusion_Quad_Recipes").select("id, a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id").order("id"),
+      supabase.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", user.id),
+      supabase.from("Player_Fusion_Quad_Recipes").select("recipe_id").eq("owner_id", user.id),
     ]);
-    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks]) if (r.error) throw new Error(r.error.message);
+    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad]) if (r.error) throw new Error(r.error.message);
+
+    // 特別な組み合わせ: 合成したことがあれば親の名前、まだなら「？？？」（null）
+    const speciesName = new Map((species.data ?? []).map((s) => [s.id, s.name]));
+    const known = new Set((knownRecipes.data ?? []).map((r) => r.recipe_id));
+    const knownQ = new Set((knownQuad.data ?? []).map((r) => r.recipe_id));
+    const reveal = (ok: boolean, id: number) => (ok ? (speciesName.get(id) ?? "？？？") : null);
+    const recipesOf = (childId: number): DexRecipe[] => [
+      ...(recipes.data ?? [])
+        .filter((r) => r.child_species_id === childId)
+        .map((r): DexRecipe => ({ kind: "pair", parents: [reveal(known.has(r.id), r.parent_a_species_id), reveal(known.has(r.id), r.parent_b_species_id)] })),
+      ...(quadRecipes.data ?? [])
+        .filter((r) => r.child_species_id === childId)
+        .map((r): DexRecipe => {
+          const ok = knownQ.has(r.id);
+          return {
+            kind: "quad",
+            parents: [
+              [reveal(ok, r.a1_species_id), reveal(ok, r.a2_species_id)],
+              [reveal(ok, r.b1_species_id), reveal(ok, r.b2_species_id)],
+            ],
+          };
+        }),
+    ];
     const owned = new Set((dex.data ?? []).filter((d) => d.owned).map((d) => d.species_id));
     const seen = new Set((dex.data ?? []).map((d) => d.species_id));
     const ownedIds = [...owned];
@@ -54,7 +81,7 @@ function DexContent() {
     const rankTable = toRankTable((ranks.data ?? []) as RankData[]);
     const elementName = new Map((elements.data ?? []).map((e) => [e.id, e.name]));
     const entries: DexEntry[] = (species.data ?? []).map((s): DexEntry => {
-      if (!owned.has(s.id)) return { id: s.id, status: seen.has(s.id) ? "seen" : "unknown", name: s.name };
+      if (!owned.has(s.id)) return { id: s.id, status: seen.has(s.id) ? "seen" : "unknown", name: s.name, recipes: recipesOf(s.id) };
       const elementBase = speciesElementResist(s, matchups.data ?? [], (elementOverrides.data ?? []) as { species_id: number; element_id: number; level: string }[]);
       const level = (list: { level: string }[] | null | undefined, match: (x: never) => boolean) =>
         ((list ?? []).find((x) => match(x as never))?.level ?? "normal") as ResistanceLevelCode;
@@ -62,6 +89,7 @@ function DexContent() {
         id: s.id,
         status: "owned",
         name: s.name,
+        recipes: recipesOf(s.id),
         rank: s.rank,
         element: s.element_id === null ? "無属性" : (elementName.get(s.element_id) ?? "？"),
         size: sizeOf(s),
