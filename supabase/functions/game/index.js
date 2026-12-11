@@ -388,6 +388,22 @@ function itemTargetSide(e) {
   if (e.kind === "recruit_boost") return "enemy";
   return e.target === "all" ? "none" : "ally";
 }
+function statCurveValue(curve, value) {
+  const segs = curve.filter((c) => Number.isFinite(c.from) && Number.isFinite(c.to)).slice().sort((a, b) => a.from - b.from);
+  if (segs.length === 0) return 0;
+  if (value <= segs[0].from) return segs[0].min;
+  let result = segs[0].min;
+  for (const c of segs) {
+    if (value < c.from) break;
+    if (value >= c.to) {
+      result = c.max;
+      continue;
+    }
+    return c.min + (c.max - c.min) * (value - c.from) / (c.to - c.from);
+  }
+  return result;
+}
+var hasCurve = (skill) => (skill.statCurve?.length ?? 0) > 0;
 function typeFactor(s, target, skill) {
   if (skill.typeId === null || skill.typeId === void 0) return 1;
   const level = lowerResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistDownOf(s, target));
@@ -511,6 +527,7 @@ var fieldOf = (s, side) => s.fighters.filter((f) => f.side === side && f.onField
 var reservesOf = (s, side = "ally") => side === "enemy" && !s.pvp ? [] : s.fighters.filter((f) => f.side === side && !f.onField && !f.fainted).sort((a, b) => a.slot - b.slot);
 var get = (s, key) => s.fighters.find((f) => f.key === key);
 function effectiveStat(f, stat) {
+  if (stat === "level") return f.level;
   if (stat === "hp") return f.hp;
   if (stat === "mp") return f.mp;
   const isDownStat = DOWN_STATS.includes(stat);
@@ -937,17 +954,14 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   outcome.hit = true;
   if (skill.category === "heal") {
-    const amount = Math.max(
-      1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2))
-    );
+    const amount = Math.max(1, Math.floor(healAmount(actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
     log.push(`${target.name} の HP が ${healed} 回復した。`);
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1197,8 +1211,16 @@ function baseDamage(attackStat, defenseStat, power) {
   if (a + d <= 0) return 0;
   return a * a / (a + d) * BATTLE.damageScale;
 }
+function attackAmount(actor, target, skill) {
+  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power);
+  return Math.max(0, raw) * powerRate(actor.skillMods, skill);
+}
+function healAmount(actor, skill) {
+  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
+  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
+}
 function estimateDamage(s, actor, target, skill) {
-  let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
@@ -1216,7 +1238,7 @@ function skillValueParts(s, actor, target, skill) {
     if (skill.drainPercent) v.heal += Math.min(Math.min(dmg, target.hp) * skill.drainPercent / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
-    const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
+    const amount = healAmount(actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   const fight = Math.max(1, estimateDamage(s, actor, target, FIGHT));
@@ -1391,7 +1413,7 @@ function battleItemEffect(row) {
       return null;
   }
 }
-function healAmount(max, value, mode) {
+function healAmount2(max, value, mode) {
   return mode === "percent" ? Math.floor(max * value / 100) : Math.floor(value);
 }
 
@@ -1581,11 +1603,17 @@ async function loadSkillDefs(supabase, skillIds) {
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
+    statCurve: toStatCurve(s.stat_curve),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果
     ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self))
   }));
+}
+function toStatCurve(v) {
+  if (!Array.isArray(v)) return null;
+  const curve = v.map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) })).filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
+  return curve.length > 0 ? curve : null;
 }
 function toSkillBuff(b) {
   return b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
@@ -2254,7 +2282,7 @@ async function applyExploreItem(supabase, userId, expeditionId, itemId, monsterI
   for (const m of targets) {
     const max = key === "hp" ? m.maxHp : m.maxMp;
     const now = key === "hp" ? m.hp : m.mp;
-    const gained = Math.max(0, Math.min(healAmount(max, value, item.effect_mode), max - now));
+    const gained = Math.max(0, Math.min(healAmount2(max, value, item.effect_mode), max - now));
     state[m.monsterId] = { hp: m.hp, mp: m.mp, [key]: now + gained };
     lines.push(`${m.name} の ${key.toUpperCase()} が ${gained} 回復した。`);
   }

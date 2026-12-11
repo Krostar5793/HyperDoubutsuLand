@@ -10,6 +10,7 @@ import {
   effectiveStat,
   hitRateOf,
   canChoose,
+  statCurveValue,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -184,7 +185,8 @@ describe("runTurn", () => {
     it("HP 回復: 固定値 / 最大 HP の割合。最大を超えない", () => {
       const hurt = battle([ally(1, { hp: 10 }), ally(2, { hp: 50 })], [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })]);
       let s = runTurn(hurt, [use({ kind: "heal_hp", amount: 30, mode: "fixed", target: "one" }, "a1"), { actor: "a2", type: "defend" }], mid);
-      expect(s.fighters.find((f) => f.key === "a1")!.hp).toBe(40);
+      const healed = s.events!.at(-1)!.flatMap((g) => g.effects).find((e) => e.kind === "heal");
+    expect(healed && "amount" in healed ? healed.amount : 0).toBe(30); // 賢さ 50 → 30
       s = runTurn(hurt, [use({ kind: "heal_hp", amount: 80, mode: "percent", target: "all" }), { actor: "a2", type: "defend" }], mid);
       expect(s.fighters.find((f) => f.key === "a1")!.hp).toBe(90);
       // a2 は満タンまで回復したあと、敵の攻撃（最低 1）を受ける
@@ -1031,5 +1033,49 @@ describe("生き残る効果と死亡カウント", () => {
     me(st).ailments = { "32": { turns: 1, name: "根性" } };
     const t = runTurn(st, [{ actor: "a1", type: "defend" }], mid);
     expect(me(t).ailments?.["32"]).toBeUndefined();
+  });
+});
+
+describe("特技の参照するステータス（レベル）と、ダメージの区間", () => {
+  const curve = [
+    { from: 0, to: 100, min: 10, max: 50 },
+    { from: 200, to: 300, min: 80, max: 120 },
+  ];
+  it("区間の中はまっすぐ、外とすき間は端の値で止まる", () => {
+    expect(statCurveValue(curve, -5)).toBe(10);
+    expect(statCurveValue(curve, 50)).toBe(30);
+    expect(statCurveValue(curve, 150)).toBe(50); // すき間は手前の区間の最大
+    expect(statCurveValue(curve, 250)).toBe(100);
+    expect(statCurveValue(curve, 999)).toBe(120);
+  });
+
+  const levelHit: SkillDef = { ...fire, id: 20, name: "レベル斬り", attack_stat: "level", defense_stat: "def", power: 100, element_id: null, mp_cost: 0 };
+  const run = (skill: SkillDef, a: Partial<FighterInput>, e: Partial<FighterInput> = {}) =>
+    runTurn(
+      createBattle({ allies: [ally(1, { skillIds: [skill.id], ...a })], enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), ...e })], skills: [skill], statusEffects: [], boss: false }),
+      [{ actor: "a1", type: "skill", skillId: skill.id, target: skill.category === "heal" ? "a1" : "e1" }],
+      mid,
+    );
+
+  it("レベルを参照できる（ステータス × 威力の計算にレベルを使う）", () => {
+    const s = run(levelHit, { level: 40 }, { stats: stats({ hp: 999, def: 0, spd: 1 }) });
+    // 40 × 40 ÷ 40 × 0.7 = 28
+    expect(999 - s.fighters.find((f) => f.key === "e1")!.hp).toBe(28);
+  });
+
+  it("区間があれば、その値がそのままダメージになり、相手の防御は引かない", () => {
+    const sk: SkillDef = { ...levelHit, statCurve: [{ from: 1, to: 50, min: 20, max: 118 }] };
+    // レベル 30 → 20 + 98 × 29/49 = 78
+    const lowDef = run(sk, { level: 30 }, { stats: stats({ hp: 999, def: 0, spd: 1 }) });
+    const highDef = run(sk, { level: 30 }, { stats: stats({ hp: 999, def: 900, spd: 1 }) });
+    expect(999 - lowDef.fighters.find((f) => f.key === "e1")!.hp).toBe(78);
+    expect(999 - highDef.fighters.find((f) => f.key === "e1")!.hp).toBe(78);
+  });
+
+  it("回復でも区間を使える", () => {
+    const h: SkillDef = { ...heal, id: 21, mp_cost: 0, attack_stat: "int", statCurve: [{ from: 0, to: 100, min: 0, max: 60 }] };
+    const s = run(h, { hp: 10, stats: stats({ int: 50 }) });
+    const healed = s.events!.at(-1)!.flatMap((g) => g.effects).find((e) => e.kind === "heal");
+    expect(healed && "amount" in healed ? healed.amount : 0).toBe(30); // 賢さ 50 → 30
   });
 });

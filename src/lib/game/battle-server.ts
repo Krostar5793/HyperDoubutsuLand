@@ -15,6 +15,7 @@ import {
   type SkillBuff,
   type Tactic,
   type DownStat,
+  type StatCurve,
 } from "./battle";
 import { check, one, rows } from "./db";
 import { applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
@@ -83,6 +84,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     critRate: s.crit_rate === null ? null : Number(s.crit_rate),
     typeId: s.skill_type_id,
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
+    statCurve: toStatCurve(s.stat_curve),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -92,6 +94,15 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     // 使った本人（自分）への効果
     ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self)),
   }));
+}
+
+/** DB の stat_curve（jsonb）→ 区間。数字でないものは捨てる */
+function toStatCurve(v: unknown): StatCurve | null {
+  if (!Array.isArray(v)) return null;
+  const curve = v
+    .map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) }))
+    .filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
+  return curve.length > 0 ? curve : null;
 }
 
 type BuffRow = Database["public"]["Tables"]["Skill_Buffs"]["Row"];

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { STAT_LABELS } from "@/lib/game/names";
+import { SKILL_STAT_LABELS, STAT_LABELS } from "@/lib/game/names";
+import { StatCurveEditor } from "./StatCurveEditor";
 import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
 import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
@@ -41,6 +42,7 @@ const NEW_SKILL: EditorSkill = {
   self_hp_percent: null,
   self_condition: "always",
   drain_percent: null,
+  stat_curve: [],
   effects: [],
   passives: [],
   buffs: [],
@@ -110,7 +112,11 @@ export function SkillEditor({
       self_hp_percent: rest.self_hp_percent,
       self_condition: rest.self_condition,
       drain_percent: rest.category === "attack" ? rest.drain_percent : null,
+      stat_curve: rest.category === "attack" || rest.category === "heal" ? rest.stat_curve.filter((c) => c.to > c.from) : [],
     };
+    if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
+      return setMessage({ text: "ダメージの区間は「〜まで」を「から」より大きくしてください", error: true });
+    }
     startTransition(async () => {
       const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
       if (res.error) return setMessage({ text: res.error, error: true });
@@ -129,6 +135,7 @@ export function SkillEditor({
       effects: draft.effects.map((e) => ({ ...e })),
       passives: draft.passives.map((p) => ({ ...p })),
       buffs: draft.buffs.map((b) => ({ ...b, stats: b.stats ? [...b.stats] : null })),
+      stat_curve: draft.stat_curve.map((c) => ({ ...c })),
       usedBy: [],
     });
     setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい特技として追加されます` });
@@ -148,6 +155,7 @@ export function SkillEditor({
 
   const shown = skills.filter((s) => !filter || s.name.includes(filter));
   const isAttack = draft?.category === "attack";
+  const usesCurve = (draft?.category === "attack" || draft?.category === "heal") && (draft?.stat_curve.length ?? 0) > 0;
   const isPassive = draft?.category === "passive";
 
   return (
@@ -228,24 +236,32 @@ export function SkillEditor({
               <label className="space-y-1">
                 <span className="font-semibold">{draft.category === "heal" ? "回復量の元にするステータス" : "使う側のステータス"}</span>
                 <select value={draft.attack_stat} onChange={(e) => set("attack_stat", e.target.value)} className={input}>
-                  {Object.entries(STAT_LABELS).map(([k, v]) => (
+                  {Object.entries(SKILL_STAT_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>{v}</option>
                   ))}
                 </select>
               </label>
-              <label className={`space-y-1 ${isAttack ? "" : "opacity-40"}`}>
-                <span className="font-semibold">受ける側のステータス（攻撃のみ）</span>
-                <select value={draft.defense_stat} onChange={(e) => set("defense_stat", e.target.value)} className={input} disabled={!isAttack}>
-                  {Object.entries(STAT_LABELS).map(([k, v]) => (
+              <label className={`space-y-1 ${isAttack && !usesCurve ? "" : "opacity-40"}`}>
+                <span className="font-semibold">受ける側のステータス（攻撃のみ{usesCurve ? "。区間があるので使わない" : ""}）</span>
+                <select value={draft.defense_stat} onChange={(e) => set("defense_stat", e.target.value)} className={input} disabled={!isAttack || usesCurve}>
+                  {Object.entries(SKILL_STAT_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>{v}</option>
                   ))}
                 </select>
               </label>
 
-              <label className="space-y-1">
-                <span className="font-semibold">威力（100 = 通常攻撃と同じ）</span>
+              <label className={`space-y-1 ${usesCurve ? "opacity-40" : ""}`}>
+                <span className="font-semibold">威力（100 = 通常攻撃と同じ{usesCurve ? "。区間があるので使わない" : ""}）</span>
                 <input type="number" min={0} value={draft.power} onChange={(e) => set("power", num(e.target.value))} className={input} />
               </label>
+              {(isAttack || draft.category === "heal") && (
+                <StatCurveEditor
+                  curve={draft.stat_curve}
+                  statLabel={SKILL_STAT_LABELS[draft.attack_stat as keyof typeof SKILL_STAT_LABELS] ?? draft.attack_stat}
+                  heal={draft.category === "heal"}
+                  onChange={(c) => set("stat_curve", c)}
+                />
+              )}
               <label className="space-y-1">
                 <span className="font-semibold">命中率（%）</span>
                 <input type="number" min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />

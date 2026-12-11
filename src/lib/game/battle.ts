@@ -70,15 +70,47 @@ export function itemTargetSide(e: ItemEffect): "enemy" | "ally" | "none" {
   return e.target === "all" ? "none" : "ally";
 }
 
+/** 特技が参照するステータス（level はレベル） */
+export type SkillStat = Stat | "level";
+
+/** 参照するステータスが from〜to のとき、基礎ダメージ（回復量）が min〜max（間はまっすぐ） */
+export type StatCurvePoint = { from: number; to: number; min: number; max: number };
+export type StatCurve = StatCurvePoint[];
+
+/**
+ * ステータスの値 → 基礎ダメージ（回復量）。区間の中はまっすぐ変わる。
+ * 一番下の区間より下なら その min、区間と区間のすき間や一番上より上なら 手前の区間の max（端の値で止める）
+ */
+export function statCurveValue(curve: StatCurve, value: number): number {
+  const segs = curve.filter((c) => Number.isFinite(c.from) && Number.isFinite(c.to)).slice().sort((a, b) => a.from - b.from);
+  if (segs.length === 0) return 0;
+  if (value <= segs[0].from) return segs[0].min;
+  let result = segs[0].min;
+  for (const c of segs) {
+    if (value < c.from) break;
+    if (value >= c.to) {
+      result = c.max;
+      continue;
+    }
+    return c.min + ((c.max - c.min) * (value - c.from)) / (c.to - c.from);
+  }
+  return result;
+}
+
+/** 特技の基礎の量: 区間があればそこから、なければ ステータス × 威力 ÷ 100（回復）。攻撃は baseDamage を使う */
+const hasCurve = (skill: SkillDef) => (skill.statCurve?.length ?? 0) > 0;
+
 export type SkillTarget = "enemy" | "all_enemies" | "ally" | "all_allies" | "self";
 
 export type SkillDef = {
   id: number;
   name: string;
   category: "attack" | "heal" | "support" | "passive";
-  attack_stat: Stat;
-  defense_stat: Stat;
+  attack_stat: SkillStat;
+  defense_stat: SkillStat;
   power: number;
+  /** ステータスの値に応じた基礎ダメージ（回復量）の区間。あれば威力と防御は使わない（statCurveValue） */
+  statCurve?: StatCurve | null;
   mp_cost: number;
   target: SkillTarget;
   accuracy: number;
@@ -522,7 +554,8 @@ export const reservesOf = (s: BattleState, side: Fighter["side"] = "ally") =>
 const get = (s: BattleState, key: string) => s.fighters.find((f) => f.key === key);
 
 /** ダウンを反映したステータス（HP・MP は現在値） */
-export function effectiveStat(f: Fighter, stat: Stat): number {
+export function effectiveStat(f: Fighter, stat: SkillStat): number {
+  if (stat === "level") return f.level;
   if (stat === "hp") return f.hp;
   if (stat === "mp") return f.mp;
   const isDownStat = (DOWN_STATS as Stat[]).includes(stat);
@@ -1059,10 +1092,7 @@ function applySkillTo(
   outcome.hit = true;
 
   if (skill.category === "heal") {
-    const amount = Math.max(
-      1,
-      Math.floor(effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)),
-    );
+    const amount = Math.max(1, Math.floor(healAmount(actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
     log.push(`${target.name} の HP が ${healed} 回復した。`);
@@ -1071,7 +1101,7 @@ function applySkillTo(
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1400,9 +1430,26 @@ export function baseDamage(attackStat: number, defenseStat: number, power: numbe
   return ((a * a) / (a + d)) * BATTLE.damageScale;
 }
 
+/**
+ * 攻撃の特技の、防御を引いたあとのダメージ（揺れ・会心・耐性の前。威力の変化込み）。
+ * 区間（statCurve）があれば、その値をそのまま使う（相手の防御は引かない）
+ */
+function attackAmount(actor: Fighter, target: Fighter, skill: SkillDef): number {
+  const raw = hasCurve(skill)
+    ? statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))
+    : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power);
+  return Math.max(0, raw) * powerRate(actor.skillMods, skill);
+}
+
+/** 回復の特技の回復量（揺れの前）。区間があればその値 × 威力の変化、なければ ステータス × 威力 ÷ 100 */
+function healAmount(actor: Fighter, skill: SkillDef): number {
+  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
+  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
+}
+
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * powerRate(actor.skillMods, skill) * (target.damageTaken ?? 1);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
@@ -1427,7 +1474,7 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
     if (skill.drainPercent) v.heal += Math.min((Math.min(dmg, target.hp) * skill.drainPercent) / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
-    const amount = effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * hits;
+    const amount = healAmount(actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   // ステータスダウンの価値は、相手があと何回もちそうかで決める（1 段階は通常攻撃 2 割ぶん × 残りの回数。最大 5 回ぶん）。
