@@ -87,6 +87,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     statCurve: toStatCurve(s.stat_curve),
     statusBonus: toStatusBonus(s.status_bonus),
+    statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),

@@ -1268,3 +1268,32 @@ describe("全体のダメージの倍率（damageRate）", () => {
     expect(healed(0.5)).toBe(40);
   });
 });
+
+describe("HP・MP を参照する特技の参照のしかた（statRefPercent）", () => {
+  const slam: SkillDef = {
+    id: 70, name: "たいあたりHP", category: "attack", attack_stat: "hp", defense_stat: "def", power: 100, mp_cost: 0,
+    target: "enemy", accuracy: 100, element_id: null, effects: [],
+  };
+  const dealt = (hp: number, statRefPercent?: number | null) => {
+    const s0 = createBattle({
+      allies: [ally(1, { hp, stats: stats({ hp: 200, spd: 99 }), skillIds: [70] })],
+      enemies: [enemy(1, { stats: stats({ hp: 9999, spd: 1, atk: 0, def: 0 }) })],
+      skills: [{ ...slam, statRefPercent }],
+      statusEffects: [],
+      boss: false,
+    });
+    const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 70, target: "e1" }], mid);
+    return 9999 - s.fighters.find((f) => f.key === "e1")!.hp;
+  };
+
+  it("設定なしは今の HP（減ると弱くなる）", () => {
+    // 防御 0 なので、攻撃 × 0.7
+    expect(dealt(200)).toBe(140);
+    expect(dealt(100)).toBe(70);
+  });
+
+  it("最大値の % なら、今の HP に関係しない", () => {
+    expect(dealt(200, 75)).toBe(105);
+    expect(dealt(50, 75)).toBe(105);
+  });
+});

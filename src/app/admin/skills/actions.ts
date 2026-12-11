@@ -36,6 +36,8 @@ export type SkillPayload = {
   stat_curve: { from: number; to: number; min: number; max: number }[];
   /** 相手がこの状態異常にかかっていれば、最終的なダメージに percent % をかける（攻撃のみ） */
   status_bonus: { status_effect_id: number; percent: number }[];
+  /** HP・MP を参照するとき: null なら今の値（減ると弱くなる）、数字なら最大値 × その % */
+  stat_ref_percent: number | null;
 };
 
 /** 追加効果（to_self なら、使った本人にかける） */

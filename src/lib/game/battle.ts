@@ -123,6 +123,8 @@ export type SkillDef = {
   statCurve?: StatCurve | null;
   /** 相手がこの状態異常にかかっていれば、最終的なダメージに percent %（150 なら 1.5 倍）をかける（複数なら掛け算） */
   statusBonus?: { statusId: number; percent: number }[] | null;
+  /** HP・MP を参照するとき: null なら今の値（減ると弱くなる）、数字なら最大値 × その % */
+  statRefPercent?: number | null;
   mp_cost: number;
   target: SkillTarget;
   accuracy: number;
@@ -624,6 +626,18 @@ export function effectiveStat(f: Fighter, stat: SkillStat): number {
   // 小数の誤差を避けるため、% で計算する（アップとダウンは打ち消し合う。特技のステータスアップは % をそのまま足す）
   const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down) + buff);
   return Math.floor((f.stats[stat] * percent) / 100);
+}
+
+/**
+ * 特技が参照する使い手のステータスの値。
+ * HP・MP で statRefPercent があれば、最大値 × その %（今の HP・MP に関係しない）。なければ effectiveStat（HP・MP は今の値）
+ */
+export function skillStatValue(f: Fighter, skill: Pick<SkillDef, "attack_stat" | "statRefPercent">): number {
+  const p = skill.statRefPercent;
+  if ((skill.attack_stat === "hp" || skill.attack_stat === "mp") && p != null && p > 0) {
+    return Math.floor((f.stats[skill.attack_stat] * p) / 100);
+  }
+  return effectiveStat(f, skill.attack_stat);
 }
 
 /** その特技の消費 MP（パッシブ特技で減っていれば減ったあと） */
@@ -1551,8 +1565,8 @@ export function baseDamage(attackStat: number, defenseStat: number, power: numbe
 function attackAmount(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   // 区間の特技は、エディタで決めた値をそのまま使う（全体の倍率はかけない）
   const raw = hasCurve(skill)
-    ? statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))
-    : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) *
+    ? statCurveValue(skill.statCurve!, skillStatValue(actor, skill))
+    : baseDamage(skillStatValue(actor, skill), effectiveStat(target, skill.defense_stat), skill.power) *
       damageRateOf(s);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
@@ -1562,8 +1576,8 @@ function attackAmount(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
  * なければ ステータス × 威力 ÷ 100 × 全体の倍率（ダメージと同じ damageRate）
  */
 function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
-  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
-  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
+  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve!, skillStatValue(actor, skill))) * powerRate(actor.skillMods, skill);
+  return skillStatValue(actor, skill) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
 }
 
 /** ダメージの目安（揺れ・会心なし） */

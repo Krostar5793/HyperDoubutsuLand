@@ -572,6 +572,13 @@ function effectiveStat(f, stat) {
   const percent = Math.max(0, 100 + BATTLE.downPercentPerStage * (up - down) + buff);
   return Math.floor(f.stats[stat] * percent / 100);
 }
+function skillStatValue(f, skill) {
+  const p = skill.statRefPercent;
+  if ((skill.attack_stat === "hp" || skill.attack_stat === "mp") && p != null && p > 0) {
+    return Math.floor(f.stats[skill.attack_stat] * p / 100);
+  }
+  return effectiveStat(f, skill.attack_stat);
+}
 function mpCostOf(f, skill) {
   return modifiedMpCost(f.skillMods, skill);
 }
@@ -1290,12 +1297,12 @@ function baseDamage(attackStat, defenseStat, power) {
   return a * a / (a + d) * BATTLE.damageScale;
 }
 function attackAmount(s, actor, target, skill) {
-  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * damageRateOf(s);
+  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, skillStatValue(actor, skill)) : baseDamage(skillStatValue(actor, skill), effectiveStat(target, skill.defense_stat), skill.power) * damageRateOf(s);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
 function healAmount(s, actor, skill) {
-  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
-  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
+  if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve, skillStatValue(actor, skill))) * powerRate(actor.skillMods, skill);
+  return skillStatValue(actor, skill) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
 }
 function estimateDamage(s, actor, target, skill) {
   let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
@@ -1683,6 +1690,7 @@ async function loadSkillDefs(supabase, skillIds) {
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     statCurve: toStatCurve(s.stat_curve),
     statusBonus: toStatusBonus(s.status_bonus),
+    statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果

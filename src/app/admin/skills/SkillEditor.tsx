@@ -45,6 +45,7 @@ const NEW_SKILL: EditorSkill = {
   drain_percent: null,
   stat_curve: [],
   status_bonus: [],
+  stat_ref_percent: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -116,6 +117,7 @@ export function SkillEditor({
       drain_percent: rest.category === "attack" ? rest.drain_percent : null,
       stat_curve: rest.category === "attack" || rest.category === "heal" ? rest.stat_curve.filter((c) => c.to > c.from) : [],
       status_bonus: rest.category === "attack" ? rest.status_bonus : [],
+      stat_ref_percent: rest.attack_stat === "hp" || rest.attack_stat === "mp" ? rest.stat_ref_percent : null,
     };
     if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
       return setMessage({ text: "ダメージの区間は「〜まで」を「から」より大きくしてください", error: true });
@@ -245,6 +247,31 @@ export function SkillEditor({
                   ))}
                 </select>
               </label>
+              {(draft.attack_stat === "hp" || draft.attack_stat === "mp") && (
+                <div className="col-span-2 space-y-1">
+                  <span className="font-semibold">{SKILL_STAT_LABELS[draft.attack_stat]}の参照のしかた</span>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-1">
+                      <input type="radio" checked={draft.stat_ref_percent == null} onChange={() => set("stat_ref_percent", null)} />
+                      今の値（減ると弱くなる）
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input type="radio" checked={draft.stat_ref_percent != null} onChange={() => set("stat_ref_percent", draft.stat_ref_percent ?? 75)} />
+                      最大値の
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={draft.stat_ref_percent ?? ""}
+                      disabled={draft.stat_ref_percent == null}
+                      onChange={(e) => set("stat_ref_percent", e.target.value === "" ? 75 : Math.max(1, Math.min(1000, Number(e.target.value))))}
+                      className={`${box} w-24`}
+                    />
+                    <span>%（減っても変わらない）</span>
+                  </div>
+                </div>
+              )}
               <label className={`space-y-1 ${isAttack && !usesCurve ? "" : "opacity-40"}`}>
                 <span className="font-semibold">受ける側のステータス（攻撃のみ{usesCurve ? "。区間があるので使わない" : ""}）</span>
                 <select value={draft.defense_stat} onChange={(e) => set("defense_stat", e.target.value)} className={input} disabled={!isAttack || usesCurve}>
