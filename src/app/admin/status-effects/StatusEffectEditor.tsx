@@ -32,6 +32,7 @@ const NEW_EFFECT: EditorStatusEffect = {
   chance: null,
   trigger_status_ids: [],
   trigger_buffs: [],
+  has_resist: true,
   resistances: {},
   usedBy: [],
 };
@@ -64,6 +65,8 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
   return {
     ...d,
     effect_type: t,
+    // 生き残る状態はバフ寄りなので、はじめは耐性なし
+    has_resist: t === "endure" && d.effect_type !== "endure" ? false : d.has_resist,
     turns_min: spec.turns ? (d.turns_min ?? 2) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? 4) : d.turns_max,
     value: spec.value ? (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1)) : d.value,
@@ -144,8 +147,9 @@ export function StatusEffectEditor({
       chance: TYPES[draft.effect_type].chance ? draft.chance : null,
       trigger_status_ids: draft.effect_type === "endure" ? (draft.trigger_status_ids ?? []) : [],
       trigger_buffs: draft.effect_type === "endure" ? (draft.trigger_buffs ?? []) : [],
+      has_resist: draft.has_resist,
     };
-    const resistances = Object.entries(draft.resistances)
+    const resistances = !draft.has_resist ? [] : Object.entries(draft.resistances)
       .filter(([, level]) => level !== "normal")
       .map(([id, level]) => ({ species_id: Number(id), level }));
     startTransition(async () => {
@@ -197,7 +201,10 @@ export function StatusEffectEditor({
                 }`}
               >
                 <span className="flex-1 truncate font-semibold">{e.name}</span>
-                <span className="text-xs opacity-70">{summary(e)}</span>
+                <span className="text-xs opacity-70">
+                  {summary(e)}
+                  {!e.has_resist && "・耐性なし"}
+                </span>
               </button>
             </li>
           ))}
@@ -341,7 +348,20 @@ export function StatusEffectEditor({
               </section>
             )}
 
+            {/* 耐性あり・なし */}
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={draft.has_resist} onChange={(e) => set("has_resist", e.target.checked)} className="mt-1" />
+              <span>
+                <span className="font-semibold">耐性あり</span>
+                <span className="block text-xs opacity-60">
+                  外すと、ガッツのようなバフ寄りの状態として扱います。モンスター詳細・図鑑の耐性や、パッシブ特技・装備の耐性の選択肢に出なくなり、
+                  戦闘でも耐性（耐性低下を含む）が効かず、いつも「普通」で判定します。
+                </span>
+              </span>
+            </label>
+
             {/* 種族ごとの耐性 */}
+            {draft.has_resist && (
             <section className="space-y-2 text-sm">
               <h3 className="font-semibold">
                 モンスターごとの耐性{" "}
@@ -377,6 +397,7 @@ export function StatusEffectEditor({
                 普通以外: {specialCount(draft) ? Object.entries(draft.resistances).filter(([, l]) => l !== "normal").map(([id, l]) => `${species.find((s) => s.id === Number(id))?.name ?? id}=${levelName(l)}`).join("、") : "なし"}
               </p>
             </section>
+            )}
 
             {draft.id && (
               <p className="text-xs opacity-70">この状態異常を付ける特技: {draft.usedBy.length ? draft.usedBy.join("・") : "なし"}</p>

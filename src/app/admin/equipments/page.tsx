@@ -13,7 +13,7 @@ export default function EquipmentsAdminPage() {
         supabase.from("Equipment_Effects").select("*").order("sort_order"),
         supabase.from("Skills").select("id, name, category").order("id"),
         supabase.from("Elements").select("id, name").order("id"),
-        supabase.from("Status_Effects").select("id, name, effect_type").order("id"),
+        supabase.from("Status_Effects").select("id, name, effect_type, has_resist").order("id"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
         supabase.rpc("equipment_holder_stats"),
         supabase.from("Equipment_Materials").select("*"),

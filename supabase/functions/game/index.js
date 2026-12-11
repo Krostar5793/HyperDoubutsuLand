@@ -1039,13 +1039,12 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
-    const id = String(def.id);
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     const statusLevel = (f) => {
       const t = typeLevelOf(s, f, skill);
       if (t === "reflect") return "reflect";
       if (t === "absorb") return "immune";
-      return lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+      return statusResistOf(s, f, def);
     };
     applyHit(s, actor, target, "status", chance / 100, statusLevel, log, random, (f, r) => {
       if (random() >= r.amount) {
@@ -1067,6 +1066,10 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   applyBuffs(s, target, skill, log, random);
 }
+function statusResistOf(s, f, def) {
+  if (def.hasResist === false) return "normal";
+  return lowerResist(f.statusResist[String(def.id)] ?? "normal", resistDownOf(s, f));
+}
 var triggerMatches = (t, skill) => t.typeId === null || t.typeId === (skill.typeId ?? null);
 function runStatusTriggers(s, actor, target, skill, log, random) {
   for (const t of actor.statusTriggers ?? []) {
@@ -1079,8 +1082,7 @@ function runStatusTriggers(s, actor, target, skill, log, random) {
 function inflictStatus(s, giver, recipient, t, log, random) {
   const def = s.statusEffects[t.statusId];
   if (!def) return;
-  const id = String(def.id);
-  const statusLevel = (f) => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+  const statusLevel = (f) => statusResistOf(s, f, def);
   applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
     if (f.fainted) return;
     if (random() >= r.amount) return;
@@ -1323,7 +1325,7 @@ function skillValueParts(s, actor, target, skill) {
       if (!def) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
       const typeLevel = typeLevelOf(s, target, skill);
-      const factor = typeLevel === "reflect" ? resistFactor(s, "reflect") : typeLevel === "absorb" ? 0 : resistFactor(s, lowerResist(target.statusResist[String(def.id)] ?? "normal", resistDownOf(s, target))) * typeFactor(s, target, skill);
+      const factor = typeLevel === "reflect" ? resistFactor(s, "reflect") : typeLevel === "absorb" ? 0 : resistFactor(s, statusResistOf(s, target, def)) * typeFactor(s, target, skill);
       if (def.effect_type === "stat_down" && def.stat) {
         if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
         const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));
@@ -1735,7 +1737,8 @@ async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
   const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
-    supabase.from("Status_Effects").select("id"),
+    // 耐性なしの状態異常は「すべて」の対象にしない
+    supabase.from("Status_Effects").select("id").eq("has_resist", true),
     supabase.from("Elements").select("id"),
     supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
@@ -1796,9 +1799,11 @@ async function buildFighters(supabase, units) {
   });
 }
 function toStatusEffectDef(e) {
+  const noResist = e.has_resist === false ? { hasResist: false } : {};
   if (e.effect_type === "stat_down")
-    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages };
+    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages, ...noResist };
   return {
+    ...noResist,
     id: e.id,
     name: e.name,
     effect_type: e.effect_type,
@@ -1813,7 +1818,7 @@ async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect")
   ]);
   return createBattle({

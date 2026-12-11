@@ -57,7 +57,7 @@ function MonsterDetailContent() {
       const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
         ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
-        supabase.from("Status_Effects").select("id, name").order("id"),
+        supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
         supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
         supabase.from("Species_Element_Resistances").select("species_id, element_id, level").eq("species_id", m.species_id),

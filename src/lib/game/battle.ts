@@ -277,6 +277,8 @@ export type StatusEffectDef = {
   triggerStatusIds?: number[];
   /** 生き残る状態: 発動したときに自分にかかるステータスアップ・デバフ解除 */
   triggerBuffs?: SkillBuff[];
+  /** false: 耐性なし（ガッツのようなバフ寄りのもの）。モンスター・パッシブの耐性も耐性低下も効かず、いつも普通 */
+  hasResist?: boolean;
 };
 
 /** かかっている状態異常（ステータスダウン以外）。turns は残り（混乱は null） */
@@ -1201,7 +1203,6 @@ function applySkillTo(
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
-    const id = String(def.id);
     // パッシブ特技で付与率が上がる（100% まで）。特技のタイプへの耐性のぶん下がる
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     // 特技のタイプが反射なら反射、吸収なら無効（状態異常は吸収できない）。そうでなければ状態異常への耐性
@@ -1209,7 +1210,7 @@ function applySkillTo(
       const t = typeLevelOf(s, f, skill);
       if (t === "reflect") return "reflect";
       if (t === "absorb") return "immune";
-      return lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+      return statusResistOf(s, f, def);
     };
     applyHit(s, actor, target, "status", chance / 100, statusLevel, log, random, (f, r) => {
       if (random() >= r.amount) {
@@ -1236,6 +1237,12 @@ function applySkillTo(
   applyBuffs(s, target, skill, log, random);
 }
 
+/** f のその状態異常への耐性（耐性低下のぶん下がる）。耐性なしの状態異常は、いつも普通 */
+function statusResistOf(s: BattleState, f: Fighter, def: StatusEffectDef): ResistanceLevelCode {
+  if (def.hasResist === false) return "normal";
+  return lowerResist(f.statusResist[String(def.id)] ?? "normal", resistDownOf(s, f));
+}
+
 /** そのきっかけ（攻撃 / 反撃）の効果が、この特技に当てはまるか（タイプなしの効果はすべての攻撃。「戦う」はタイプなし） */
 const triggerMatches = (t: StatusTrigger, skill: SkillDef) => t.typeId === null || t.typeId === (skill.typeId ?? null);
 
@@ -1253,8 +1260,7 @@ function runStatusTriggers(s: BattleState, actor: Fighter, target: Fighter, skil
 function inflictStatus(s: BattleState, giver: Fighter, recipient: Fighter, t: StatusTrigger, log: Recorder, random: () => number) {
   const def = s.statusEffects[t.statusId];
   if (!def) return;
-  const id = String(def.id);
-  const statusLevel = (f: Fighter): ResistanceLevelCode => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+  const statusLevel = (f: Fighter): ResistanceLevelCode => statusResistOf(s, f, def);
   applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
     if (f.fainted) return;
     if (random() >= r.amount) return; // 付与率で外れたときは、何も出さない（毎回の攻撃で出ると多すぎる）
@@ -1587,7 +1593,7 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
           ? resistFactor(s, "reflect")
           : typeLevel === "absorb"
             ? 0
-            : resistFactor(s, lowerResist(target.statusResist[String(def.id)] ?? "normal", resistDownOf(s, target))) * typeFactor(s, target, skill);
+            : resistFactor(s, statusResistOf(s, target, def)) * typeFactor(s, target, skill);
       if (def.effect_type === "stat_down" && def.stat) {
         if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
         const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));

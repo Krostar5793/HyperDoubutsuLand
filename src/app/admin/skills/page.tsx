@@ -13,7 +13,7 @@ export default function SkillsPage() {
         supabase.from("Skills").select("*").order("id"),
         supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self"),
         supabase.from("Elements").select("id, name").order("id"),
-        supabase.from("Status_Effects").select("id, name, effect_type, stat, stages").order("id"),
+        supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, has_resist").order("id"),
         supabase.from("Species_Skills").select("skill_id, Monster_Species(name)"),
         supabase.from("Skill_Passives").select("*").order("sort_order"),
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),

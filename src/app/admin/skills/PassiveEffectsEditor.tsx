@@ -4,7 +4,9 @@ import { describePassive, PASSIVE_TYPE_LABELS, type PassiveRow } from "@/lib/gam
 
 type Named = { id: number; name: string };
 /** 状態異常（effect_type があれば、「生き残る」の選択肢を絞る） */
-type StatusNamed = Named & { effect_type?: string };
+type StatusNamed = Named & { effect_type?: string; has_resist?: boolean };
+/** 耐性のある状態異常（耐性なしのものは、耐性の効果で選べない） */
+const resistable = (list: StatusNamed[]) => list.filter((s) => s.has_resist !== false);
 export type PassivePayload = Omit<PassiveRow, "skill_id">;
 
 const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
@@ -33,11 +35,11 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
     case "element_resist":
       return { ...EMPTY, effect_type: type, stat: null, value: null, element_id: elements[0]?.id ?? null, level: "resist" };
     case "status_resist":
-      return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects[0]?.id ?? null, level: "immune" };
+      return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: resistable(statusEffects)[0]?.id ?? null, level: "immune" };
     case "type_resist":
       return { ...EMPTY, effect_type: type, stat: null, value: null, skill_type_id: skillTypes[0]?.id ?? null, level: "resist" };
     case "status_resist_step":
-      return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: statusEffects[0]?.id ?? null };
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: resistable(statusEffects)[0]?.id ?? null };
     case "element_resist_step":
       return { ...EMPTY, effect_type: type, stat: null, value: 1, element_id: elements[0]?.id ?? null };
     case "type_resist_step":
@@ -232,7 +234,7 @@ export function PassiveEffectsEditor({
                   </select>
                 ) : (
                   <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
-                    {statusEffects.map((s) => (
+                    {resistable(statusEffects).map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
@@ -299,7 +301,7 @@ export function PassiveEffectsEditor({
                     className={box}
                   >
                     <option value="">すべての状態異常</option>
-                    {statusEffects.map((s) => (
+                    {resistable(statusEffects).map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>

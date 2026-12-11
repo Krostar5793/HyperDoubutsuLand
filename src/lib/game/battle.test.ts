@@ -122,6 +122,19 @@ describe("runTurn", () => {
     expect(s.fighters.find((f) => f.key === "e1")?.downs).toMatchObject({ atk: 0, def: 2 });
   });
 
+  it("耐性なしの状態異常には、モンスターの耐性が効かない（いつも普通）", () => {
+    const noResist = effects.map((e) => (e.id === 10 ? { ...e, hasResist: false } : e));
+    let s = createBattle({
+      allies: [ally(1, { skillIds: [2] })],
+      enemies: [enemy(1, { statusResist: { "10": "immune", "11": "immune" } })],
+      skills: [fire, weaken, heal],
+      statusEffects: noResist,
+      boss: false,
+    });
+    s = runTurn(s, [{ actor: "a1", type: "skill", skillId: 2 }], mid);
+    expect(s.fighters.find((f) => f.key === "e1")?.downs).toMatchObject({ atk: 1, def: 0 });
+  });
+
   it("反射された攻撃は使い手が受ける", () => {
     const s0 = battle([ally(1, { skillIds: [1] })], [enemy(1, { elementResist: { "1": "reflect" } })]);
     const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);

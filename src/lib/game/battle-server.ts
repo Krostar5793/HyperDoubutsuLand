@@ -190,7 +190,8 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
   const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
-    supabase.from("Status_Effects").select("id"),
+    // 耐性なしの状態異常は「すべて」の対象にしない
+    supabase.from("Status_Effects").select("id").eq("has_resist", true),
     supabase.from("Elements").select("id"),
     supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
@@ -258,11 +259,13 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
 function toStatusEffectDef(e: {
   id: number; name: string; effect_type: string; stat: string | null; stages: number;
   turns_min: number | null; turns_max: number | null; value: number | null; chance: number | null;
-  trigger_status_ids?: number[] | null; trigger_buffs?: unknown;
+  trigger_status_ids?: number[] | null; trigger_buffs?: unknown; has_resist?: boolean | null;
 }): StatusEffectDef {
+  const noResist = e.has_resist === false ? { hasResist: false } : {};
   if (e.effect_type === "stat_down")
-    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages };
+    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat as StatusEffectDef["stat"], stages: e.stages, ...noResist };
   return {
+    ...noResist,
     id: e.id,
     name: e.name,
     effect_type: e.effect_type as StatusEffectDef["effect_type"],
@@ -287,7 +290,7 @@ async function assembleBattle(
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
   ]);
   return createBattle({

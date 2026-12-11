@@ -1385,14 +1385,14 @@ isOneToOne: true
                   ]
                 },"Status_Effects": {
                   Row: {
-                    "chance": number | null,"description": string | null,"effect_type": string,"id": number,"name": string,"stages": number,"stat": string | null,"trigger_buffs": Json | null,"trigger_status_ids": (number)[] | null,"turns_max": number | null,"turns_min": number | null,"value": number | null
+                    "chance": number | null,"description": string | null,"effect_type": string,"has_resist": boolean,"id": number,"name": string,"stages": number,"stat": string | null,"trigger_buffs": Json | null,"trigger_status_ids": (number)[] | null,"turns_max": number | null,"turns_min": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"id"?: number,"name": string,"stages"?: number,"stat"?: string | null,"trigger_buffs"?: Json | null,"trigger_status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"has_resist"?: boolean,"id"?: number,"name": string,"stages"?: number,"stat"?: string | null,"trigger_buffs"?: Json | null,"trigger_status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"id"?: number,"name"?: string,"stages"?: number,"stat"?: string | null,"trigger_buffs"?: Json | null,"trigger_status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"description"?: string | null,"effect_type"?: string,"has_resist"?: boolean,"id"?: number,"name"?: string,"stages"?: number,"stat"?: string | null,"trigger_buffs"?: Json | null,"trigger_status_ids"?: (number)[] | null,"turns_max"?: number | null,"turns_min"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     

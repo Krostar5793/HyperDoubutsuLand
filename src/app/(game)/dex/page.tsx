@@ -23,7 +23,7 @@ function DexContent() {
       supabase.from("Player_Dex").select("species_id, owned").eq("owner_id", user.id),
       supabase.from("Monster_Species").select("*").order("id"),
       supabase.from("Elements").select("id, name").order("id"),
-      supabase.from("Status_Effects").select("id, name").order("id"),
+      supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
       supabase.from("Skill_Types").select("id, name").order("sort_order"),
       supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
       loadSizeRules(supabase),

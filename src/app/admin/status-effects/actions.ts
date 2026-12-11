@@ -24,6 +24,8 @@ export type StatusEffectPayload = {
   trigger_status_ids?: number[];
   /** 生き残る: 発動したときに自分にかかるステータスアップ・デバフ解除 */
   trigger_buffs?: BuffPayload[];
+  /** 耐性あり（false: ガッツのようなバフ寄りのもの。耐性の画面に出さず、耐性も効かない） */
+  has_resist: boolean;
 };
 
 export type StatusResistancePayload = { species_id: number; level: string };
