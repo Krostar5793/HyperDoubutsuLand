@@ -15,18 +15,21 @@ export function FighterCard({
   onClick,
   selectable,
   fx,
+  spotlight,
 }: {
   f: Fighter;
   active?: boolean;
   onClick?: () => void;
   selectable?: boolean;
   fx?: CardFx;
+  /** セリフを話している（枠を光らせる） */
+  spotlight?: boolean;
 }) {
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
   const stretch = (Math.max(1, f.size ?? 1) - 1) * (cardSize(battle).width + 8);
   return (
-    <div className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
+    <div data-fighter={f.key} className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
       <div key={fx?.shakeId ?? 0} className={fx?.shakeId ? "fx-shake" : ""}>
         <button
           type="button"
@@ -62,6 +65,10 @@ export function FighterCard({
           )}
         </button>
       </div>
+      {spotlight && (
+        // セリフを話している: 枠を光らせる（並びの横スクロールで切れないよう、カードの内側に描く）
+        <span className="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-lg shadow-[inset_0_0_22px_6px_rgba(253,224,71,0.75)] ring-4 ring-inset ring-yellow-300" />
+      )}
       {fx?.banner && (
         <span
           key={fx.banner.id}

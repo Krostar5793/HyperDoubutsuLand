@@ -16,6 +16,7 @@ import {
   type Tactic,
   type DownStat,
   type StatCurve,
+  type BossLine,
 } from "./battle";
 import { check, one, rows } from "./db";
 import { applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
@@ -351,7 +352,15 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  return assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  // ボスのセリフ（空のセリフは出さない）
+  const lines: BossLine[] = enemies.flatMap((e) =>
+    (e.lines ?? [])
+      .filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger))
+      .map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() })),
+  );
+  if (lines.length) state.lines = lines;
+  return state;
 }
 
 /**

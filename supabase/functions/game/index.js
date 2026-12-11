@@ -474,6 +474,12 @@ var TACTICS = {
   no_mp: "MPつかうな"
 };
 var CAREFUL_HP_RATE = 0.5;
+function speak(s, l, log) {
+  l.done = true;
+  const f = get(s, l.key);
+  log.push(`${f?.name ?? "？"}「${l.text}」`);
+  log.fx({ kind: "line", target: l.key, text: l.text });
+}
 var Recorder = class {
   constructor() {
     this.lines = [];
@@ -703,6 +709,11 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  if (s.result === "won" || s.result === "lost") {
+    const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
+    if (ending.length) log.begin(null, null);
+    for (const l of ending) speak(s, l, log);
+  }
   if (s.result && s.pvp) log.push("勝負あり！");
   else if (s.result === "won") log.push("戦闘に勝利した！");
   else if (s.result === "lost") log.push("パーティは全滅してしまった…");
@@ -1196,6 +1207,11 @@ function damage(s, f, amount, log, { unavoidable, ...extra } = {}, random = Math
     log.fx({ kind: "endure", target: f.key, name: doom.def.name });
   }
   if (endure) triggerEndure(s, f, endure, log, random);
+  if (f.hp > 0) {
+    for (const l of s.lines ?? []) {
+      if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
+    }
+  }
   if (f.hp > 0) {
     for (const x of ailmentsOf(s, f, "sleep")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
@@ -1845,7 +1861,12 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  return assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  const lines = enemies.flatMap(
+    (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
+  );
+  if (lines.length) state.lines = lines;
+  return state;
 }
 async function arenaFighters(supabase, ownerId, slots, side) {
   const ids = slots.map((s) => s.monster_id);
@@ -2085,7 +2106,8 @@ function planStep(area, position, ctx = {}) {
       species_id: b.species_id,
       level: b.level,
       isBoss: true,
-      ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {}
+      ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {},
+      ...b.lines?.length ? { lines: b.lines } : {}
     }));
     if (enemies.length === 0) {
       return {
@@ -2155,7 +2177,7 @@ async function loadAreaConfig(supabase, areaId) {
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, species:Monster_Species(size)").eq("area_id", areaId)
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId)
   ]);
   return {
     id: area.id,
@@ -2165,7 +2187,7 @@ async function loadAreaConfig(supabase, areaId) {
     squares: rows(squares),
     encounters: rows(encounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
     loot: rows(loot),
-    bosses: rows(bosses).map(({ species, ...b }) => ({ ...b, size: species?.size ?? null }))
+    bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? lines : null }))
   };
 }
 async function startExpedition(supabase, userId, areaId) {

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { buildBattle } from "./battle-server";
 import { check, one, rows } from "./db";
-import { planStep, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
+import { planStep, type AreaBossLine, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
 import { partyPericaRate } from "./passives";
 
 /**
@@ -25,7 +25,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
   ]);
   return {
     id: area.id,
@@ -35,7 +35,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     squares: rows(squares),
     encounters: rows(encounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
     loot: rows(loot) as AreaLoot[],
-    bosses: rows(bosses).map(({ species, ...b }) => ({ ...b, size: species?.size ?? null })),
+    bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? (lines as AreaBossLine[]) : null })),
   };
 }
 

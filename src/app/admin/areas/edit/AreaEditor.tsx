@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { BossLinesEditor } from "./BossLinesEditor";
 import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { MonsterImage } from "@/components/MonsterImage";
@@ -630,6 +631,7 @@ export function AreaEditor({
                           </p>
                         )}
                       </div>
+                      <BossLinesEditor lines={b.lines ?? []} onChange={(lines) => set({ lines })} />
                     </div>
                   </div>
                 );

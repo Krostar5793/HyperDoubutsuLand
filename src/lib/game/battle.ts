@@ -406,7 +406,30 @@ export type BattleState = {
   log: string[][];
   /** ターンごとの演出用の記録（誰が何をして、誰にどうなったか）。画面の演出で使う */
   events?: ActionGroup[][];
+  /** ボスのセリフ（エリアエディタで設定）。done は出し終わったもの（HP のセリフは 1 回だけ） */
+  lines?: BossLine[];
 };
+
+/**
+ * ボスのセリフ。key は話すモンスター。
+ *   start: 戦闘の最初（画面が出したら done にしなくてよい。ターンが進むと出さない）
+ *   hp   : そのモンスターの HP が hpPercent % 以下になったとき（倒れたときは出さない）
+ *   won / lost: 戦闘の最後（プレイヤーが勝った / 負けた）
+ */
+export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
+
+/** 戦闘の最初のセリフ（まだ 1 ターンも進んでいないときだけ） */
+export function startLines(s: Pick<BattleState, "lines" | "turn" | "result">): BossLine[] {
+  return s.turn === 1 && !s.result ? (s.lines ?? []).filter((l) => l.trigger === "start") : [];
+}
+
+/** セリフを出す（ログにも残す） */
+function speak(s: BattleState, l: BossLine, log: Recorder) {
+  l.done = true;
+  const f = get(s, l.key);
+  log.push(`${f?.name ?? "？"}「${l.text}」`);
+  log.fx({ kind: "line", target: l.key, text: l.text });
+}
 
 /** 演出用: 1 つの効果（ダメージ・回復など）。hp / mp は効果のあとの値 */
 export type BattleEffect =
@@ -446,7 +469,9 @@ export type BattleEffect =
   | { kind: "tobacchiri"; target: string }
   | { kind: "dissipated"; target: string }
   /** 死に至るダメージを受けたが HP 1 で耐えた（name: 生き残る状態・死亡カウントの名前） */
-  | { kind: "endure"; target: string; name: string };
+  | { kind: "endure"; target: string; name: string }
+  /** ボスのセリフ（画面ではそのカードだけ明るくしてテキストボックスを出し、閉じるまで止める） */
+  | { kind: "line"; target: string; text: string };
 
 /** 演出用: 1 体の 1 回の行動（行動したモンスター・技の名前・起きたこと） */
 export type ActionGroup = { actor: string | null; label: string | null; effects: BattleEffect[] };
@@ -773,6 +798,12 @@ export function runTurn(
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  // ボスのセリフ: 戦闘の最後（勝った / 負けた）
+  if (s.result === "won" || s.result === "lost") {
+    const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
+    if (ending.length) log.begin(null, null);
+    for (const l of ending) speak(s, l, log);
+  }
   // 対戦は 2 人が同じログを見るので、どちらから見てもおかしくない言い方にする
   if (s.result && s.pvp) log.push("勝負あり！");
   else if (s.result === "won") log.push("戦闘に勝利した！");
@@ -1397,6 +1428,12 @@ function damage(
     log.fx({ kind: "endure", target: f.key, name: doom.def.name });
   }
   if (endure) triggerEndure(s, f, endure, log, random);
+  // ボスのセリフ: HP が決めた割合以下になったとき（1 回だけ。倒れたときは出さない）
+  if (f.hp > 0) {
+    for (const l of s.lines ?? []) {
+      if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
+    }
+  }
   // 眠り: ダメージを受けると chance % で目が覚める
   if (f.hp > 0) {
     for (const x of ailmentsOf(s, f, "sleep")) {

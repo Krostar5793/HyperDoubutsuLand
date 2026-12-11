@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -202,6 +202,32 @@ export function BattleView({
   const [view, setView] = useState(initial);
   const [fx, setFx] = useState<Record<string, CardFx>>({});
   const [playing, setPlaying] = useState(false);
+  /** ボスのセリフ（出ているあいだは戦闘を止める。クリックで次へ） */
+  const [speech, setSpeech] = useState<{ key: string; name: string; text: string } | null>(null);
+  const speechDone = useRef<(() => void) | null>(null);
+  const say = (key: string, text: string, from: BattleState) =>
+    new Promise<void>((resolve) => {
+      speechDone.current = resolve;
+      setSpeech({ key, name: from.fighters.find((f) => f.key === key)?.name ?? "", text });
+    });
+  // 話しているカードの場所（画面の拡大縮小を戻した、この画面の中での位置）
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [spotRect, setSpotRect] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const el = speech && root?.querySelector<HTMLElement>(`[data-fighter="${speech.key}"]`);
+    if (!root || !el) return setSpotRect(null);
+    const r = root.getBoundingClientRect();
+    const c = el.getBoundingClientRect();
+    const scale = r.width / (root.offsetWidth || 1);
+    setSpotRect({ left: (c.left - r.left) / scale, top: (c.top - r.top) / scale });
+  }, [speech]);
+  const closeSpeech = () => {
+    const done = speechDone.current;
+    speechDone.current = null;
+    setSpeech(null);
+    done?.();
+  };
   const [speed, setSpeedState] = useState<Speed>(() => {
     try {
       const v = localStorage.getItem("battleSpeed");
@@ -310,9 +336,20 @@ export function BattleView({
   /** ターンの結果を、行動ごと・効果ごとに順番に見せる */
   const play = async (prev: BattleState, next: BattleState) => {
     const groups = next.events?.[next.events.length - 1] ?? [];
-    if (speedRef.current === "off" || groups.length === 0) return;
+    const lines = groups.flatMap((g) => g.effects).filter((e): e is Extract<BattleEffect, { kind: "line" }> => e.kind === "line");
+    if (speedRef.current === "off" || groups.length === 0) {
+      // 演出なしでも、セリフは出す（終わった状態のカードで）
+      if (lines.length) {
+        setPlaying(true);
+        setView(next);
+        for (const l of lines) await say(l.target, l.text, next);
+        setPlaying(false);
+      }
+      return;
+    }
     setPlaying(true);
     skipRef.current = false;
+    let spoken = 0;
     const work: BattleState = structuredClone(prev);
     for (const g of groups) {
       if (skipRef.current) break;
@@ -334,6 +371,11 @@ export function BattleView({
           const [key, tone] = v.flash;
           addFx(key, (c) => ({ ...c, flash: { id: fxSeq++, tone } }));
         }
+        if (e.kind === "line") {
+          spoken++;
+          await say(e.target, e.text, work);
+          continue;
+        }
         if (e.kind !== "mp") await sleep(SPEEDS[speedRef.current].effect);
       }
       if (g.actor) {
@@ -341,8 +383,28 @@ export function BattleView({
         addFx(actor, (c) => ({ ...c, acting: false }));
       }
     }
+    // 演出をとばしても、まだ出していないセリフは出す
+    if (spoken < lines.length) {
+      setView(next);
+      for (const l of lines.slice(spoken)) await say(l.target, l.text, next);
+    }
     setPlaying(false);
   };
+
+  // 戦闘の最初のセリフ（まだ 1 ターンも進んでいないとき。シーンを見せている間は待つ）
+  const openingShown = useRef(false);
+  useEffect(() => {
+    if (hold || openingShown.current) return;
+    const opening = startLines(state);
+    openingShown.current = true;
+    if (!opening.length) return;
+    (async () => {
+      setPlaying(true);
+      for (const l of opening) await say(l.key, l.text, state);
+      setPlaying(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hold]);
 
   /** 逃げる（探索をあきらめる）/ 降参する。選びかけのコマンドは捨てる */
   const flee = async () => {
@@ -447,7 +509,7 @@ export function BattleView({
 
   // オート: ラッシュは全員「戦う」（狙いはランダム）。作戦どおりは、モンスターごとの作戦とオートスイッチで選ぶ
   useEffect(() => {
-    if (auto === "off" || hold || busy || playing || waiting || state.result || error) return;
+    if (auto === "off" || hold || busy || playing || waiting || state.result || error || speech) return;
     const t = setTimeout(
       () =>
         send(
@@ -479,6 +541,7 @@ export function BattleView({
   const shown = (side: "ally" | "enemy") =>
     view.fighters.filter((f) => f.side === side && (f.onField || fading.has(f.key))).sort((a, b) => a.slot - b.slot);
   const viewEnemies = shown("enemy");
+  const speaker = speech ? view.fighters.find((f) => f.key === speech.key) : undefined;
   const viewAllies = shown("ally");
 
   const enemiesPanel = (
@@ -743,7 +806,7 @@ export function BattleView({
 
   return (
     <StageOverlay>
-      <div className="absolute inset-0 bg-[var(--stage-bg)] text-[var(--stage-fg)]">
+      <div ref={rootRef} className="absolute inset-0 bg-[var(--stage-bg)] text-[var(--stage-fg)]">
         <ScreenRenderer
           layout={layout}
           widgets={{
@@ -754,6 +817,27 @@ export function BattleView({
             battle_result: result,
           }}
         />
+        {speech && (
+          <>
+            {/* セリフの間は画面全体を暗くし、話しているモンスターのカードだけを同じ場所に明るく重ねる */}
+            <div className="pointer-events-none absolute inset-0 z-40 bg-black/65" />
+            {spotRect && speaker && (
+              <div className="pointer-events-none absolute z-40" style={spotRect}>
+                <FighterCard f={speaker} spotlight />
+              </div>
+            )}
+          </>
+        )}
+        {speech && (
+          // セリフ: どこを押しても次へ（そのあいだは戦闘の操作を受け付けない）
+          <button type="button" onClick={closeSpeech} className="absolute inset-0 z-50 flex cursor-pointer items-end justify-center p-6 text-left">
+            <span className="block w-full max-w-3xl rounded-xl border-2 border-yellow-300 bg-neutral-900/95 px-6 py-4 text-white shadow-2xl">
+              <span className="mb-1 block text-sm font-bold text-yellow-300">{speech.name}</span>
+              <span className="block whitespace-pre-wrap text-xl leading-relaxed">{speech.text}</span>
+              <span className="mt-1 block animate-pulse text-right text-sm opacity-70">▼ クリックで次へ</span>
+            </span>
+          </button>
+        )}
       </div>
     </StageOverlay>
   );

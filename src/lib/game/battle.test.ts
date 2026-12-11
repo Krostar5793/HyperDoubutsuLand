@@ -12,6 +12,7 @@ import {
   canChoose,
   statCurveValue,
   statusBonusRate,
+  startLines,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -1181,5 +1182,37 @@ describe("攻撃で状態異常・反撃で状態異常（パッシブ特技・�
 
   it("付与率で外れたら起こらない", () => {
     expect(run({ statusTriggers: [{ ...always, chance: 50 }] }, {}, 25, () => 0.6).e1.ailments?.["40"]).toBeFalsy();
+  });
+});
+
+describe("ボスのセリフ", () => {
+  const withLines = () => {
+    const s = battle([ally(1, { stats: stats({ atk: 60 }) })], [enemy(1, { stats: stats({ hp: 100, spd: 1, def: 0 }), isBoss: true })]);
+    s.lines = [
+      { key: "e1", trigger: "start", hpPercent: null, text: "来たな" },
+      { key: "e1", trigger: "hp", hpPercent: 80, text: "やるな" },
+      { key: "e1", trigger: "won", hpPercent: null, text: "まいった" },
+    ];
+    return s;
+  };
+  const lineEffects = (s: ReturnType<typeof battle>) =>
+    s.events!.at(-1)!.flatMap((g) => g.effects).filter((e) => e.kind === "line").map((e) => ("text" in e ? e.text : ""));
+
+  it("最初のセリフは 1 ターン目の前だけ", () => {
+    const s = withLines();
+    expect(startLines(s).map((l) => l.text)).toEqual(["来たな"]);
+    expect(startLines(runTurn(s, [{ actor: "a1", type: "defend" }], mid))).toEqual([]);
+  });
+
+  it("HP が割合以下になったら 1 回だけ。倒したら最後のセリフ", () => {
+    // 60 × 60 ÷ 60 × 0.7 = 42 → HP 58（80% 以下）
+    const s1 = runTurn(withLines(), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(lineEffects(s1)).toEqual(["やるな"]);
+    expect(s1.log.at(-1)).toContain("敵1「やるな」");
+    const s2 = runTurn(s1, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(lineEffects(s2)).toEqual([]);
+    const s3 = runTurn(s2, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(s3.result).toBe("won");
+    expect(lineEffects(s3)).toEqual(["まいった"]);
   });
 });

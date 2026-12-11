@@ -45,7 +45,10 @@ export type AreaLoot = {
 };
 
 /** ボス。skill_ids があれば、図鑑の特技の代わりにその特技（パッシブ特技も）を使う */
-export type AreaBoss = { slot: number; species_id: number; level: number; skill_ids?: number[] | null; size?: number | null };
+/** ボスのセリフ（エリアエディタで設定。Area_Bosses.lines） */
+export type AreaBossLine = { trigger: "start" | "hp" | "won" | "lost"; hp_percent?: number | null; text: string };
+
+export type AreaBoss = { slot: number; species_id: number; level: number; skill_ids?: number[] | null; size?: number | null; lines?: AreaBossLine[] | null };
 
 export type AreaConfig = {
   id: number;
@@ -66,6 +69,8 @@ export type Enemy = {
   isBoss: boolean;
   /** ボスの特技（エリアエディタで設定）。なければ図鑑の特技 */
   skill_ids?: number[];
+  /** ボスのセリフ */
+  lines?: AreaBossLine[];
 };
 
 export type LootGain = (
@@ -221,6 +226,7 @@ export function planStep(area: AreaConfig, position: number, ctx: StepContext = 
         level: b.level,
         isBoss: true,
         ...(b.skill_ids?.length ? { skill_ids: b.skill_ids } : {}),
+        ...(b.lines?.length ? { lines: b.lines } : {}),
       }));
     if (enemies.length === 0) {
       // ボスが設定されていなければそのままクリア

@@ -96,6 +96,9 @@ export function effectVisual(e: BattleEffect): {
       return e.quiet ? { popups: [] } : { popups: [[e.target, "治った", "heal"]] };
     case "endure":
       return { popups: [[e.target, "踏みとどまった！", "good"]], flash: [e.target, "info"] };
+    // セリフはテキストボックスで出す（BattleView）
+    case "line":
+      return { popups: [] };
     case "skip":
       return { popups: [[e.target, "動けない", "miss"]] };
   }
