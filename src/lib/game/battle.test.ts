@@ -11,6 +11,7 @@ import {
   hitRateOf,
   canChoose,
   statCurveValue,
+  statusBonusRate,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -1077,5 +1078,32 @@ describe("特技の参照するステータス（レベル）と、ダメージ�
     const s = run(h, { hp: 10, stats: stats({ int: 50 }) });
     const healed = s.events!.at(-1)!.flatMap((g) => g.effects).find((e) => e.kind === "heal");
     expect(healed && "amount" in healed ? healed.amount : 0).toBe(30); // 賢さ 50 → 30
+  });
+});
+
+describe("状態異常の相手へのダメージ倍率", () => {
+  it("かかっている状態異常のぶんだけ掛け算", () => {
+    const sk = { statusBonus: [{ statusId: 30, percent: 150 }, { statusId: 31, percent: 200 }] };
+    expect(statusBonusRate(sk, { ailments: {} })).toBe(1);
+    expect(statusBonusRate(sk, { ailments: { "30": { turns: 2 } } })).toBe(1.5);
+    expect(statusBonusRate(sk, { ailments: { "30": { turns: 2 }, "31": { turns: 1 } } })).toBe(3);
+  });
+
+  it("戦闘で、状態異常の相手だけダメージが増える", () => {
+    const sk: SkillDef = { ...fire, id: 22, element_id: null, mp_cost: 0, statusBonus: [{ statusId: 30, percent: 200 }] };
+    const dealt = (sick: boolean) => {
+      const s0 = createBattle({
+        allies: [ally(1, { skillIds: [22] })],
+        enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }) })],
+        skills: [sk],
+        statusEffects: [{ id: 30, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3 } as StatusEffectDef],
+        boss: false,
+      });
+      if (sick) s0.fighters.find((f) => f.key === "e1")!.ailments = { "30": { turns: 3 } };
+      const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 22, target: "e1" }], mid);
+      return 999 - s.fighters.find((f) => f.key === "e1")!.hp;
+    };
+    // 攻撃 30 × 1.5 = 45、45² ÷ 75 × 0.7 = 18.9 → 18。2 倍は 37.8 → 37
+    expect([dealt(false), dealt(true)]).toEqual([18, 37]);
   });
 });

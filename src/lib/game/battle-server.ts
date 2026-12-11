@@ -85,6 +85,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     typeId: s.skill_type_id,
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     statCurve: toStatCurve(s.stat_curve),
+    statusBonus: toStatusBonus(s.status_bonus),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -103,6 +104,15 @@ function toStatCurve(v: unknown): StatCurve | null {
     .map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) }))
     .filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
   return curve.length > 0 ? curve : null;
+}
+
+/** DB の status_bonus（jsonb）→ 状態異常ごとのダメージ倍率 */
+function toStatusBonus(v: unknown): SkillDef["statusBonus"] {
+  if (!Array.isArray(v)) return null;
+  const list = v
+    .map((b) => ({ statusId: Number(b?.status_effect_id), percent: Number(b?.percent) }))
+    .filter((b) => Number.isInteger(b.statusId) && Number.isFinite(b.percent) && b.percent >= 0);
+  return list.length > 0 ? list : null;
 }
 
 type BuffRow = Database["public"]["Tables"]["Skill_Buffs"]["Row"];

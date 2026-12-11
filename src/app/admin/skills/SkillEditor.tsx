@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { SKILL_STAT_LABELS, STAT_LABELS } from "@/lib/game/names";
 import { StatCurveEditor } from "./StatCurveEditor";
+import { StatusBonusEditor } from "./StatusBonusEditor";
 import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-labels";
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
 import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
@@ -43,6 +44,7 @@ const NEW_SKILL: EditorSkill = {
   self_condition: "always",
   drain_percent: null,
   stat_curve: [],
+  status_bonus: [],
   effects: [],
   passives: [],
   buffs: [],
@@ -113,6 +115,7 @@ export function SkillEditor({
       self_condition: rest.self_condition,
       drain_percent: rest.category === "attack" ? rest.drain_percent : null,
       stat_curve: rest.category === "attack" || rest.category === "heal" ? rest.stat_curve.filter((c) => c.to > c.from) : [],
+      status_bonus: rest.category === "attack" ? rest.status_bonus : [],
     };
     if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
       return setMessage({ text: "ダメージの区間は「〜まで」を「から」より大きくしてください", error: true });
@@ -136,6 +139,7 @@ export function SkillEditor({
       passives: draft.passives.map((p) => ({ ...p })),
       buffs: draft.buffs.map((b) => ({ ...b, stats: b.stats ? [...b.stats] : null })),
       stat_curve: draft.stat_curve.map((c) => ({ ...c })),
+      status_bonus: draft.status_bonus.map((b) => ({ ...b })),
       usedBy: [],
     });
     setMessage({ text: `「${draft.name}」を複製しました。名前などを変えて「保存」すると、新しい特技として追加されます` });
@@ -260,6 +264,13 @@ export function SkillEditor({
                   statLabel={SKILL_STAT_LABELS[draft.attack_stat as keyof typeof SKILL_STAT_LABELS] ?? draft.attack_stat}
                   heal={draft.category === "heal"}
                   onChange={(c) => set("stat_curve", c)}
+                />
+              )}
+              {isAttack && (
+                <StatusBonusEditor
+                  bonus={draft.status_bonus}
+                  statuses={statusEffects.filter((e) => e.effect_type !== "stat_down")}
+                  onChange={(b) => set("status_bonus", b)}
                 />
               )}
               <label className="space-y-1">

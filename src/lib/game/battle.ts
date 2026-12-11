@@ -97,6 +97,11 @@ export function statCurveValue(curve: StatCurve, value: number): number {
   return result;
 }
 
+/** 相手の状態異常によるダメージの倍率（statusBonus のうち、相手がかかっているものを掛け算） */
+export function statusBonusRate(skill: Pick<SkillDef, "statusBonus">, target: Pick<Fighter, "ailments">): number {
+  return (skill.statusBonus ?? []).reduce((r, b) => (target.ailments?.[String(b.statusId)] ? (r * Math.max(0, b.percent)) / 100 : r), 1);
+}
+
 /** 特技の基礎の量: 区間があればそこから、なければ ステータス × 威力 ÷ 100（回復）。攻撃は baseDamage を使う */
 const hasCurve = (skill: SkillDef) => (skill.statCurve?.length ?? 0) > 0;
 
@@ -111,6 +116,8 @@ export type SkillDef = {
   power: number;
   /** ステータスの値に応じた基礎ダメージ（回復量）の区間。あれば威力と防御は使わない（statCurveValue） */
   statCurve?: StatCurve | null;
+  /** 相手がこの状態異常にかかっていれば、最終的なダメージに percent %（150 なら 1.5 倍）をかける（複数なら掛け算） */
+  statusBonus?: { statusId: number; percent: number }[] | null;
   mp_cost: number;
   target: SkillTarget;
   accuracy: number;
@@ -1101,7 +1108,7 @@ function applySkillTo(
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1449,7 +1456,7 @@ function healAmount(actor: Fighter, skill: SkillDef): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

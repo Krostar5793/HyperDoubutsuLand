@@ -34,6 +34,8 @@ export type SkillPayload = {
   drain_percent: number | null;
   /** 参照するステータスが from〜to のとき基礎ダメージ（回復量）が min〜max。空なら威力で計算 */
   stat_curve: { from: number; to: number; min: number; max: number }[];
+  /** 相手がこの状態異常にかかっていれば、最終的なダメージに percent % をかける（攻撃のみ） */
+  status_bonus: { status_effect_id: number; percent: number }[];
 };
 
 /** 追加効果（to_self なら、使った本人にかける） */

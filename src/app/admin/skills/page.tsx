@@ -45,6 +45,7 @@ export default function SkillsPage() {
       self_condition: s.self_condition as "always" | "hit" | "miss",
       drain_percent: s.drain_percent === null ? null : Number(s.drain_percent),
       stat_curve: Array.isArray(s.stat_curve) ? (s.stat_curve as EditorSkill["stat_curve"]) : [],
+      status_bonus: Array.isArray(s.status_bonus) ? (s.status_bonus as EditorSkill["status_bonus"]) : [],
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
         .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance), to_self: e.to_self })),

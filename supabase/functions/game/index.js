@@ -403,6 +403,9 @@ function statCurveValue(curve, value) {
   }
   return result;
 }
+function statusBonusRate(skill, target) {
+  return (skill.statusBonus ?? []).reduce((r, b) => target.ailments?.[String(b.statusId)] ? r * Math.max(0, b.percent) / 100 : r, 1);
+}
 var hasCurve = (skill) => (skill.statCurve?.length ?? 0) > 0;
 function typeFactor(s, target, skill) {
   if (skill.typeId === null || skill.typeId === void 0) return 1;
@@ -961,7 +964,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1220,7 +1223,7 @@ function healAmount(actor, skill) {
   return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
@@ -1604,6 +1607,7 @@ async function loadSkillDefs(supabase, skillIds) {
     typeId: s.skill_type_id,
     drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
     statCurve: toStatCurve(s.stat_curve),
+    statusBonus: toStatusBonus(s.status_bonus),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果
@@ -1614,6 +1618,11 @@ function toStatCurve(v) {
   if (!Array.isArray(v)) return null;
   const curve = v.map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) })).filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
   return curve.length > 0 ? curve : null;
+}
+function toStatusBonus(v) {
+  if (!Array.isArray(v)) return null;
+  const list = v.map((b) => ({ statusId: Number(b?.status_effect_id), percent: Number(b?.percent) })).filter((b) => Number.isInteger(b.statusId) && Number.isFinite(b.percent) && b.percent >= 0);
+  return list.length > 0 ? list : null;
 }
 function toSkillBuff(b) {
   return b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
