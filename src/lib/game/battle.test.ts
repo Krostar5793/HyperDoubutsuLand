@@ -1135,3 +1135,51 @@ describe("状態異常の相手へのダメージ（パッシブ特技・装備�
     expect(dealt(plus100, true, "skill", sk)).toBe(75);
   });
 });
+
+describe("攻撃で状態異常・反撃で状態異常（パッシブ特技・装備）", () => {
+  const poison = { id: 40, name: "毒", effect_type: "poison", turnsMin: 3, turnsMax: 3, value: 10 } as StatusEffectDef;
+  const punch: SkillDef = { ...fire, id: 25, element_id: null, mp_cost: 0, typeId: 1 };
+  const kick: SkillDef = { ...fire, id: 26, element_id: null, mp_cost: 0, typeId: 2 };
+  const run = (a: Partial<FighterInput>, e: Partial<FighterInput>, skillId: number, random = mid) => {
+    const s0 = createBattle({
+      allies: [ally(1, { skillIds: [25, 26], ...a })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), ...e })],
+      skills: [punch, kick],
+      statusEffects: [poison],
+      boss: false,
+    });
+    const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId, target: "e1" }], random);
+    return { a1: s.fighters.find((f) => f.key === "a1")!, e1: s.fighters.find((f) => f.key === "e1")! };
+  };
+  const always = { when: "attack" as const, statusId: 40, chance: 100, typeId: 1 };
+
+  it("攻撃: 指定のタイプの特技が当たると、相手に状態異常", () => {
+    expect(run({ statusTriggers: [always] }, {}, 25).e1.ailments?.["40"]).toBeTruthy();
+    expect(run({ statusTriggers: [always] }, {}, 26).e1.ailments?.["40"]).toBeFalsy();
+  });
+
+  it("反撃: 指定のタイプの特技で攻撃されると、攻撃してきた相手に状態異常", () => {
+    const counter = { ...always, when: "counter" as const };
+    expect(run({}, { statusTriggers: [counter] }, 25).a1.ailments?.["40"]).toBeTruthy();
+    expect(run({}, { statusTriggers: [counter] }, 26).a1.ailments?.["40"]).toBeFalsy();
+  });
+
+  it("タイプなしの効果は「戦う」にも。状態異常への耐性が無効ならかからない", () => {
+    const any = { ...always, typeId: null };
+    const s0 = createBattle({
+      allies: [ally(1, { statusTriggers: [any] })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }) }), enemy(2, { stats: stats({ hp: 999, spd: 1 }), statusResist: { "40": "immune" } })],
+      skills: [],
+      statusEffects: [poison],
+      boss: false,
+    });
+    const s1 = runTurn(s0, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(s1.fighters.find((f) => f.key === "e1")!.ailments?.["40"]).toBeTruthy();
+    const s2 = runTurn(s0, [{ actor: "a1", type: "fight", target: "e2" }], mid);
+    expect(s2.fighters.find((f) => f.key === "e2")!.ailments?.["40"]).toBeFalsy();
+  });
+
+  it("付与率で外れたら起こらない", () => {
+    expect(run({ statusTriggers: [{ ...always, chance: 50 }] }, {}, 25, () => 0.6).e1.ailments?.["40"]).toBeFalsy();
+  });
+});

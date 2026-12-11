@@ -55,6 +55,9 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 2, max_count: 3, target_category: "attack" };
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
+    case "attack_status":
+    case "counter_status":
+      return { ...EMPTY, effect_type: type, stat: null, value: 30, status_effect_id: statusEffects[0]?.id ?? null, skill_type_id: skillTypes[0]?.id ?? null };
     case "status_damage":
       return { ...EMPTY, effect_type: type, stat: null, value: 50, status_effect_id: statusEffects.find((s) => s.effect_type !== "stat_down")?.id ?? null };
     case "endure":
@@ -442,6 +445,39 @@ export function PassiveEffectsEditor({
                 <span>%</span>
                 <span className="w-full text-xs opacity-60">
                   相手がその状態異常にかかっていれば、最終的なダメージにかける（+50 なら 1.5 倍。いくつも当てはまれば % を足し合わせ、特技の倍率とは掛け算）。マイナスで減る。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む。ステータスダウン（段階）は選べない
+                </span>
+              </>
+            )}
+            {(p.effect_type === "attack_status" || p.effect_type === "counter_status") && (
+              <>
+                <select
+                  value={p.skill_type_id ?? ""}
+                  onChange={(e) => update(i, { ...p, skill_type_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                >
+                  <option value="">すべての攻撃（「戦う」も含む）</option>
+                  {skillTypes.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}タイプの特技</option>
+                  ))}
+                </select>
+                <span className="text-xs opacity-70">{p.effect_type === "attack_status" ? "で攻撃して当たった相手に" : "で攻撃してきた相手に"}</span>
+                <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
+                  {statusEffects.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+                <span className="text-xs opacity-70">を</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={Number(p.value ?? 0)}
+                  onChange={(e) => update(i, { ...p, value: Math.min(100, Math.max(0, num(e.target.value))) })}
+                  className={`${box} w-20`}
+                />
+                <span>%</span>
+                <span className="w-full text-xs opacity-60">
+                  攻撃のダメージが相手に当たるたびに判定（複数回ヒットならヒットごと。外れた・無効・吸収・反射されたときは起こらない）。かかるかどうかは受ける側の状態異常への耐性で決まる（反射なら跳ね返る）
                 </span>
               </>
             )}

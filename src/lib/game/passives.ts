@@ -106,6 +106,22 @@ export function accuracyBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
  * 回避率と同じく掛け算で重ねる: 30% と 30% なら 0.7 × 0.7 = 0.49 倍（51% 減）。マイナスは受けるダメージが増える。
  * 攻撃のダメージの最後（威力の変化と同じところ）にかける
  */
+/**
+ * 攻撃で状態異常（attack_status）・反撃で状態異常（counter_status）。
+ * status_effect_id を value % の確率で（attack: 自分の攻撃が当たった相手に / counter: 自分を攻撃してきた相手に）。
+ * skill_type_id があればそのタイプの特技だけ、なければすべての攻撃（「戦う」も含む）
+ */
+export function statusTriggersOf(passives: PassiveRow[]): { when: "attack" | "counter"; statusId: number; chance: number; typeId: number | null }[] {
+  return passives
+    .filter((p) => (p.effect_type === "attack_status" || p.effect_type === "counter_status") && p.status_effect_id !== null)
+    .map((p) => ({
+      when: p.effect_type === "attack_status" ? ("attack" as const) : ("counter" as const),
+      statusId: p.status_effect_id!,
+      chance: Math.min(100, Math.max(0, num(p.value))),
+      typeId: p.skill_type_id ?? null,
+    }));
+}
+
 /** 生き残る（endure）: 最初の 1 つの「生き残る状態」の id（なければ null）。発動は 1 回の戦闘で 1 回まで */
 export function endureStatusOf(passives: PassiveRow[]): number | null {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
@@ -420,7 +436,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -467,6 +483,8 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   damage_taken: "被ダメージ減少",
   endure: "死に至るダメージで生き残る",
   status_damage: "状態異常の相手へのダメージ",
+  attack_status: "攻撃で状態異常を与える",
+  counter_status: "攻撃されたら状態異常を与える",
   crit_rate: "会心率",
   accuracy: "命中率",
   multi_action: "複数回行動",
@@ -533,6 +551,14 @@ export function describePassive(
       return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
     case "endure":
       return `死に至るダメージを受けても HP 1 で生き残る（${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}。戦闘ごとに 1 回）`;
+    case "attack_status":
+    case "counter_status": {
+      const by = p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプの特技` : "攻撃（「戦う」も含む）";
+      const st = names.statusEffects?.[p.status_effect_id ?? ""] ?? "？";
+      return p.effect_type === "attack_status"
+        ? `${by}が当たった相手に ${Math.min(100, v)}% で${st}`
+        : `${by}で攻撃してきた相手に ${Math.min(100, v)}% で${st}`;
+    }
     case "status_damage":
     case "crit_rate":
     case "accuracy": {

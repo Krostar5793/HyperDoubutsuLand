@@ -281,6 +281,8 @@ export type StatusEffectDef = {
 
 /** かかっている状態異常（ステータスダウン以外）。turns は残り（混乱は null） */
 /** かかっている状態異常（name はカードに出すため。残りターンは null なら治るまで） */
+export type StatusTrigger = { when: "attack" | "counter"; statusId: number; chance: number; typeId: number | null };
+
 export type Ailment = { turns: number | null; stages?: number; name?: string };
 
 export type Fighter = {
@@ -333,6 +335,12 @@ export type Fighter = {
   endure?: number | null;
   /** この戦闘で、もう生き残る効果が発動したか（1 回の戦闘で 1 回まで） */
   endured?: boolean;
+  /**
+   * パッシブ特技・装備の「攻撃で状態異常」（attack: 自分の攻撃が当たったとき相手に）と
+   * 「反撃で状態異常」（counter: 攻撃を受けたとき、攻撃してきた相手に）。
+   * typeId が null ならすべての攻撃（「戦う」も含む）。chance は付与率（%）
+   */
+  statusTriggers?: StatusTrigger[];
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
@@ -1138,9 +1146,11 @@ function applySkillTo(
       if (typeOverrides(t)) return t;
       return lowerResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistDownOf(s, f));
     };
+    let landed = false;
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       // 1 ヒットあたりの上限（属性の弱点・反射などをかけたあと）
       r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
+      if (f.key === target.key && r.type === "hit" && !info.via) landed = true;
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
         f.hp += healed;
@@ -1152,6 +1162,8 @@ function applySkillTo(
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
       }
     });
+    // 攻撃が相手に当たったら: 自分の「攻撃で状態異常」→ 相手に、相手の「反撃で状態異常」→ 自分に
+    if (landed) runStatusTriggers(s, actor, target, skill, log, random);
   }
 
   // 付与する効果（ステータスダウンなど）
@@ -1191,6 +1203,40 @@ function applySkillTo(
 
   // ステータスアップ・デバフ解除
   applyBuffs(s, target, skill, log, random);
+}
+
+/** そのきっかけ（攻撃 / 反撃）の効果が、この特技に当てはまるか（タイプなしの効果はすべての攻撃。「戦う」はタイプなし） */
+const triggerMatches = (t: StatusTrigger, skill: SkillDef) => t.typeId === null || t.typeId === (skill.typeId ?? null);
+
+/** パッシブ特技・装備の「攻撃で状態異常」「反撃で状態異常」 */
+function runStatusTriggers(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
+  for (const t of actor.statusTriggers ?? []) {
+    if (t.when === "attack" && triggerMatches(t, skill) && !target.fainted && !actor.fainted) inflictStatus(s, actor, target, t, log, random);
+  }
+  for (const t of target.statusTriggers ?? []) {
+    if (t.when === "counter" && triggerMatches(t, skill) && !actor.fainted) inflictStatus(s, target, actor, t, log, random);
+  }
+}
+
+/** giver が recipient に状態異常をかける（付与率 chance %。recipient の状態異常への耐性で判定。反射なら跳ね返る） */
+function inflictStatus(s: BattleState, giver: Fighter, recipient: Fighter, t: StatusTrigger, log: Recorder, random: () => number) {
+  const def = s.statusEffects[t.statusId];
+  if (!def) return;
+  const id = String(def.id);
+  const statusLevel = (f: Fighter): ResistanceLevelCode => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+  applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
+    if (f.fainted) return;
+    if (random() >= r.amount) return; // 付与率で外れたときは、何も出さない（毎回の攻撃で出ると多すぎる）
+    log.push(`${giver.name} の${t.when === "counter" ? "反撃" : "追い打ち"}！`);
+    if (def.effect_type !== "stat_down" || !def.stat) {
+      applyAilment(f, def, log, random);
+      return;
+    }
+    const before = f.downs[def.stat];
+    f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
+    log.fx({ kind: "down", target: f.key, stat: def.stat, stages: f.downs[def.stat], changed: f.downs[def.stat] !== before });
+    log.push(f.downs[def.stat] === before ? `${f.name} の ${def.name} はこれ以上効かない。` : `${f.name} に ${def.name}！（${f.downs[def.stat]} 段階）`);
+  });
 }
 
 /** 特技のステータスアップ・デバフ解除を 1 体に（耐性・反射はなし。chance の確率でかかる） */

@@ -18,7 +18,7 @@ import {
   type StatCurve,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
@@ -247,6 +247,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       evasion: evasionOf(k.passives),
       damageTaken: damageTakenRateOf(k.passives),
       endure: endureStatusOf(k.passives),
+      statusTriggers: statusTriggersOf(k.passives),
       passiveSkillIds: k.passive,
     };
   });

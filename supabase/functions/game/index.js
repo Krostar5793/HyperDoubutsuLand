@@ -35,6 +35,14 @@ function statusDamageRate(mods, skill, ailments) {
 function accuracyBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
+function statusTriggersOf(passives) {
+  return passives.filter((p) => (p.effect_type === "attack_status" || p.effect_type === "counter_status") && p.status_effect_id !== null).map((p) => ({
+    when: p.effect_type === "attack_status" ? "attack" : "counter",
+    statusId: p.status_effect_id,
+    chance: Math.min(100, Math.max(0, num(p.value))),
+    typeId: p.skill_type_id ?? null
+  }));
+}
 function endureStatusOf(passives) {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
 }
@@ -216,7 +224,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -1001,8 +1009,10 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       if (typeOverrides(t)) return t;
       return lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
     };
+    let landed = false;
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
+      if (f.key === target.key && r.type === "hit" && !info.via) landed = true;
       if (r.type === "absorb") {
         const healed = Math.min(r.amount, f.stats.hp - f.hp);
         f.hp += healed;
@@ -1013,6 +1023,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
       }
     });
+    if (landed) runStatusTriggers(s, actor, target, skill, log, random);
   }
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
@@ -1044,6 +1055,34 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     });
   }
   applyBuffs(s, target, skill, log, random);
+}
+var triggerMatches = (t, skill) => t.typeId === null || t.typeId === (skill.typeId ?? null);
+function runStatusTriggers(s, actor, target, skill, log, random) {
+  for (const t of actor.statusTriggers ?? []) {
+    if (t.when === "attack" && triggerMatches(t, skill) && !target.fainted && !actor.fainted) inflictStatus(s, actor, target, t, log, random);
+  }
+  for (const t of target.statusTriggers ?? []) {
+    if (t.when === "counter" && triggerMatches(t, skill) && !actor.fainted) inflictStatus(s, target, actor, t, log, random);
+  }
+}
+function inflictStatus(s, giver, recipient, t, log, random) {
+  const def = s.statusEffects[t.statusId];
+  if (!def) return;
+  const id = String(def.id);
+  const statusLevel = (f) => lowerResist(f.statusResist[id] ?? "normal", resistDownOf(s, f));
+  applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
+    if (f.fainted) return;
+    if (random() >= r.amount) return;
+    log.push(`${giver.name} の${t.when === "counter" ? "反撃" : "追い打ち"}！`);
+    if (def.effect_type !== "stat_down" || !def.stat) {
+      applyAilment(f, def, log, random);
+      return;
+    }
+    const before = f.downs[def.stat];
+    f.downs[def.stat] = Math.min(BATTLE.maxDownStages, before + (def.stages ?? 1));
+    log.fx({ kind: "down", target: f.key, stat: def.stat, stages: f.downs[def.stat], changed: f.downs[def.stat] !== before });
+    log.push(f.downs[def.stat] === before ? `${f.name} の ${def.name} はこれ以上効かない。` : `${f.name} に ${def.name}！（${f.downs[def.stat]} 段階）`);
+  });
 }
 function applyBuffs(s, target, skill, log, random) {
   applyBuffList(s, target, skill.buffs ?? [], log, random);
@@ -1735,6 +1774,7 @@ async function buildFighters(supabase, units) {
       evasion: evasionOf(k.passives),
       damageTaken: damageTakenRateOf(k.passives),
       endure: endureStatusOf(k.passives),
+      statusTriggers: statusTriggersOf(k.passives),
       passiveSkillIds: k.passive
     };
   });

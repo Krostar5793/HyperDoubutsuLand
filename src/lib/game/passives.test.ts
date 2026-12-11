@@ -326,3 +326,20 @@ describe("状態異常の相手へのダメージ（status_damage）", () => {
     );
   });
 });
+
+describe("攻撃で状態異常・反撃で状態異常", () => {
+  it("statusTriggersOf と説明", async () => {
+    const { statusTriggersOf } = await import("./passives");
+    const rows = [
+      row({ effect_type: "attack_status", status_effect_id: 40, value: 30, skill_type_id: 1 }),
+      row({ effect_type: "counter_status", status_effect_id: 40, value: 150, skill_type_id: null }),
+    ];
+    expect(statusTriggersOf(rows)).toEqual([
+      { when: "attack", statusId: 40, chance: 30, typeId: 1 },
+      { when: "counter", statusId: 40, chance: 100, typeId: null },
+    ]);
+    const names = { statusEffects: { "40": "毒" }, skillTypes: { "1": "打撃" } };
+    expect(describePassive(rows[0], names)).toBe("打撃タイプの特技が当たった相手に 30% で毒");
+    expect(describePassive({ ...rows[1], value: 20 }, names)).toBe("攻撃（「戦う」も含む）で攻撃してきた相手に 20% で毒");
+  });
+});
