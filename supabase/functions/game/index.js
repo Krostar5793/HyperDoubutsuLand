@@ -999,7 +999,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   outcome.hit = true;
   if (skill.category === "heal") {
-    const amount = Math.max(1, Math.floor(healAmount(actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
+    const amount = Math.max(1, Math.floor(healAmount(s, actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
     log.push(`${target.name} の HP が ${healed} 回復した。`);
@@ -1298,9 +1298,9 @@ function attackAmount(s, actor, target, skill) {
   const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * levelDamageRate(s.levelDamage, actor.level);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
-function healAmount(actor, skill) {
+function healAmount(s, actor, skill) {
   if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
-  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
+  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * levelDamageRate(s.levelDamage, actor.level);
 }
 function estimateDamage(s, actor, target, skill) {
   let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
@@ -1321,7 +1321,7 @@ function skillValueParts(s, actor, target, skill) {
     if (skill.drainPercent) v.heal += Math.min(Math.min(dmg, target.hp) * skill.drainPercent / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
-    const amount = healAmount(actor, skill) * hits;
+    const amount = healAmount(s, actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   const fight = Math.max(1, estimateDamage(s, actor, target, FIGHT));

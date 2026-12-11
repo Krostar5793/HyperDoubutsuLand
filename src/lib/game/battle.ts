@@ -1164,7 +1164,7 @@ function applySkillTo(
   outcome.hit = true;
 
   if (skill.category === "heal") {
-    const amount = Math.max(1, Math.floor(healAmount(actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
+    const amount = Math.max(1, Math.floor(healAmount(s, actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
     const healed = Math.min(amount, target.stats.hp - target.hp);
     target.hp += healed;
     log.push(`${target.name} の HP が ${healed} 回復した。`);
@@ -1564,10 +1564,13 @@ function attackAmount(s: BattleState, actor: Fighter, target: Fighter, skill: Sk
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
 
-/** 回復の特技の回復量（揺れの前）。区間があればその値 × 威力の変化、なければ ステータス × 威力 ÷ 100 */
-function healAmount(actor: Fighter, skill: SkillDef): number {
+/**
+ * 回復の特技の回復量（揺れの前）。区間があればその値 × 威力の変化、
+ * なければ ステータス × 威力 ÷ 100 × レベルによる倍率（ダメージと同じ levelDamage）
+ */
+function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
   if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
-  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
+  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * levelDamageRate(s.levelDamage, actor.level);
 }
 
 /** ダメージの目安（揺れ・会心なし） */
@@ -1597,7 +1600,7 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
     if (skill.drainPercent) v.heal += Math.min((Math.min(dmg, target.hp) * skill.drainPercent) / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
-    const amount = healAmount(actor, skill) * hits;
+    const amount = healAmount(s, actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
   // ステータスダウンの価値は、相手があと何回もちそうかで決める（1 段階は通常攻撃 2 割ぶん × 残りの回数。最大 5 回ぶん）。

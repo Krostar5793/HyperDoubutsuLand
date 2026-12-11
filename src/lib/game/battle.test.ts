@@ -1261,4 +1261,23 @@ describe("レベルによるダメージの倍率", () => {
     expect(hit(60, ld)).toBe(Math.floor(full / 2));
     expect(hit(20, ld)).toBe(hit(20));
   });
+
+  it("回復の特技も、使い手のレベルで同じように下がる", () => {
+    const healed = (level: number, levelDamage?: typeof ld) => {
+      const s0 = createBattle({
+        allies: [ally(1, { level, hp: 1, stats: stats({ hp: 999, int: 80, spd: 99 }), skillIds: [3] })],
+        enemies: [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })],
+        skills: [heal],
+        statusEffects: [],
+        boss: false,
+        levelDamage,
+      });
+      const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 3, target: "a1" }], mid);
+      const e = s.events!.flat().flatMap((g) => g.effects).find((x) => x.kind === "heal");
+      return e && "amount" in e ? e.amount : 0;
+    };
+    expect(healed(60)).toBe(80);
+    expect(healed(60, ld)).toBe(40);
+    expect(healed(20, ld)).toBe(80);
+  });
 });

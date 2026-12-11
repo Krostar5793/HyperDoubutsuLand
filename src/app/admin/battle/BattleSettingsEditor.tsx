@@ -99,8 +99,8 @@ export function BattleSettingsEditor({ levels, levelDamage }: { levels: Level[];
       <section className="space-y-3 rounded-xl bg-white p-4 dark:bg-neutral-950">
         <h2 className="font-semibold">レベルによるダメージの倍率</h2>
         <p className="text-xs opacity-70">
-          使い手のレベルが上がると、攻撃の特技・「戦う」のダメージをこの倍率まで下げます（そのあいだはまっすぐ変わる）。
-          区間（ステータスごとのダメージ）を決めた特技には、かけません。
+          使い手のレベルが上がると、攻撃の特技・「戦う」のダメージと、回復の特技の回復量をこの倍率まで下げます（そのあいだはまっすぐ変わる）。
+          区間（ステータスごとのダメージ）を決めた特技と、アイテムの回復には、かけません。
         </p>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span>Lv</span>
