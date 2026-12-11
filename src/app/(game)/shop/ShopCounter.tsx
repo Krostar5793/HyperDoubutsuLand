@@ -33,7 +33,7 @@ export type ShopData = {
   equipments: { id: string; name: string; imagePath: string | null; plus: number; equipped: boolean; sellPrice: number | null }[];
 };
 
-function ItemPicture({ path, name, size }: { path: string | null; name: string; size: number }) {
+export function ItemPicture({ path, name, size }: { path: string | null; name: string; size: number }) {
   const url = publicImageUrl(path);
   if (url) {
     // eslint-disable-next-line @next/next/no-img-element

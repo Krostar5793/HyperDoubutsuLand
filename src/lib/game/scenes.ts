@@ -34,6 +34,7 @@ export const SCENE_TRIGGERS = [
   { key: "tutorial.party", label: "チュートリアル: 探索が終わったとき（編成）" },
   { key: "tutorial.finish", label: "チュートリアル: おわり" },
   { key: "shop.open", label: "ショップを開いたとき" },
+  { key: "black_market.open", label: "闇市を開いたとき" },
   { key: "forge.open", label: "鍛冶工房を開いたとき" },
   { key: "fusion.open", label: "合成の画面を開いたとき" },
   { key: "arena.open", label: "闘技場を開いたとき" },

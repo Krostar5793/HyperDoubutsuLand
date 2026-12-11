@@ -381,6 +381,52 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Black_Market_Items": {
+                  Row: {
+                    "daily_limit": number | null,"equipment_id": number | null,"fixed": boolean,"id": number,"item_id": number | null,"monster_level": number,"price": number,"sort_order": number,"species_id": number | null,"weekdays": (number)[],"weight": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "daily_limit"?: number | null,"equipment_id"?: number | null,"fixed"?: boolean,"id"?: never,"item_id"?: number | null,"monster_level"?: number,"price": number,"sort_order"?: number,"species_id"?: number | null,"weekdays"?: (number)[],"weight"?: number
+                  }
+                  Update: {
+                    "daily_limit"?: number | null,"equipment_id"?: number | null,"fixed"?: boolean,"id"?: never,"item_id"?: number | null,"monster_level"?: number,"price"?: number,"sort_order"?: number,"species_id"?: number | null,"weekdays"?: (number)[],"weight"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Black_Market_Items_equipment_id_fkey"
+      columns: ["equipment_id"]
+isOneToOne: false
+      referencedRelation: "Equipments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Black_Market_Items_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Black_Market_Items_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Black_Market_Settings": {
+                  Row: {
+                    "id": number,"slots": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: number,"slots"?: number
+                  }
+                  Update: {
+                    "id"?: number,"slots"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Character_Portraits": {
                   Row: {
                     "character_id": number,"id": number,"image_path": string | null,"label": string,"sort_order": number
@@ -797,6 +843,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "Ranks"
       referencedColumns: ["code"]
+    }
+                  ]
+                },"Player_Black_Market_Purchases": {
+                  Row: {
+                    "day": string,"listing_id": number,"owner_id": string,"quantity": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "day": string,"listing_id": number,"owner_id": string,"quantity"?: number
+                  }
+                  Update: {
+                    "day"?: string,"listing_id"?: number,"owner_id"?: string,"quantity"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Black_Market_Purchases_listing_id_fkey"
+      columns: ["listing_id"]
+isOneToOne: false
+      referencedRelation: "Black_Market_Items"
+      referencedColumns: ["id"]
     }
                   ]
                 },"Player_Currencies": {
@@ -1538,6 +1604,20 @@ isOneToOne: false
 "begin_expedition_battle":
 { Args: { "p_event": Json,"p_expected_position": number,"p_expedition_id": string,"p_state": Json }; Returns: string
                            },
+"black_market_buy":
+{ Args: { "p_listing_id": number,"p_quantity": number }; Returns: undefined
+                           },
+"black_market_day":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"black_market_lineup":
+{ Args: { "p_day"?: string }; Returns: {
+              "listing_id": number
+            }[]
+                           },
+"black_market_today":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "commit_battle_turn":
 { Args: { "p_battle_id": string,"p_boss"?: boolean,"p_currency_multiplier"?: number,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
                            },
@@ -1670,6 +1750,9 @@ isOneToOne: false
                            },
 "save_battle_settings":
 { Args: { "p_levels": Json,"p_settings": Json }; Returns: undefined
+                           },
+"save_black_market":
+{ Args: { "p_listing": Json,"p_settings": Json }; Returns: (number)[]
                            },
 "save_character":
 { Args: { "p_character": Json,"p_id": number,"p_portraits": Json }; Returns: number
