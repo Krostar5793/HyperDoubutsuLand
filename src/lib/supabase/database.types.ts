@@ -347,6 +347,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Battle_Settings": {
+                  Row: {
+                    "id": number,"level_damage_end": number,"level_damage_rate": number,"level_damage_start": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: number,"level_damage_end"?: number,"level_damage_rate"?: number,"level_damage_start"?: number
+                  }
+                  Update: {
+                    "id"?: number,"level_damage_end"?: number,"level_damage_rate"?: number,"level_damage_start"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Battles": {
                   Row: {
                     "created_at": string,"expedition_id": string,"id": string,"owner_id": string,"state": NonNullable<Json>,"status": string,"turn": number,"updated_at": string
@@ -1653,6 +1667,9 @@ isOneToOne: false
                            },
 "save_arena_settings":
 { Args: { "p_listing": Json,"p_settings": Json }; Returns: undefined
+                           },
+"save_battle_settings":
+{ Args: { "p_levels": Json,"p_settings": Json }; Returns: undefined
                            },
 "save_character":
 { Args: { "p_character": Json,"p_id": number,"p_portraits": Json }; Returns: number

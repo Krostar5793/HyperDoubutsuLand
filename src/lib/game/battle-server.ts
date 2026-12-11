@@ -288,12 +288,15 @@ async function assembleBattle(
 ) {
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
-  const [skills, effects, levels] = await Promise.all([
+  const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
+    supabase.from("Battle_Settings").select("level_damage_start, level_damage_end, level_damage_rate").maybeSingle(),
   ]);
+  const ld = settings.data;
   return createBattle({
+    levelDamage: ld ? { start: ld.level_damage_start, end: ld.level_damage_end, rate: Number(ld.level_damage_rate) } : undefined,
     allies,
     enemies: foes,
     skills,

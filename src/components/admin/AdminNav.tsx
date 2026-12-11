@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** 管理者用の画面のメニュー */
-export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" }) {
+export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" | "battle" }) {
   const items = [
     { key: "ui", href: "/admin/ui", label: "UIエディタ" },
     { key: "areas", href: "/admin/areas", label: "エリア" },
@@ -17,6 +17,7 @@ export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "s
     { key: "arena", href: "/admin/arena", label: "闘技場" },
     { key: "sizes", href: "/admin/sizes", label: "サイズ" },
     { key: "ranks", href: "/admin/ranks", label: "ランク" },
+    { key: "battle", href: "/admin/battle", label: "戦闘" },
   ] as const;
   return (
     <nav className="flex shrink-0 items-center gap-3 whitespace-nowrap text-sm">

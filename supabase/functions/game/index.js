@@ -474,6 +474,12 @@ var TACTICS = {
   no_mp: "MPつかうな"
 };
 var CAREFUL_HP_RATE = 0.5;
+function levelDamageRate(ld, level) {
+  if (!ld || !(ld.rate > 0)) return 1;
+  if (level <= ld.start) return 1;
+  if (level >= ld.end || ld.end <= ld.start) return ld.rate;
+  return 1 + (ld.rate - 1) * ((level - ld.start) / (ld.end - ld.start));
+}
 function speak(s, l, log) {
   l.done = true;
   const f = get(s, l.key);
@@ -535,7 +541,8 @@ function createBattle(input) {
     log: [],
     events: [],
     ...input.pvp ? { pvp: true } : {},
-    ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}
+    ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {},
+    ...input.levelDamage ? { levelDamage: input.levelDamage } : {}
   };
   const sides = input.pvp ? ["ally", "enemy"] : ["ally"];
   for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
@@ -999,7 +1006,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1287,8 +1294,8 @@ function baseDamage(attackStat, defenseStat, power) {
   if (a + d <= 0) return 0;
   return a * a / (a + d) * BATTLE.damageScale;
 }
-function attackAmount(actor, target, skill) {
-  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power);
+function attackAmount(s, actor, target, skill) {
+  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * levelDamageRate(s.levelDamage, actor.level);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
 function healAmount(actor, skill) {
@@ -1296,7 +1303,7 @@ function healAmount(actor, skill) {
   return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
@@ -1816,12 +1823,15 @@ function toStatusEffectDef(e) {
 }
 async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
-  const [skills, effects, levels] = await Promise.all([
+  const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
-    supabase.from("Resistance_Levels").select("code, name, multiplier, effect")
+    supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
+    supabase.from("Battle_Settings").select("level_damage_start, level_damage_end, level_damage_rate").maybeSingle()
   ]);
+  const ld = settings.data;
   return createBattle({
+    levelDamage: ld ? { start: ld.level_damage_start, end: ld.level_damage_end, rate: Number(ld.level_damage_rate) } : void 0,
     allies,
     enemies: foes,
     skills,

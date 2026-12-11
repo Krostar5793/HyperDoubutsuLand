@@ -379,6 +379,20 @@ export type Tactic = keyof typeof TACTICS;
 /** 「いのちだいじに」で回復を優先し始める、味方の HP の割合 */
 const CAREFUL_HP_RATE = 0.5;
 
+/**
+ * レベルによるダメージの倍率: 使い手のレベルが start 以下なら 1 倍、end 以上なら rate 倍、あいだはまっすぐ変わる
+ * （高いレベルどうしでダメージが大きくなりすぎないように）
+ */
+export type LevelDamage = { start: number; end: number; rate: number };
+
+/** 使い手のレベルでのダメージの倍率 */
+export function levelDamageRate(ld: LevelDamage | undefined, level: number): number {
+  if (!ld || !(ld.rate > 0)) return 1;
+  if (level <= ld.start) return 1;
+  if (level >= ld.end || ld.end <= ld.start) return ld.rate;
+  return 1 + (ld.rate - 1) * ((level - ld.start) / (ld.end - ld.start));
+}
+
 export type BattleState = {
   turn: number;
   boss: boolean;
@@ -410,6 +424,8 @@ export type BattleState = {
   events?: ActionGroup[][];
   /** ボスのセリフ（エリアエディタで設定）。done は出し終わったもの（HP のセリフは 1 回だけ） */
   lines?: BossLine[];
+  /** レベルによるダメージの倍率（Battle_Settings）。なければ 1 倍（昔の戦闘のデータ） */
+  levelDamage?: LevelDamage;
 };
 
 /**
@@ -541,6 +557,8 @@ export function createBattle(input: {
   pvp?: boolean;
   /** 自動入れ替えなしの側（BattleState.manualReplace） */
   manualReplace?: { ally?: boolean; enemy?: boolean };
+  /** レベルによるダメージの倍率（BattleState.levelDamage） */
+  levelDamage?: LevelDamage;
 }): BattleState {
   const make = (f: FighterInput): Fighter => {
     const hp = Math.min(f.hp ?? f.stats.hp, f.stats.hp);
@@ -567,6 +585,7 @@ export function createBattle(input: {
     events: [],
     ...(input.pvp ? { pvp: true } : {}),
     ...(input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}),
+    ...(input.levelDamage ? { levelDamage: input.levelDamage } : {}),
   };
   // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す（探索の敵は全員が場に出る）
   const sides: Side[] = input.pvp ? ["ally", "enemy"] : ["ally"];
@@ -1154,7 +1173,7 @@ function applySkillTo(
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1533,12 +1552,15 @@ export function baseDamage(attackStat: number, defenseStat: number, power: numbe
 
 /**
  * 攻撃の特技の、防御を引いたあとのダメージ（揺れ・会心・耐性の前。威力の変化込み）。
- * 区間（statCurve）があれば、その値をそのまま使う（相手の防御は引かない）
+ * 区間（statCurve）があれば、その値をそのまま使う（相手の防御は引かない）。
+ * そうでなければ、使い手のレベルによる倍率（levelDamage）をかける
  */
-function attackAmount(actor: Fighter, target: Fighter, skill: SkillDef): number {
+function attackAmount(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
+  // 区間の特技は、エディタで決めた値をそのまま使う（レベルによる倍率はかけない）
   const raw = hasCurve(skill)
     ? statCurveValue(skill.statCurve!, effectiveStat(actor, skill.attack_stat))
-    : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power);
+    : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) *
+      levelDamageRate(s.levelDamage, actor.level);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
 
@@ -1550,7 +1572,7 @@ function healAmount(actor: Fighter, skill: SkillDef): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

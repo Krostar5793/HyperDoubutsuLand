@@ -7,6 +7,7 @@ import {
   battleExp,
   enemyExp,
   createBattle,
+  levelDamageRate,
   effectiveStat,
   hitRateOf,
   canChoose,
@@ -1227,5 +1228,37 @@ describe("ボスのセリフ", () => {
     const s3 = runTurn(s2, [{ actor: "a1", type: "fight", target: "e1" }], mid);
     expect(s3.result).toBe("won");
     expect(lineEffects(s3)).toEqual(["まいった"]);
+  });
+});
+
+describe("レベルによるダメージの倍率", () => {
+  const ld = { start: 30, end: 50, rate: 0.5 };
+
+  it("start 以下は 1 倍、end 以上は rate 倍、あいだはまっすぐ", () => {
+    expect(levelDamageRate(ld, 10)).toBe(1);
+    expect(levelDamageRate(ld, 30)).toBe(1);
+    expect(levelDamageRate(ld, 40)).toBeCloseTo(0.75);
+    expect(levelDamageRate(ld, 50)).toBe(0.5);
+    expect(levelDamageRate(ld, 99)).toBe(0.5);
+    expect(levelDamageRate(undefined, 99)).toBe(1);
+  });
+
+  it("使い手のレベルで、戦うのダメージが下がる（設定がなければ今までどおり）", () => {
+    const hit = (level: number, levelDamage?: typeof ld) => {
+      const s0 = createBattle({
+        allies: [ally(1, { level, stats: stats({ spd: 99 }) })],
+        enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1, atk: 0 }) })],
+        skills: [],
+        statusEffects: [],
+        boss: false,
+        levelDamage,
+      });
+      const s = runTurn(s0, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+      return 999 - s.fighters.find((f) => f.key === "e1")!.hp;
+    };
+    const full = hit(60);
+    expect(full).toBeGreaterThan(10);
+    expect(hit(60, ld)).toBe(Math.floor(full / 2));
+    expect(hit(20, ld)).toBe(hit(20));
   });
 });
