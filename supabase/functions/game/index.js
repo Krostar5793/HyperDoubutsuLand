@@ -474,12 +474,7 @@ var TACTICS = {
   no_mp: "MPつかうな"
 };
 var CAREFUL_HP_RATE = 0.5;
-function levelDamageRate(ld, level) {
-  if (!ld || !(ld.rate > 0)) return 1;
-  if (level <= ld.start) return 1;
-  if (level >= ld.end || ld.end <= ld.start) return ld.rate;
-  return 1 + (ld.rate - 1) * ((level - ld.start) / (ld.end - ld.start));
-}
+var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
 function speak(s, l, log) {
   l.done = true;
   const f = get(s, l.key);
@@ -542,7 +537,7 @@ function createBattle(input) {
     events: [],
     ...input.pvp ? { pvp: true } : {},
     ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {},
-    ...input.levelDamage ? { levelDamage: input.levelDamage } : {}
+    ...input.damageRate !== void 0 && input.damageRate !== 1 ? { damageRate: input.damageRate } : {}
   };
   const sides = input.pvp ? ["ally", "enemy"] : ["ally"];
   for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
@@ -1295,12 +1290,12 @@ function baseDamage(attackStat, defenseStat, power) {
   return a * a / (a + d) * BATTLE.damageScale;
 }
 function attackAmount(s, actor, target, skill) {
-  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * levelDamageRate(s.levelDamage, actor.level);
+  const raw = hasCurve(skill) ? statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat)) : baseDamage(effectiveStat(actor, skill.attack_stat), effectiveStat(target, skill.defense_stat), skill.power) * damageRateOf(s);
   return Math.max(0, raw) * powerRate(actor.skillMods, skill);
 }
 function healAmount(s, actor, skill) {
   if (hasCurve(skill)) return Math.max(0, statCurveValue(skill.statCurve, effectiveStat(actor, skill.attack_stat))) * powerRate(actor.skillMods, skill);
-  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * levelDamageRate(s.levelDamage, actor.level);
+  return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
 }
 function estimateDamage(s, actor, target, skill) {
   let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
@@ -1827,11 +1822,11 @@ async function assembleBattle(supabase, allies, foes, opts) {
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
-    supabase.from("Battle_Settings").select("level_damage_start, level_damage_end, level_damage_rate").maybeSingle()
+    supabase.from("Battle_Settings").select("damage_rate").maybeSingle()
   ]);
-  const ld = settings.data;
   return createBattle({
-    levelDamage: ld ? { start: ld.level_damage_start, end: ld.level_damage_end, rate: Number(ld.level_damage_rate) } : void 0,
+    // 設定が読めなければ 1 倍（戦闘は始められるように）
+    damageRate: settings.data ? Number(settings.data.damage_rate) : void 0,
     allies,
     enemies: foes,
     skills,

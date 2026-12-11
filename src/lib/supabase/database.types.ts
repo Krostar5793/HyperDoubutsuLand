@@ -349,14 +349,14 @@ isOneToOne: false
                   ]
                 },"Battle_Settings": {
                   Row: {
-                    "id": number,"level_damage_end": number,"level_damage_rate": number,"level_damage_start": number
+                    "damage_rate": number,"id": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: number,"level_damage_end"?: number,"level_damage_rate"?: number,"level_damage_start"?: number
+                    "damage_rate"?: number,"id"?: number
                   }
                   Update: {
-                    "id"?: number,"level_damage_end"?: number,"level_damage_rate"?: number,"level_damage_start"?: number
+                    "damage_rate"?: number,"id"?: number
                   }
                   Relationships: [
                     

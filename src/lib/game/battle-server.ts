@@ -292,11 +292,11 @@ async function assembleBattle(
     loadSkillDefs(supabase, skillIds),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
-    supabase.from("Battle_Settings").select("level_damage_start, level_damage_end, level_damage_rate").maybeSingle(),
+    supabase.from("Battle_Settings").select("damage_rate").maybeSingle(),
   ]);
-  const ld = settings.data;
   return createBattle({
-    levelDamage: ld ? { start: ld.level_damage_start, end: ld.level_damage_end, rate: Number(ld.level_damage_rate) } : undefined,
+    // 設定が読めなければ 1 倍（戦闘は始められるように）
+    damageRate: settings.data ? Number(settings.data.damage_rate) : undefined,
     allies,
     enemies: foes,
     skills,

@@ -7,7 +7,6 @@ import {
   battleExp,
   enemyExp,
   createBattle,
-  levelDamageRate,
   effectiveStat,
   hitRateOf,
   canChoose,
@@ -1231,53 +1230,41 @@ describe("ボスのセリフ", () => {
   });
 });
 
-describe("レベルによるダメージの倍率", () => {
-  const ld = { start: 30, end: 50, rate: 0.5 };
-
-  it("start 以下は 1 倍、end 以上は rate 倍、あいだはまっすぐ", () => {
-    expect(levelDamageRate(ld, 10)).toBe(1);
-    expect(levelDamageRate(ld, 30)).toBe(1);
-    expect(levelDamageRate(ld, 40)).toBeCloseTo(0.75);
-    expect(levelDamageRate(ld, 50)).toBe(0.5);
-    expect(levelDamageRate(ld, 99)).toBe(0.5);
-    expect(levelDamageRate(undefined, 99)).toBe(1);
-  });
-
-  it("使い手のレベルで、戦うのダメージが下がる（設定がなければ今までどおり）", () => {
-    const hit = (level: number, levelDamage?: typeof ld) => {
+describe("全体のダメージの倍率（damageRate）", () => {
+  it("戦うのダメージにかかる（設定がなければ今までどおり）", () => {
+    const hit = (damageRate?: number) => {
       const s0 = createBattle({
-        allies: [ally(1, { level, stats: stats({ spd: 99 }) })],
+        allies: [ally(1, { stats: stats({ spd: 99 }) })],
         enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1, atk: 0 }) })],
         skills: [],
         statusEffects: [],
         boss: false,
-        levelDamage,
+        damageRate,
       });
       const s = runTurn(s0, [{ actor: "a1", type: "fight", target: "e1" }], mid);
       return 999 - s.fighters.find((f) => f.key === "e1")!.hp;
     };
-    const full = hit(60);
+    const full = hit();
     expect(full).toBeGreaterThan(10);
-    expect(hit(60, ld)).toBe(Math.floor(full / 2));
-    expect(hit(20, ld)).toBe(hit(20));
+    expect(hit(0.5)).toBe(Math.floor(full / 2));
+    expect(hit(1)).toBe(full);
   });
 
-  it("回復の特技も、使い手のレベルで同じように下がる", () => {
-    const healed = (level: number, levelDamage?: typeof ld) => {
+  it("回復の特技の回復量にも同じようにかかる", () => {
+    const healed = (damageRate?: number) => {
       const s0 = createBattle({
-        allies: [ally(1, { level, hp: 1, stats: stats({ hp: 999, int: 80, spd: 99 }), skillIds: [3] })],
+        allies: [ally(1, { hp: 1, stats: stats({ hp: 999, int: 80, spd: 99 }), skillIds: [3] })],
         enemies: [enemy(1, { stats: stats({ atk: 0, spd: 1 }) })],
         skills: [heal],
         statusEffects: [],
         boss: false,
-        levelDamage,
+        damageRate,
       });
       const s = runTurn(s0, [{ actor: "a1", type: "skill", skillId: 3, target: "a1" }], mid);
       const e = s.events!.flat().flatMap((g) => g.effects).find((x) => x.kind === "heal");
       return e && "amount" in e ? e.amount : 0;
     };
-    expect(healed(60)).toBe(80);
-    expect(healed(60, ld)).toBe(40);
-    expect(healed(20, ld)).toBe(80);
+    expect(healed()).toBe(80);
+    expect(healed(0.5)).toBe(40);
   });
 });
