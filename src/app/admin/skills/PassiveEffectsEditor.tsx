@@ -55,6 +55,8 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 2, max_count: 3, target_category: "attack" };
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
+    case "status_damage":
+      return { ...EMPTY, effect_type: type, stat: null, value: 50, status_effect_id: statusEffects.find((s) => s.effect_type !== "stat_down")?.id ?? null };
     case "endure":
       return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects.find((s) => s.effect_type === "endure")?.id ?? null };
     default:
@@ -89,7 +91,8 @@ function TargetPicker({
             ? "category"
             : "all";
   // 「戦う」（通常攻撃）を選べるのは、威力の変化と複数回ヒットだけ（消費 MP・付与率は「戦う」にはない）
-  const canFight = p.effect_type === "skill_power" || p.effect_type === "multi_hit" || p.effect_type === "crit_rate" || p.effect_type === "accuracy";
+  const canFight =
+    p.effect_type === "skill_power" || p.effect_type === "multi_hit" || p.effect_type === "crit_rate" || p.effect_type === "accuracy" || p.effect_type === "status_damage";
   const none = { target_skill_id: null, target_element_id: null, target_category: null, skill_type_id: null };
   return (
     <span className="flex items-center gap-1">
@@ -425,6 +428,23 @@ export function PassiveEffectsEditor({
                 </span>
               </>
             )}
+            {p.effect_type === "status_damage" && (
+              <>
+                <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
+                  {statusEffects
+                    .filter((s) => s.effect_type !== "stat_down")
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                </select>
+                <span className="text-xs opacity-70">の相手へのダメージ</span>
+                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <span>%</span>
+                <span className="w-full text-xs opacity-60">
+                  相手がその状態異常にかかっていれば、最終的なダメージにかける（+50 なら 1.5 倍。いくつも当てはまれば % を足し合わせ、特技の倍率とは掛け算）。マイナスで減る。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む。ステータスダウン（段階）は選べない
+                </span>
+              </>
+            )}
             {p.effect_type === "skill_chance" && (
               <>
                 <span className="text-xs opacity-70">付与率に</span>
@@ -442,7 +462,8 @@ export function PassiveEffectsEditor({
             p.effect_type === "skill_chance" ||
             p.effect_type === "multi_hit" ||
             p.effect_type === "crit_rate" ||
-            p.effect_type === "accuracy") && (
+            p.effect_type === "accuracy" ||
+            p.effect_type === "status_damage") && (
             <TargetPicker p={p} onChange={(np) => update(i, np)} skills={skills} elements={elements} skillTypes={skillTypes} />
           )}
           <p className="text-xs opacity-70">→ {describePassive({ ...p, skill_id: 0 }, names)}</p>

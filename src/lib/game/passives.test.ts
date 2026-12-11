@@ -308,3 +308,21 @@ describe("属性・特技のタイプへの耐性（段階）", () => {
     expect(applyPassiveResist({ "1": "normal" }, [row({ effect_type: "status_resist_step", status_effect_id: 1, value: 2 })], "element_resist", [1])).toEqual({ "1": "normal" });
   });
 });
+
+describe("状態異常の相手へのダメージ（status_damage）", () => {
+  it("かかっている状態異常の % を足し合わせ、対象を絞れる", async () => {
+    const { statusDamageRate } = await import("./passives");
+    const mods = skillModsOf([
+      row({ effect_type: "status_damage", status_effect_id: 30, value: 50 }),
+      row({ effect_type: "status_damage", status_effect_id: 31, value: 30 }),
+      row({ effect_type: "status_damage", status_effect_id: 30, value: 20, target_category: "heal" }),
+    ]);
+    const fire = { id: 1, element_id: 1, category: "attack" };
+    expect(statusDamageRate(mods, fire, {})).toBe(1);
+    expect(statusDamageRate(mods, fire, { "30": {}, "31": {} })).toBe(1.8);
+    expect(statusDamageRate(mods, { id: 0, element_id: null, category: "attack" }, { "30": {} })).toBe(1.5);
+    expect(describePassive(row({ effect_type: "status_damage", status_effect_id: 30, value: 50 }), { statusEffects: { "30": "眠り" } })).toBe(
+      "眠りの相手へのすべての特技と「戦う」のダメージ +50%",
+    );
+  });
+});

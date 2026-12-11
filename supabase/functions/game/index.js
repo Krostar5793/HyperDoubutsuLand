@@ -28,6 +28,10 @@ function matchesWithFight(m, skill) {
 function critBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
+function statusDamageRate(mods, skill, ailments) {
+  const pct = (mods ?? []).filter((m) => m.kind === "status" && m.statusId !== void 0 && ailments?.[String(m.statusId)] && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+  return Math.max(0, (100 + pct) / 100);
+}
 function accuracyBonus(mods, skill) {
   return (mods ?? []).filter((m) => m.kind === "accuracy" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
 }
@@ -113,7 +117,15 @@ function stepResist(level, n) {
   return stepResistDetail(level, n).level;
 }
 function skillModsOf(passives) {
-  const kinds = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit", accuracy: "accuracy" };
+  const kinds = {
+    skill_mp: "mp",
+    skill_power: "power",
+    skill_chance: "chance",
+    multi_hit: "hits",
+    crit_rate: "crit",
+    accuracy: "accuracy",
+    status_damage: "status"
+  };
   return passives.filter((p) => p.effect_type in kinds).map((p) => ({
     kind: kinds[p.effect_type],
     mode: p.mode === "fixed" ? "fixed" : "percent",
@@ -122,7 +134,8 @@ function skillModsOf(passives) {
     ...p.target_element_id !== null ? { elementId: p.target_element_id } : {},
     ...p.target_category !== null ? { category: p.target_category } : {},
     ...p.skill_type_id != null ? { typeId: p.skill_type_id } : {},
-    ...p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}
+    ...p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {},
+    ...p.effect_type === "status_damage" && p.status_effect_id !== null ? { statusId: p.status_effect_id } : {}
   }));
 }
 function modMatches(mod, skill) {
@@ -203,7 +216,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -405,6 +418,9 @@ function statCurveValue(curve, value) {
 }
 function statusBonusRate(skill, target) {
   return (skill.statusBonus ?? []).reduce((r, b) => target.ailments?.[String(b.statusId)] ? r * Math.max(0, b.percent) / 100 : r, 1);
+}
+function statusRateOf(actor, target, skill) {
+  return statusBonusRate(skill, target) * statusDamageRate(actor.skillMods, skill, target.ailments);
 }
 var hasCurve = (skill) => (skill.statCurve?.length ?? 0) > 0;
 function typeFactor(s, target, skill) {
@@ -964,7 +980,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1223,7 +1239,7 @@ function healAmount(actor, skill) {
   return effectiveStat(actor, skill.attack_stat) * (modifiedPower(actor.skillMods, skill) / 100);
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);

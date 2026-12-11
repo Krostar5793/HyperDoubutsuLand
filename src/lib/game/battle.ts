@@ -1,4 +1,4 @@
-import { accuracyBonus, chanceBonus, critBonus, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, powerRate, rollCount, type CountSpec, type SkillMod } from "./passives";
+import { accuracyBonus, chanceBonus, critBonus, statusDamageRate, hitSpecOf, stepResist, modifiedMpCost, modifiedPower, powerRate, rollCount, type CountSpec, type SkillMod } from "./passives";
 import { resolveHit, type Combatant } from "./hit";
 import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
@@ -100,6 +100,11 @@ export function statCurveValue(curve: StatCurve, value: number): number {
 /** 相手の状態異常によるダメージの倍率（statusBonus のうち、相手がかかっているものを掛け算） */
 export function statusBonusRate(skill: Pick<SkillDef, "statusBonus">, target: Pick<Fighter, "ailments">): number {
   return (skill.statusBonus ?? []).reduce((r, b) => (target.ailments?.[String(b.statusId)] ? (r * Math.max(0, b.percent)) / 100 : r), 1);
+}
+
+/** 状態異常の相手へのダメージの倍率: 特技の倍率 × 使い手のパッシブ特技・装備の倍率 */
+function statusRateOf(actor: Fighter, target: Fighter, skill: SkillDef): number {
+  return statusBonusRate(skill, target) * statusDamageRate(actor.skillMods, skill, target.ailments);
 }
 
 /** 特技の基礎の量: 区間があればそこから、なければ ステータス × 威力 ÷ 100（回復）。攻撃は baseDamage を使う */
@@ -1108,7 +1113,7 @@ function applySkillTo(
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
+    let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1456,7 +1461,7 @@ function healAmount(actor: Fighter, skill: SkillDef): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusBonusRate(skill, target);
+  let base = attackAmount(actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

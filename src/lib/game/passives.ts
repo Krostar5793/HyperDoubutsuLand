@@ -29,7 +29,7 @@ export type PassiveRow = {
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
 export type SkillMod = {
-  kind: "mp" | "power" | "chance" | "hits" | "crit" | "accuracy";
+  kind: "mp" | "power" | "chance" | "hits" | "crit" | "accuracy" | "status";
   mode: "percent" | "fixed";
   value: number;
   skillId?: number;
@@ -37,6 +37,8 @@ export type SkillMod = {
   category?: string;
   /** 特技のタイプ（Skill_Types.id） */
   typeId?: number;
+  /** status のみ: 相手がこの状態異常にかかっていればダメージ +value % */
+  statusId?: number;
   /** hits のみ: 最小・最大回数（value は追加の確率 %） */
   min?: number;
   max?: number;
@@ -80,6 +82,18 @@ function matchesWithFight(m: SkillMod, skill: SkillRef) {
 /** 会心率に足すポイント（パッシブ特技・装備。「戦う」も すべて・攻撃 のときに含む） */
 export function critBonus(mods: SkillMod[] | undefined, skill: SkillRef) {
   return (mods ?? []).filter((m) => m.kind === "crit" && matchesWithFight(m, skill)).reduce((s, m) => s + m.value, 0);
+}
+
+/**
+ * 状態異常の相手へのダメージの倍率（パッシブ特技・装備の status_damage）。
+ * 相手がかかっている状態異常の % を足し合わせる（+50 と +30 なら 1.8 倍。0 より下がらない）。
+ * 対象は会心率と同じ（「戦う」も すべて・攻撃 のときに含む）
+ */
+export function statusDamageRate(mods: SkillMod[] | undefined, skill: SkillRef, ailments: Record<string, unknown> | undefined) {
+  const pct = (mods ?? [])
+    .filter((m) => m.kind === "status" && m.statusId !== undefined && ailments?.[String(m.statusId)] && matchesWithFight(m, skill))
+    .reduce((s, m) => s + m.value, 0);
+  return Math.max(0, (100 + pct) / 100);
 }
 
 /** 命中率に足すポイント（パッシブ特技・装備。対象は会心率と同じ。「戦う」も すべて・攻撃 のときに含む） */
@@ -252,7 +266,15 @@ export function stepResist(level: ResistanceLevelCode, n: number): ResistanceLev
 }
 
 export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
-  const kinds: Record<string, SkillMod["kind"]> = { skill_mp: "mp", skill_power: "power", skill_chance: "chance", multi_hit: "hits", crit_rate: "crit", accuracy: "accuracy" };
+  const kinds: Record<string, SkillMod["kind"]> = {
+    skill_mp: "mp",
+    skill_power: "power",
+    skill_chance: "chance",
+    multi_hit: "hits",
+    crit_rate: "crit",
+    accuracy: "accuracy",
+    status_damage: "status",
+  };
   return passives
     .filter((p) => p.effect_type in kinds)
     .map((p) => ({
@@ -264,6 +286,7 @@ export function skillModsOf(passives: PassiveRow[]): SkillMod[] {
       ...(p.target_category !== null ? { category: p.target_category } : {}),
       ...(p.skill_type_id != null ? { typeId: p.skill_type_id } : {}),
       ...(p.effect_type === "multi_hit" ? { min: specOf(p).min, max: specOf(p).max } : {}),
+      ...(p.effect_type === "status_damage" && p.status_effect_id !== null ? { statusId: p.status_effect_id } : {}),
     }));
 }
 
@@ -397,7 +420,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -443,6 +466,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   evasion: "回避率",
   damage_taken: "被ダメージ減少",
   endure: "死に至るダメージで生き残る",
+  status_damage: "状態異常の相手へのダメージ",
   crit_rate: "会心率",
   accuracy: "命中率",
   multi_action: "複数回行動",
@@ -509,12 +533,14 @@ export function describePassive(
       return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
     case "endure":
       return `死に至るダメージを受けても HP 1 で生き残る（${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}。戦闘ごとに 1 回）`;
+    case "status_damage":
     case "crit_rate":
     case "accuracy": {
       const who =
         p.target_skill_id === null && p.target_element_id === null && p.skill_type_id == null && (p.target_category ?? "attack") === "attack"
           ? `${target}と「戦う」`
           : target;
+      if (p.effect_type === "status_damage") return `${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}の相手への${who}のダメージ ${sign(v)}%`;
       return `${who}の${p.effect_type === "accuracy" ? "命中率" : "会心率"} ${sign(v)}%`;
     }
     case "multi_action":

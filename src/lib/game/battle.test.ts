@@ -1107,3 +1107,31 @@ describe("状態異常の相手へのダメージ倍率", () => {
     expect([dealt(false), dealt(true)]).toEqual([18, 37]);
   });
 });
+
+describe("状態異常の相手へのダメージ（パッシブ特技・装備）", () => {
+  const sleepDef = { id: 30, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3 } as StatusEffectDef;
+  const dealt = (mods: FighterInput["skillMods"], sick: boolean, cmd: "fight" | "skill", skill: SkillDef = { ...fire, id: 23, element_id: null, mp_cost: 0 }) => {
+    const s0 = createBattle({
+      allies: [ally(1, { skillIds: [skill.id], skillMods: mods })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }) })],
+      skills: [skill],
+      statusEffects: [sleepDef],
+      boss: false,
+    });
+    if (sick) s0.fighters.find((f) => f.key === "e1")!.ailments = { "30": { turns: 3 } };
+    const s = runTurn(s0, [cmd === "fight" ? { actor: "a1", type: "fight", target: "e1" } : { actor: "a1", type: "skill", skillId: skill.id, target: "e1" }], mid);
+    return 999 - s.fighters.find((f) => f.key === "e1")!.hp;
+  };
+  const plus100 = [{ kind: "status" as const, mode: "percent" as const, value: 100, statusId: 30 }];
+
+  it("「すべての特技」なら特技にも「戦う」にもかかり、かかっていない相手には変わらない", () => {
+    expect([dealt(plus100, false, "skill"), dealt(plus100, true, "skill")]).toEqual([18, 37]);
+    expect([dealt(plus100, false, "fight"), dealt(plus100, true, "fight")]).toEqual([25, 50]);
+  });
+
+  it("特技の倍率とは掛け算", () => {
+    const sk: SkillDef = { ...fire, id: 24, element_id: null, mp_cost: 0, statusBonus: [{ statusId: 30, percent: 200 }] };
+    // 18.9 × 2 × 2 = 75.6 → 75
+    expect(dealt(plus100, true, "skill", sk)).toBe(75);
+  });
+});
