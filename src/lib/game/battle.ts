@@ -291,6 +291,12 @@ export type StatusEffectDef = {
 /** かかっている状態異常（name はカードに出すため。残りターンは null なら治るまで） */
 export type StatusTrigger = { when: "attack" | "counter"; statusId: number; chance: number; typeId: number | null };
 
+/**
+ * カウンター（パッシブ特技・装備）: typeId のタイプの攻撃（null ならすべての攻撃。「戦う」も含む）を受けたあと、攻撃してきた相手に
+ * 「戦う」で反撃する。威力は fixed: power / mirror: 相手の攻撃の威力 / range: min〜max からランダム
+ */
+export type CounterDef = { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number };
+
 export type Ailment = { turns: number | null; stages?: number; name?: string };
 
 export type Fighter = {
@@ -351,6 +357,8 @@ export type Fighter = {
    * typeId が null ならすべての攻撃（「戦う」も含む）。chance は付与率（%）
    */
   statusTriggers?: StatusTrigger[];
+  /** パッシブ特技・装備のカウンター（最初に当てはまる 1 つだけ発動） */
+  counters?: CounterDef[];
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
@@ -1112,7 +1120,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       // 混乱の攻撃は、味方も含めた相手（adjustForAilments が決める）
       const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
       // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
-      const outcome = { hit: false, dealt: 0 };
+      const outcome = { hit: false, dealt: 0, struck: [] as Fighter[] };
       for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
         // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
         const t = substituteFor(s, actor, aimed, skill, log);
@@ -1132,6 +1140,8 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       }
       const cond = skill.self?.condition ?? "always";
       if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
+      // カウンター: 攻撃を受けた相手が、攻撃のあとで反撃する
+      runCounters(s, actor, skill, outcome.struck, log, random);
     }
   }
 }
@@ -1195,8 +1205,8 @@ function applySkillTo(
   skill: SkillDef,
   log: Recorder,
   random: () => number,
-  /** 当たったか・与えたダメージの合計（自分以外が受けたぶん）を書き込む */
-  outcome: { hit: boolean; dealt: number } = { hit: false, dealt: 0 },
+  /** 当たったか・与えたダメージの合計（自分以外が受けたぶん）・攻撃を受けた相手（カウンター用）を書き込む */
+  outcome: { hit: boolean; dealt: number; struck?: Fighter[] } = { hit: false, dealt: 0 },
 ) {
   if (random() * 100 >= hitRateOf(actor, target, skill)) {
     log.push(`${target.name} には当たらなかった。`);
@@ -1258,6 +1268,7 @@ function applySkillTo(
     });
     // 攻撃が相手に当たったら: 自分の「攻撃で状態異常」→ 相手に、相手の「反撃で状態異常」→ 自分に
     if (landed) runStatusTriggers(s, actor, target, skill, log, random);
+    if (landed && outcome.struck && !outcome.struck.includes(target)) outcome.struck.push(target);
   }
 
   // 付与する効果（ステータスダウンなど）
@@ -1315,6 +1326,34 @@ function runStatusTriggers(s: BattleState, actor: Fighter, target: Fighter, skil
   for (const t of target.statusTriggers ?? []) {
     if (t.when === "counter" && triggerMatches(t, skill) && !actor.fainted) inflictStatus(s, target, actor, t, log, random);
   }
+}
+
+/**
+ * カウンター: 攻撃（攻撃の特技・「戦う」）を受けた相手が、攻撃し終わった actor に「戦う」で反撃する（攻撃 1 回につき 1 回）。
+ * 倒れた・場にいない・麻痺や眠りで動けない・同じ側（混乱など）のときは反撃しない。カウンターへのカウンターはない
+ */
+function runCounters(s: BattleState, actor: Fighter, skill: SkillDef, struck: Fighter[], log: Recorder, random: () => number) {
+  if (skill.category !== "attack") return;
+  for (const t of struck) {
+    if (actor.fainted || t.fainted || !t.onField || t.side === actor.side) continue;
+    if (hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
+    const c = (t.counters ?? []).find((x) => x.typeId === null || x.typeId === (skill.typeId ?? null));
+    if (!c) continue;
+    const power = counterPower(c, skill, random);
+    log.begin(t.key, "カウンター");
+    log.push(`${t.name} のカウンター！`);
+    applySkillTo(s, t, actor, { ...FIGHT, name: "カウンター", power }, log, random);
+  }
+}
+
+/** カウンターの威力（指定 / 相手の攻撃の威力 / 範囲からランダム） */
+export function counterPower(c: CounterDef, skill: Pick<SkillDef, "power">, random: () => number): number {
+  if (c.mode === "mirror") return Math.max(0, skill.power);
+  if (c.mode === "range") {
+    const min = Math.min(c.min, c.max);
+    return min + Math.floor(random() * (Math.max(c.min, c.max) - min + 1));
+  }
+  return c.power;
 }
 
 /** giver が recipient に状態異常をかける（付与率 chance %。recipient の状態異常への耐性で判定。反射なら跳ね返る） */

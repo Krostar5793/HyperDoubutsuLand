@@ -1353,3 +1353,49 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(order(slow, [{ actor: "a1", type: "skill", skillId: 23, target: "b1" }])[0]).toBe("b1");
   });
 });
+
+describe("カウンター（パッシブ特技・装備）", () => {
+  const typed: SkillDef = { ...fire, id: 30, name: "きりさく", attack_stat: "atk", defense_stat: "def", power: 200, mp_cost: 0, element_id: null, typeId: 5 };
+  const make = (counters: FighterInput["counters"], o: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ hp: 999, spd: 1 }), counters, ...o })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 50 }), skillIds: [30] })],
+      skills: [fire, typed],
+      statusEffects: effects,
+      boss: false,
+      pvp: true,
+    });
+  const foeHp = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!.hp;
+  const run = (st: ReturnType<typeof make>, c: Parameters<typeof runTurn>[3]) => runTurn(st, [{ actor: "a1", type: "defend" }], mid, c);
+
+  it("当てはまるタイプの攻撃を受けたあとに反撃する。タイプ違いは反撃しない", () => {
+    const counters = [{ typeId: 5, mode: "fixed" as const, power: 100, min: 0, max: 0 }];
+    const t = run(make(counters), [{ actor: "e1", type: "skill", skillId: 30, target: "a1" }]);
+    expect(foeHp(t)).toBeLessThan(999);
+    expect(t.log[0].join()).toContain("味方1 のカウンター！");
+    // 「戦う」（タイプなし）では反撃しない
+    const t2 = run(make(counters), [{ actor: "e1", type: "fight", target: "a1" }]);
+    expect(foeHp(t2)).toBe(999);
+  });
+
+  it("威力: 指定・相手の攻撃と同じ・範囲からランダム", () => {
+    const dealt = (c: NonNullable<FighterInput["counters"]>[number]) =>
+      999 - foeHp(run(make([c]), [{ actor: "e1", type: "skill", skillId: 30, target: "a1" }]));
+    const fixed100 = dealt({ typeId: null, mode: "fixed", power: 100, min: 0, max: 0 });
+    const fixed200 = dealt({ typeId: null, mode: "fixed", power: 200, min: 0, max: 0 });
+    expect(fixed200).toBeGreaterThan(fixed100);
+    // 相手の「きりさく」は威力 200
+    expect(dealt({ typeId: null, mode: "mirror", power: 0, min: 0, max: 0 })).toBe(fixed200);
+    // 範囲 100〜300 で、乱数 0.5 なら 200
+    expect(dealt({ typeId: null, mode: "range", power: 0, min: 100, max: 300 })).toBe(fixed200);
+  });
+
+  it("眠っていると反撃しない", () => {
+    const st = make([{ typeId: null, mode: "fixed", power: 100, min: 0, max: 0 }]);
+    const sleepDef: StatusEffectDef = { id: 50, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3, chance: 0 };
+    st.statusEffects[50] = sleepDef;
+    st.fighters.find((f) => f.key === "a1")!.ailments = { "50": { turns: 3, name: "眠り" } };
+    const t = runTurn(st, [], mid, [{ actor: "e1", type: "fight", target: "a1" }]);
+    expect(foeHp(t)).toBe(999);
+  });
+});

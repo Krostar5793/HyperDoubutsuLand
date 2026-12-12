@@ -43,6 +43,15 @@ function statusTriggersOf(passives) {
     typeId: p.skill_type_id ?? null
   }));
 }
+function countersOf(passives) {
+  return passives.filter((p) => p.effect_type === "counter").map((p) => ({
+    typeId: p.skill_type_id ?? null,
+    mode: p.mode === "mirror" || p.mode === "range" ? p.mode : "fixed",
+    power: num(p.value),
+    min: p.min_count ?? 100,
+    max: p.max_count ?? p.min_count ?? 100
+  }));
+}
 function endureStatusOf(passives) {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
 }
@@ -951,7 +960,7 @@ function act(s, actor, c, log, random, extra = false) {
       const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
       if (hits > 1) log.push(`${hits} 回連続！`);
       const forced = c.anyTarget && c.target ? get(s, c.target) : void 0;
-      const outcome = { hit: false, dealt: 0 };
+      const outcome = { hit: false, dealt: 0, struck: [] };
       for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
         const t = substituteFor(s, actor, aimed, skill, log);
         for (let i = 0; i < hits; i++) {
@@ -969,6 +978,7 @@ function act(s, actor, c, log, random, extra = false) {
       }
       const cond = skill.self?.condition ?? "always";
       if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
+      runCounters(s, actor, skill, outcome.struck, log, random);
     }
   }
 }
@@ -1065,6 +1075,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       }
     });
     if (landed) runStatusTriggers(s, actor, target, skill, log, random);
+    if (landed && outcome.struck && !outcome.struck.includes(target)) outcome.struck.push(target);
   }
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
@@ -1108,6 +1119,27 @@ function runStatusTriggers(s, actor, target, skill, log, random) {
   for (const t of target.statusTriggers ?? []) {
     if (t.when === "counter" && triggerMatches(t, skill) && !actor.fainted) inflictStatus(s, target, actor, t, log, random);
   }
+}
+function runCounters(s, actor, skill, struck, log, random) {
+  if (skill.category !== "attack") return;
+  for (const t of struck) {
+    if (actor.fainted || t.fainted || !t.onField || t.side === actor.side) continue;
+    if (hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
+    const c = (t.counters ?? []).find((x) => x.typeId === null || x.typeId === (skill.typeId ?? null));
+    if (!c) continue;
+    const power = counterPower(c, skill, random);
+    log.begin(t.key, "カウンター");
+    log.push(`${t.name} のカウンター！`);
+    applySkillTo(s, t, actor, { ...FIGHT, name: "カウンター", power }, log, random);
+  }
+}
+function counterPower(c, skill, random) {
+  if (c.mode === "mirror") return Math.max(0, skill.power);
+  if (c.mode === "range") {
+    const min = Math.min(c.min, c.max);
+    return min + Math.floor(random() * (Math.max(c.min, c.max) - min + 1));
+  }
+  return c.power;
 }
 function inflictStatus(s, giver, recipient, t, log, random) {
   const def = s.statusEffects[t.statusId];
@@ -1838,6 +1870,7 @@ async function buildFighters(supabase, units) {
       damageTaken: damageTakenRateOf(k.passives),
       endure: endureStatusOf(k.passives),
       statusTriggers: statusTriggersOf(k.passives),
+      counters: countersOf(k.passives),
       passiveSkillIds: k.passive
     };
   });

@@ -59,6 +59,8 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 2, max_count: 3, target_category: "attack" };
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
+    case "counter":
+      return { ...EMPTY, effect_type: type, stat: null, mode: "fixed", value: 100, min_count: 50, max_count: 150, skill_type_id: null };
     case "attack_status":
     case "counter_status":
       return { ...EMPTY, effect_type: type, stat: null, value: 30, status_effect_id: statusEffects[0]?.id ?? null, skill_type_id: skillTypes[0]?.id ?? null };
@@ -491,6 +493,76 @@ export function PassiveEffectsEditor({
                 <span>%</span>
                 <span className="w-full text-xs opacity-60">
                   攻撃のダメージが相手に当たるたびに判定（複数回ヒットならヒットごと。外れた・無効・吸収・反射されたときは起こらない）。かかるかどうかは受ける側の状態異常への耐性で決まる（反射なら跳ね返る）
+                </span>
+              </>
+            )}
+            {p.effect_type === "counter" && (
+              <>
+                <select
+                  value={p.skill_type_id ?? ""}
+                  onChange={(e) => update(i, { ...p, skill_type_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                >
+                  <option value="">すべての攻撃（「戦う」も含む）</option>
+                  {skillTypes.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}タイプの特技</option>
+                  ))}
+                </select>
+                <span className="text-xs opacity-70">で攻撃されたら、威力</span>
+                <select
+                  value={p.mode === "mirror" || p.mode === "range" ? p.mode : "fixed"}
+                  onChange={(e) =>
+                    update(i, {
+                      ...p,
+                      mode: e.target.value,
+                      value: e.target.value === "fixed" ? (Number(p.value) || 100) : p.value,
+                      min_count: p.min_count ?? 50,
+                      max_count: p.max_count ?? 150,
+                    })
+                  }
+                  className={box}
+                >
+                  <option value="fixed">指定した威力</option>
+                  <option value="mirror">相手の攻撃と同じ威力</option>
+                  <option value="range">範囲からランダム</option>
+                </select>
+                {(p.mode === "fixed" || (p.mode !== "mirror" && p.mode !== "range")) && (
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={Number(p.value ?? 100)}
+                    onChange={(e) => update(i, { ...p, value: Math.min(1000, Math.max(1, Math.trunc((num(e.target.value) || 100)))) })}
+                    className={`${box} w-20`}
+                  />
+                )}
+                {p.mode === "range" && (
+                  <>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={p.min_count ?? 50}
+                      onChange={(e) => {
+                        const min = Math.min(1000, Math.max(1, Math.trunc((num(e.target.value) || 1))));
+                        update(i, { ...p, min_count: min, max_count: Math.max(min, p.max_count ?? min) });
+                      }}
+                      className={`${box} w-20`}
+                    />
+                    <span>〜</span>
+                    <input
+                      type="number"
+                      min={p.min_count ?? 1}
+                      max={1000}
+                      value={p.max_count ?? 150}
+                      onChange={(e) => update(i, { ...p, max_count: Math.min(1000, Math.max(p.min_count ?? 1, Math.trunc((num(e.target.value) || 1)))) })}
+                      className={`${box} w-20`}
+                    />
+                  </>
+                )}
+                <span className="text-xs opacity-70">で反撃する</span>
+                <span className="w-full text-xs opacity-60">
+                  攻撃を受けて（当たって）ダメージを受けたあと、攻撃してきた相手に「戦う」（攻撃と防御で計算。威力 100 で通常攻撃と同じ）で反撃する。攻撃 1 回につき 1 回（複数回ヒット・全体攻撃でも 1 回）。外れた・無効・吸収・反射したとき、倒れた・麻痺や眠りで動けないときは反撃しない。カウンターへのカウンターはない。いくつも持っていれば最初に当てはまる 1 つだけ。「相手の攻撃と同じ威力」は、相手の特技の威力（「戦う」なら 100）
                 </span>
               </>
             )}

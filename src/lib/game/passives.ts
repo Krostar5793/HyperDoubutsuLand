@@ -122,6 +122,22 @@ export function statusTriggersOf(passives: PassiveRow[]): { when: "attack" | "co
     }));
 }
 
+/**
+ * カウンター（counter）: skill_type_id のタイプ（null ならすべての攻撃）を受けたら「戦う」で反撃する。
+ * 威力は mode で: fixed（value）/ mirror（相手の攻撃の威力）/ range（min_count〜max_count からランダム）
+ */
+export function countersOf(passives: PassiveRow[]): { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number }[] {
+  return passives
+    .filter((p) => p.effect_type === "counter")
+    .map((p) => ({
+      typeId: p.skill_type_id ?? null,
+      mode: p.mode === "mirror" || p.mode === "range" ? p.mode : "fixed",
+      power: num(p.value),
+      min: p.min_count ?? 100,
+      max: p.max_count ?? p.min_count ?? 100,
+    }));
+}
+
 /** 生き残る（endure）: 最初の 1 つの「生き残る状態」の id（なければ null）。発動は 1 回の戦闘で 1 回まで */
 export function endureStatusOf(passives: PassiveRow[]): number | null {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
@@ -494,6 +510,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   status_damage: "状態異常の相手へのダメージ",
   attack_status: "攻撃で状態異常を与える",
   counter_status: "攻撃されたら状態異常を与える",
+  counter: "カウンター（攻撃されたら反撃する）",
   crit_rate: "会心率",
   accuracy: "命中率",
   multi_action: "複数回行動",
@@ -562,6 +579,16 @@ export function describePassive(
       return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
     case "endure":
       return `死に至るダメージを受けても HP 1 で生き残る（${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}。戦闘ごとに 1 回）`;
+    case "counter": {
+      const by = p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプの特技` : "攻撃（「戦う」も含む）";
+      const power =
+        p.mode === "mirror"
+          ? "相手の攻撃と同じ威力"
+          : p.mode === "range"
+            ? `威力 ${p.min_count ?? 100}〜${p.max_count ?? p.min_count ?? 100}（ランダム）`
+            : `威力 ${v}`;
+      return `${by}を受けたら、攻撃してきた相手に反撃（${power}）`;
+    }
     case "attack_status":
     case "counter_status": {
       const by = p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプの特技` : "攻撃（「戦う」も含む）";
