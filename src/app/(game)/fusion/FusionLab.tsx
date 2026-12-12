@@ -6,7 +6,8 @@ import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { FUSION } from "@/lib/game/fusion";
 import { RANKS } from "@/lib/game/ranks";
 import { STATS } from "@/lib/game/growth";
-import { applyPassiveStats } from "@/lib/game/passives";
+import { applyPassiveStats, describePassive } from "@/lib/game/passives";
+import type { PassiveNames } from "@/lib/game/equipment";
 import type { FusionPreview } from "@/lib/game/fusion-server";
 import { STAT_LABELS } from "@/lib/game/names";
 import { fuseAction, previewFusionAction } from "./actions";
@@ -57,10 +58,13 @@ const KIND_LABEL = { normal: "", rankup: "ランクアップ", recipe: "特別�
 export function FusionLab({
   monsters,
   elementNames,
+  passiveNames,
   initial,
 }: {
   monsters: LabMonster[];
   elementNames: Record<string, string>;
+  /** パッシブ特技の効果の説明に使う名前 */
+  passiveNames?: PassiveNames;
   /** 検索合成で選んだ親と子（最初から選んだ状態で開く） */
   initial?: { parents: [string, string]; child: number } | null;
 }) {
@@ -292,18 +296,34 @@ export function FusionLab({
                 <p className="mb-2 text-xs opacity-70">
                   両親の特技と、{chosen.name} の初期の特技から選べます。1 つも選ばなければ、初期の特技になります。
                 </p>
-                <ul className="grid grid-cols-2 gap-1">
+                <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                   {learnable.map((s) => (
                     <li key={s.id}>
-                      <label className="flex items-center gap-2 rounded border border-black/10 px-2 py-1 text-sm dark:border-white/15">
-                        <input type="checkbox" checked={skills.includes(s.id)} onChange={() => toggleSkill(s.id)} />
-                        <span className="flex-1">
-                          {s.name}
-                          {chosen.defaultSkillIds.includes(s.id) && (
-                            <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800 dark:bg-sky-900/50 dark:text-sky-200">初期</span>
+                      <label
+                        className={`flex h-full items-start gap-2 rounded border px-2 py-1 text-sm ${
+                          skills.includes(s.id) ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40" : "border-black/10 dark:border-white/15"
+                        }`}
+                      >
+                        <input type="checkbox" className="mt-1" checked={skills.includes(s.id)} onChange={() => toggleSkill(s.id)} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1">
+                            {s.passive && <span className="rounded bg-violet-100 px-1 text-[10px] text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>}
+                            <span className="font-semibold">{s.name}</span>
+                            {chosen.defaultSkillIds.includes(s.id) && (
+                              <span className="rounded bg-sky-100 px-1 text-[10px] text-sky-800 dark:bg-sky-900/50 dark:text-sky-200">初期</span>
+                            )}
+                            <span className="ml-auto text-xs opacity-60">
+                              {!s.passive && s.mpCost !== undefined && `MP ${s.mpCost} / `}
+                              {s.slotCost}枠
+                            </span>
+                          </span>
+                          {s.description && <span className="block text-xs opacity-70">{s.description}</span>}
+                          {s.passive && passiveNames && (preview.skillPassives[s.id]?.length ?? 0) > 0 && (
+                            <span className="block text-xs text-violet-700 dark:text-violet-300">
+                              {preview.skillPassives[s.id].map((p) => describePassive(p, passiveNames)).join(" / ")}
+                            </span>
                           )}
                         </span>
-                        <span className="text-xs opacity-60">{s.slotCost}枠</span>
                       </label>
                     </li>
                   ))}

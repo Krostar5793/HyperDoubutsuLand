@@ -5,6 +5,7 @@ import { GameScreen } from "@/components/stage/GameScreen";
 import { FUSION } from "@/lib/game/fusion";
 import { useState } from "react";
 import { Loaded, useLoad, useSession } from "@/lib/session";
+import { loadPassiveNames } from "@/lib/game/equipment";
 import { FusionLab, type LabMonster } from "./FusionLab";
 import { FusionSearch } from "./FusionSearch";
 
@@ -19,13 +20,14 @@ function FusionContent() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [picked, setPicked] = useState<{ parents: [string, string]; child: number } | null>(null);
   const state = useLoad(async (supabase) => {
-    const [{ data: monsters, error }, { data: elements }] = await Promise.all([
+    const [{ data: monsters, error }, { data: elements }, passiveNames] = await Promise.all([
       supabase
         .from("Player_Monsters")
         .select("id, nickname, level, party_slot, in_storage, species:Monster_Species(id, name, rank, image_path, element_id)")
         .eq("owner_id", user.id)
         .order("level", { ascending: false }),
       supabase.from("Elements").select("id, name"),
+      loadPassiveNames(supabase),
     ]);
     if (error) throw new Error(error.message);
     const elementName = new Map((elements ?? []).map((e) => [e.id, e.name]));
@@ -40,7 +42,7 @@ function FusionContent() {
       level: m.level,
       place: m.in_storage ? "預り所" : m.party_slot === null ? "控え" : m.party_slot <= 4 ? "バトル" : "スタンバイ",
     }));
-    return { list, elementNames: Object.fromEntries(elementName) };
+    return { list, elementNames: Object.fromEntries(elementName), passiveNames };
   });
 
   return (
@@ -86,6 +88,7 @@ function FusionContent() {
                   key={picked ? `${picked.parents.join("-")}-${picked.child}` : "free"}
                   monsters={d.list}
                   elementNames={d.elementNames}
+                  passiveNames={d.passiveNames}
                   initial={picked}
                 />
               ) : (

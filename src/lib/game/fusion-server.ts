@@ -87,7 +87,16 @@ export type FusionPreview = {
     cost: { itemId: number; itemName: string; quantity: number; owned: number } | null;
   }[];
   /** 子が覚えられる特技の候補（両親の特技 fromParents と、候補の子の初期の特技 defaultSkillIds） */
-  skills: { id: number; name: string; slotCost: number; fromParents: boolean }[];
+  skills: {
+    id: number;
+    name: string;
+    slotCost: number;
+    fromParents: boolean;
+    /** 選ぶときに内容が分かるように: 説明・パッシブか・消費 MP（パッシブの効果は skillPassives） */
+    description?: string | null;
+    passive?: boolean;
+    mpCost?: number;
+  }[];
   /** 特技ごとのパッシブの効果（選んだ特技を考えたステータスを画面で出すため） */
   skillPassives: Record<number, PassiveRow[]>;
   bonus: { bestStat: string; growthRate: number; statBonus: Record<string, number> };
@@ -151,7 +160,7 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
   // 覚えられる特技: 両親の特技と、候補の子の初期の特技
   const passiveSkillIds = [...new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
   const skills = passiveSkillIds.length
-    ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", passiveSkillIds))
+    ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost").in("id", passiveSkillIds))
     : [];
   const passiveRows = passiveSkillIds.length
     ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order"))
@@ -166,7 +175,15 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
     skills: passiveSkillIds
       .map((id) => skills.find((s) => s.id === id))
       .filter((s): s is NonNullable<typeof s> => !!s)
-      .map((s) => ({ id: s.id, name: s.name ?? "特技", slotCost: s.slot_cost, fromParents: skillIds.includes(s.id) })),
+      .map((s) => ({
+        id: s.id,
+        name: s.name ?? "特技",
+        slotCost: s.slot_cost,
+        fromParents: skillIds.includes(s.id),
+        description: s.description ?? null,
+        passive: s.category === "passive",
+        mpCost: s.mp_cost,
+      })),
     bonus: { bestStat: bonus.bestStat, growthRate: bonus.growth_bonus[bonus.bestStat] ?? 0, statBonus: bonus.stat_bonus as Record<string, number> },
   };
 }

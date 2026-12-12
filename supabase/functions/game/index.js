@@ -2584,7 +2584,7 @@ async function previewFusion(supabase, userId, a, b) {
     for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
   }
   const passiveSkillIds = [.../* @__PURE__ */ new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
-  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", passiveSkillIds)) : [];
+  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost").in("id", passiveSkillIds)) : [];
   const passiveRows = passiveSkillIds.length ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order")) : [];
   const skillPassives = {};
   for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r);
@@ -2592,7 +2592,15 @@ async function previewFusion(supabase, userId, a, b) {
     skillPassives,
     error: err ?? (candidates.length === 0 ? "この 2 体の組み合わせで生まれるモンスターがいません" : null),
     candidates,
-    skills: passiveSkillIds.map((id) => skills.find((s) => s.id === id)).filter((s) => !!s).map((s) => ({ id: s.id, name: s.name ?? "特技", slotCost: s.slot_cost, fromParents: skillIds.includes(s.id) })),
+    skills: passiveSkillIds.map((id) => skills.find((s) => s.id === id)).filter((s) => !!s).map((s) => ({
+      id: s.id,
+      name: s.name ?? "特技",
+      slotCost: s.slot_cost,
+      fromParents: skillIds.includes(s.id),
+      description: s.description ?? null,
+      passive: s.category === "passive",
+      mpCost: s.mp_cost
+    })),
     bonus: { bestStat: bonus.bestStat, growthRate: bonus.growth_bonus[bonus.bestStat] ?? 0, statBonus: bonus.stat_bonus }
   };
 }
