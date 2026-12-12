@@ -38,6 +38,10 @@ export type SkillPayload = {
   status_bonus: { status_effect_id: number; percent: number }[];
   /** HP・MP を参照するとき: null なら今の値（減ると弱くなる）、数字なら最大値 × その % */
   stat_ref_percent: number | null;
+  /** 攻撃のみ: 身代わりを無視して、狙った相手に当たる */
+  ignore_substitute: boolean;
+  /** 行動の素早さの補正（%）。null なら補正なし（パッシブ特技・装備の補正が乗る） */
+  speed_mod: number | null;
 };
 
 /** 追加効果（to_self なら、使った本人にかける） */

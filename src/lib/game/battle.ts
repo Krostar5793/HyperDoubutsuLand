@@ -144,6 +144,10 @@ export type SkillDef = {
   self?: SelfEffects;
   /** 吸収: 相手に与えたダメージのこの % だけ、自分の HP を回復する（1 回使うごとに合計して 1 回） */
   drainPercent?: number | null;
+  /** 攻撃の特技: 身代わりを無視して、狙った相手に当たる */
+  ignoreSubstitute?: boolean;
+  /** 行動の素早さの補正（%。+50 なら素早さ 1.5 倍で順番を決める）。あればパッシブの補正（Fighter.actionSpeed）は使わない */
+  speedMod?: number | null;
 };
 
 /**
@@ -263,7 +267,7 @@ export type SkillBuff =
  *                この状態は消えて、triggerStatusIds の状態異常と triggerBuffs が自分にかかる（1 回の戦闘で 1 回まで）
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure";
+export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute";
 
 export type StatusEffectDef = {
   id: number;
@@ -333,6 +337,8 @@ export type Fighter = {
   autoOff?: number[];
   /** 攻撃の回避率（ポイント。パッシブ特技・装備）。攻撃の命中率からこのぶん引く */
   evasion?: number;
+  /** パッシブ特技・装備の行動の素早さの補正（%。合計）。補正のある特技を使うときは、特技の補正だけを使う */
+  actionSpeed?: number;
   /** 受けるダメージの倍率（パッシブ特技・装備の被ダメージ減少。なければ 1）。攻撃のダメージの最後にかける */
   damageTaken?: number;
   /** パッシブ特技・装備の「生き残る」: 生き残る状態（Status_Effects.id）。持っているだけで発動する */
@@ -746,6 +752,16 @@ export function normalizeCommands(s: BattleState, commands: Command[], side: Fig
   return result;
 }
 
+/**
+ * 行動の素早さの補正（%）。補正のある特技（speedMod）を使うならその値だけ（パッシブの補正は無視）、
+ * それ以外の行動（「戦う」・補正のない特技・アイテムなど）はパッシブ特技・装備の補正（actionSpeed）
+ */
+export function actionSpeedPercent(s: BattleState, f: Pick<Fighter, "actionSpeed">, c: Command): number {
+  const skill = c.type === "skill" ? skillOf(s, c.skillId) : undefined;
+  if (skill?.speedMod) return skill.speedMod;
+  return f.actionSpeed ?? 0;
+}
+
 const priority = (c: Command) => (c.type === "switch" || c.type === "defend" ? 0 : c.type === "item" ? 1 : 2);
 
 export function runTurn(
@@ -768,7 +784,11 @@ export function runTurn(
   ];
 
   const speedRoll = new Map(
-    commands.map((c) => [c.actor, effectiveStat(get(s, c.actor)!, "spd") * (1 - BATTLE.variance + random() * BATTLE.variance * 2)]),
+    commands.map((c) => {
+      const f = get(s, c.actor)!;
+      const rate = Math.max(0, 1 + actionSpeedPercent(s, f, c) / 100);
+      return [c.actor, effectiveStat(f, "spd") * rate * (1 - BATTLE.variance + random() * BATTLE.variance * 2)];
+    }),
   );
   commands.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor)! - speedRoll.get(a.actor)!);
 
@@ -882,7 +902,7 @@ function countDownAilments(s: BattleState, log: Recorder, random: () => number) 
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1093,7 +1113,9 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
       // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
       const outcome = { hit: false, dealt: 0 };
-      for (const t of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+      for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+        // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
+        const t = substituteFor(s, actor, aimed, skill, log);
         for (let i = 0; i < hits; i++) {
           if (t.fainted) break;
           applySkillTo(s, actor, t, skill, log, random, outcome);
@@ -1112,6 +1134,19 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
     }
   }
+}
+
+/**
+ * 身代わり: aimed と同じ側の場に「身代わり」の状態（substitute）の仲間がいれば、攻撃はその仲間が受ける。
+ * 攻撃の特技（「戦う」も）だけ。ignoreSubstitute の特技・身代わり本人を狙った攻撃・本人の攻撃は、そのまま
+ */
+function substituteFor(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef, log: Recorder): Fighter {
+  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (hasAilment(s, aimed, "substitute")) return aimed;
+  const cover = fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute"));
+  if (!cover) return aimed;
+  log.push(`${cover.name} が ${aimed.name} の身代わりになった！`);
+  return cover;
 }
 
 /** 状態異常を自分にかける（耐性・反射はなし） */
@@ -1648,6 +1683,8 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
         // 相手を倒れにくくもするので、相手にはかけない
         doom: 0,
         endure: 0,
+        // 身代わりは相手にかけても意味がない
+        substitute: 0,
       };
       v.debuff += chance * factor * worth[def.effect_type as AilmentKind];
     }
@@ -1709,10 +1746,19 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
   const healGain = pct > 0 ? Math.min((actor.stats.hp * pct) / 100, actor.stats.hp - actor.hp) : 0;
   // 動けなくなる・特技が使えなくなるなどは、自分の通常攻撃 何回ぶんかを失うとみる
   const fight = foe ? Math.max(1, estimateDamage(s, actor, foe, FIGHT)) : 0;
+  let coverGain = 0;
   for (const eff of self.effects ?? []) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def) continue;
     const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
+    // 身代わり: 自分の HP が半分以上あり、まだ身代わりでなければ、HP が半分を下回った仲間 1 体ごとに通常攻撃 1 回ぶんの価値
+    if (def.effect_type === "substitute") {
+      if (!hasAilment(s, actor, "substitute") && actor.hp >= actor.stats.hp * 0.5) {
+        const weak = fieldOf(s, actor.side).filter((f) => f !== actor && f.hp < f.stats.hp * 0.5).length;
+        coverGain += fight * weak * (eff.chance / 100);
+      }
+      continue;
+    }
     const loss =
       def.effect_type === "stat_down"
         ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3
@@ -1725,7 +1771,7 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
               : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
-  return { gain: gain + healGain, cost };
+  return { gain: gain + healGain + coverGain, cost };
 }
 
 /**

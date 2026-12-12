@@ -19,7 +19,7 @@ import {
   type BossLine,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
@@ -88,6 +88,8 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     statCurve: toStatCurve(s.stat_curve),
     statusBonus: toStatusBonus(s.status_bonus),
     statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
+    ignoreSubstitute: s.ignore_substitute ?? false,
+    speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -248,6 +250,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
       evasion: evasionOf(k.passives),
+      actionSpeed: actionSpeedOf(k.passives),
       damageTaken: damageTakenRateOf(k.passives),
       endure: endureStatusOf(k.passives),
       statusTriggers: statusTriggersOf(k.passives),

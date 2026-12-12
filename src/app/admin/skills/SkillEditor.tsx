@@ -46,6 +46,8 @@ const NEW_SKILL: EditorSkill = {
   stat_curve: [],
   status_bonus: [],
   stat_ref_percent: null,
+  ignore_substitute: false,
+  speed_mod: null,
   effects: [],
   passives: [],
   buffs: [],
@@ -118,6 +120,8 @@ export function SkillEditor({
       stat_curve: rest.category === "attack" || rest.category === "heal" ? rest.stat_curve.filter((c) => c.to > c.from) : [],
       status_bonus: rest.category === "attack" ? rest.status_bonus : [],
       stat_ref_percent: rest.attack_stat === "hp" || rest.attack_stat === "mp" ? rest.stat_ref_percent : null,
+      ignore_substitute: rest.category === "attack" && rest.ignore_substitute,
+      speed_mod: rest.category === "passive" ? null : rest.speed_mod,
     };
     if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
       return setMessage({ text: "ダメージの区間は「〜まで」を「から」より大きくしてください", error: true });
@@ -316,6 +320,36 @@ export function SkillEditor({
                   onChange={(e) => set("crit_rate", e.target.value === "" ? null : Math.min(100, Math.max(0, num(e.target.value))))}
                   className={input}
                 />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">素早さの補正（%。行動の順番）</span>
+                <input
+                  type="number"
+                  min={-100}
+                  max={1000}
+                  value={draft.speed_mod ?? ""}
+                  placeholder="0"
+                  onChange={(e) =>
+                    set("speed_mod", e.target.value === "" || Number(e.target.value) === 0 ? null : Math.min(1000, Math.max(-100, Math.trunc(num(e.target.value)))))
+                  }
+                  className={input}
+                />
+                <span className="block text-xs opacity-60">
+                  この特技を使うターンだけ、素早さにかけて順番を決める（+50 で 1.5 倍、−50 で半分）。0 ならパッシブ特技・装備の補正が乗り、0 以外ならパッシブの補正は無視
+                </span>
+              </label>
+              <label className={`flex items-start gap-2 ${isAttack ? "" : "opacity-40"}`}>
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  disabled={!isAttack}
+                  checked={draft.ignore_substitute}
+                  onChange={(e) => set("ignore_substitute", e.target.checked)}
+                />
+                <span>
+                  <span className="font-semibold">身代わりを無視する</span>
+                  <span className="block text-xs opacity-60">攻撃のみ。相手に「身代わり」の状態の仲間がいても、狙った相手に当たる</span>
+                </span>
               </label>
               <div className="col-span-2 space-y-1">
                 <span className="font-semibold">ヒット数</span>

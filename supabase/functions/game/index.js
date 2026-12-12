@@ -51,6 +51,9 @@ function damageTakenRateOf(passives) {
   if (values.length === 0) return 1;
   return Math.round(values.reduce((r, v) => r * (1 - v / 100), 1) * 1e4) / 1e4;
 }
+function actionSpeedOf(passives) {
+  return passives.filter((p) => p.effect_type === "action_speed").reduce((sum, p) => sum + num(p.value), 0);
+}
 function evasionOf(passives) {
   const values = passives.filter((p) => p.effect_type === "evasion").map((p) => Math.min(100, num(p.value)));
   if (values.length === 0) return 0;
@@ -224,7 +227,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -659,6 +662,11 @@ function normalizeCommands(s, commands, side = "ally") {
   }
   return result;
 }
+function actionSpeedPercent(s, f, c) {
+  const skill = c.type === "skill" ? skillOf(s, c.skillId) : void 0;
+  if (skill?.speedMod) return skill.speedMod;
+  return f.actionSpeed ?? 0;
+}
 var priority = (c) => c.type === "switch" || c.type === "defend" ? 0 : c.type === "item" ? 1 : 2;
 function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   if (prev.result) throw new Error("この戦闘は終わっています");
@@ -669,7 +677,11 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     ...!s.pvp ? enemyCommands(s, random) : opponentCommands ? normalizeCommands(s, opponentCommands, "enemy") : fieldOf(s, "enemy").map((f) => autoCommand(s, f) ?? { actor: f.key, type: "fight" })
   ];
   const speedRoll = new Map(
-    commands.map((c) => [c.actor, effectiveStat(get(s, c.actor), "spd") * (1 - BATTLE.variance + random() * BATTLE.variance * 2)])
+    commands.map((c) => {
+      const f = get(s, c.actor);
+      const rate = Math.max(0, 1 + actionSpeedPercent(s, f, c) / 100);
+      return [c.actor, effectiveStat(f, "spd") * rate * (1 - BATTLE.variance + random() * BATTLE.variance * 2)];
+    })
   );
   commands.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor) - speedRoll.get(a.actor));
   for (const c of commands) {
@@ -763,7 +775,7 @@ function countDownAilments(s, log, random) {
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -940,7 +952,8 @@ function act(s, actor, c, log, random, extra = false) {
       if (hits > 1) log.push(`${hits} 回連続！`);
       const forced = c.anyTarget && c.target ? get(s, c.target) : void 0;
       const outcome = { hit: false, dealt: 0 };
-      for (const t of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+      for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+        const t = substituteFor(s, actor, aimed, skill, log);
         for (let i = 0; i < hits; i++) {
           if (t.fainted) break;
           applySkillTo(s, actor, t, skill, log, random, outcome);
@@ -958,6 +971,14 @@ function act(s, actor, c, log, random, extra = false) {
       if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
     }
   }
+}
+function substituteFor(s, actor, aimed, skill, log) {
+  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (hasAilment(s, aimed, "substitute")) return aimed;
+  const cover = fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute"));
+  if (!cover) return aimed;
+  log.push(`${cover.name} が ${aimed.name} の身代わりになった！`);
+  return cover;
 }
 function applyStatusToSelf(f, def, log, random) {
   if (def.effect_type !== "stat_down" || !def.stat) {
@@ -1355,7 +1376,9 @@ function skillValueParts(s, actor, target, skill) {
         resist_down: fight * turns * 0.2,
         // 相手を倒れにくくもするので、相手にはかけない
         doom: 0,
-        endure: 0
+        endure: 0,
+        // 身代わりは相手にかけても意味がない
+        substitute: 0
       };
       v.debuff += chance * factor * worth[def.effect_type];
     }
@@ -1403,14 +1426,22 @@ function selfValue(s, actor, skill, foe) {
   if (pct < 0) cost += Math.min(actor.hp, actor.stats.hp * -pct / 100);
   const healGain = pct > 0 ? Math.min(actor.stats.hp * pct / 100, actor.stats.hp - actor.hp) : 0;
   const fight = foe ? Math.max(1, estimateDamage(s, actor, foe, FIGHT)) : 0;
+  let coverGain = 0;
   for (const eff of self.effects ?? []) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def) continue;
     const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
+    if (def.effect_type === "substitute") {
+      if (!hasAilment(s, actor, "substitute") && actor.hp >= actor.stats.hp * 0.5) {
+        const weak = fieldOf(s, actor.side).filter((f) => f !== actor && f.hp < f.stats.hp * 0.5).length;
+        coverGain += fight * weak * (eff.chance / 100);
+      }
+      continue;
+    }
     const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
-  return { gain: gain + healGain, cost };
+  return { gain: gain + healGain + coverGain, cost };
 }
 function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
@@ -1691,6 +1722,8 @@ async function loadSkillDefs(supabase, skillIds) {
     statCurve: toStatCurve(s.stat_curve),
     statusBonus: toStatusBonus(s.status_bonus),
     statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
+    ignoreSubstitute: s.ignore_substitute ?? false,
+    speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果
@@ -1801,6 +1834,7 @@ async function buildFighters(supabase, units) {
       expRate: expRateOf(k.passives),
       multiAction: multiActionOf(k.passives),
       evasion: evasionOf(k.passives),
+      actionSpeed: actionSpeedOf(k.passives),
       damageTaken: damageTakenRateOf(k.passives),
       endure: endureStatusOf(k.passives),
       statusTriggers: statusTriggersOf(k.passives),

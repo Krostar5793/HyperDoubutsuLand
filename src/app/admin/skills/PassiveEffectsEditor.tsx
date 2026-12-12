@@ -51,6 +51,8 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
     case "crit_rate":
     case "accuracy":
       return { ...EMPTY, effect_type: type, stat: null, value: 10 };
+    case "action_speed":
+      return { ...EMPTY, effect_type: type, stat: null, value: 20 };
     case "multi_action":
       return { ...EMPTY, effect_type: type, stat: null, value: 50, min_count: 1, max_count: 2 };
     case "multi_hit":
@@ -430,6 +432,15 @@ export function PassiveEffectsEditor({
                     : p.effect_type === "accuracy"
                       ? "特技の命中率に足す（0〜100%。相手の回避率はこのあとで引く。命中 70% の特技に +20 なら 90%）。マイナスで外れやすくなる。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"
                       : "会心率に足す（標準は 5%。特技ごとに変えられる）。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"}
+                </span>
+              </>
+            )}
+            {p.effect_type === "action_speed" && (
+              <>
+                <input type="number" min={-100} max={1000} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <span>%</span>
+                <span className="text-xs opacity-60">
+                  行動の順番を決めるときの素早さにかける（+50 で 1.5 倍、−50 で半分。ステータスの素早さは変わらない）。いくつも重なると足し算。素早さの補正がある特技を使うターンは、こちらは無視して特技の補正だけを使う
                 </span>
               </>
             )}

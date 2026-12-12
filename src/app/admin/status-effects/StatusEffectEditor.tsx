@@ -57,6 +57,11 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     help: "死に至るダメージを受けても HP 1 で生き残る。発動するとこの状態は消え、下で選んだ効果が自分にかかる（1 回の戦闘で 1 回まで）",
     turns: true,
   },
+  substitute: {
+    label: "身代わり",
+    help: "かかっている間、同じ側の仲間が受ける攻撃（攻撃の特技・「戦う」）をすべて代わりに受ける。全体攻撃なら当たる数だけ受ける。特技の「自分への効果」でかけて使う（「身代わりを無視する」攻撃は除く）",
+    turns: true,
+  },
 };
 
 /** 種類を変えたときの初期値（空のところだけ埋める） */
@@ -66,9 +71,9 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     ...d,
     effect_type: t,
     // 生き残る状態はバフ寄りなので、はじめは耐性なし
-    has_resist: t === "endure" && d.effect_type !== "endure" ? false : d.has_resist,
-    turns_min: spec.turns ? (d.turns_min ?? 2) : d.turns_min,
-    turns_max: spec.turns ? (d.turns_max ?? 4) : d.turns_max,
+    has_resist: (t === "endure" || t === "substitute") && d.effect_type !== t ? false : d.has_resist,
+    turns_min: spec.turns ? (d.turns_min ?? (t === "substitute" ? 1 : 2)) : d.turns_min,
+    turns_max: spec.turns ? (d.turns_max ?? (t === "substitute" ? 1 : 4)) : d.turns_max,
     value: spec.value ? (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1)) : d.value,
     chance: spec.chance ? (d.chance ?? (t === "sleep" ? 50 : 30)) : d.chance,
   };
@@ -292,8 +297,8 @@ export function StatusEffectEditor({
               {TYPES[draft.effect_type].turns && (
                 <p className="col-span-2 text-xs opacity-60">
                   もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。
-                  {draft.effect_type === "resist_down" || draft.effect_type === "endure"
-                    ? "ターンの終わりに数えます。"
+                  {draft.effect_type === "resist_down" || draft.effect_type === "endure" || draft.effect_type === "substitute"
+                    ? `ターンの終わりに数えます。${draft.effect_type === "substitute" ? "1 ならかけたターンだけ続きます。" : ""}`
                     : "ターンは、かかったモンスター自身の番で数えます。"}
                 </p>
               )}

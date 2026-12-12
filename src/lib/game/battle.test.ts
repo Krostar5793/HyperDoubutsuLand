@@ -1297,3 +1297,59 @@ describe("HP・MP を参照する特技の参照のしかた（statRefPercent）
     expect(dealt(50, 75)).toBe(105);
   });
 });
+
+describe("身代わりと、行動の素早さの補正", () => {
+  const cover: StatusEffectDef = { id: 40, name: "身代わり", effect_type: "substitute", turnsMin: 1, turnsMax: 1, hasResist: false };
+  // 自分に身代わりをかける特技（素早さの補正 +1000% で先に動く）
+  const guard: SkillDef = {
+    id: 20, name: "みがわり", category: "support", attack_stat: "atk", defense_stat: "def", power: 0, mp_cost: 0,
+    target: "self", accuracy: 100, element_id: null, effects: [], speedMod: 1000,
+    self: { effects: [{ status_effect_id: 40, chance: 100 }] },
+  };
+  const sweep: SkillDef = { ...fire, id: 21, name: "なぎはらい", target: "all_enemies", attack_stat: "atk", defense_stat: "def", power: 100, mp_cost: 0, element_id: null };
+  const pierce: SkillDef = { ...fire, id: 22, name: "つらぬき", attack_stat: "atk", defense_stat: "def", power: 100, mp_cost: 0, element_id: null, ignoreSubstitute: true };
+  const foe = (slot: number, o: Partial<FighterInput> = {}) => enemy(slot, { key: `b${slot}`, slot, monsterId: `n${slot}`, ...o });
+  const make = (allies: FighterInput[], enemies: FighterInput[]) =>
+    createBattle({ allies, enemies, skills: [fire, guard, sweep, pierce], statusEffects: [...effects, cover], boss: false, pvp: true });
+  const hpOf = (st: ReturnType<typeof make>, key: string) => st.fighters.find((f) => f.key === key)!.hp;
+
+  it("身代わり: 味方を狙った攻撃を身代わりの味方が受ける。特技の素早さの補正で先に動ける", () => {
+    // 味方1（素早さ 1）が身代わりを使い（+1000% で 11）、敵（素早さ 8）が味方2 を攻撃する
+    const st = make([ally(1, { stats: stats({ hp: 500, spd: 1 }), skillIds: [20] }), ally(2)], [foe(1, { stats: stats({ spd: 8 }) })]);
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 20 }, { actor: "a2", type: "defend" }], mid, [{ actor: "b1", type: "fight", target: "a2" }]);
+    expect(hpOf(t, "a2")).toBe(100);
+    expect(hpOf(t, "a1")).toBeLessThan(500);
+    expect(t.log[0].join()).toContain("味方1 が 味方2 の身代わりになった");
+    // 1 ターンでターンの終わりに切れる
+    expect(t.fighters.find((f) => f.key === "a1")!.ailments?.["40"]).toBeUndefined();
+  });
+
+  it("身代わり: 全体攻撃は当たる数だけ身代わりが受ける。無視する特技は狙った相手に当たる", () => {
+    const st = make([ally(1, { stats: stats({ hp: 900 }) }), ally(2), ally(3)], [foe(1, { skillIds: [21, 22] })]);
+    for (const f of st.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }, { actor: "a2", type: "defend" }, { actor: "a3", type: "defend" }], mid, [{ actor: "b1", type: "skill", skillId: 21 }]);
+    expect([hpOf(t, "a2"), hpOf(t, "a3")]).toEqual([100, 100]);
+    expect(t.log[0].join().match(/身代わりになった/g)?.length).toBe(2);
+    const st2 = make([ally(1, { stats: stats({ hp: 900 }) }), ally(2)], [foe(1, { skillIds: [21, 22] })]);
+    for (const f of st2.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
+    const t2 = runTurn(st2, [{ actor: "a1", type: "defend" }, { actor: "a2", type: "defend" }], mid, [{ actor: "b1", type: "skill", skillId: 22, target: "a2" }]);
+    expect(hpOf(t2, "a2")).toBeLessThan(100);
+    expect(hpOf(t2, "a1")).toBe(900);
+  });
+
+  it("素早さの補正: パッシブの補正で順番が変わり、補正のある特技を使うときはパッシブの補正を無視する", () => {
+    // 味方（素早さ 10）・敵（素早さ 12）。パッシブ +50% なら味方が先
+    const order = (st: ReturnType<typeof make>, cmd: Parameters<typeof runTurn>[1]) =>
+      runTurn(st, cmd, mid, [{ actor: "b1", type: "defend" as const }].map((c) => ({ ...c, type: "fight" as const, target: "a1" })))
+        .events![0].filter((g) => g.actor).map((g) => g.actor);
+    const base = () => make([ally(1, { stats: stats({ hp: 999 }), actionSpeed: 50, skillIds: [20, 22] })], [foe(1, { stats: stats({ hp: 999, spd: 12 }) })]);
+    expect(order(base(), [{ actor: "a1", type: "fight", target: "b1" }])[0]).toBe("a1");
+    // 補正 −90% の特技: パッシブ +50% は無視され、後になる
+    const slow = make(
+      [ally(1, { stats: stats({ hp: 999 }), actionSpeed: 50, skillIds: [23] })],
+      [foe(1, { stats: stats({ hp: 999, spd: 12 }) })],
+    );
+    slow.skills[23] = { ...pierce, id: 23, name: "ためうち", speedMod: -90 };
+    expect(order(slow, [{ actor: "a1", type: "skill", skillId: 23, target: "b1" }])[0]).toBe("b1");
+  });
+});

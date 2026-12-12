@@ -4,7 +4,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { BuffPayload } from "../skills/BuffsEditor";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute";
 
 export type StatusEffectPayload = {
   name: string;

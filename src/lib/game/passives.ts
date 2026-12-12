@@ -134,6 +134,14 @@ export function damageTakenRateOf(passives: PassiveRow[]) {
 }
 
 /**
+ * 行動の素早さの補正（%。パッシブ特技・装備の action_speed の合計）。順番を決めるときの素早さにかける。
+ * 補正のある特技を使うときは、特技の補正だけを使う（battle.ts の actionSpeedPercent）
+ */
+export function actionSpeedOf(passives: PassiveRow[]) {
+  return passives.filter((p) => p.effect_type === "action_speed").reduce((sum, p) => sum + num(p.value), 0);
+}
+
+/**
  * 攻撃の回避率（%。パッシブ特技・装備の evasion を掛け算で重ねる）。
  * 当たる確率どうしを掛ける: 20% と 20% なら 1 − 0.8 × 0.8 = 36%。マイナス（当たりやすくなる）は 1 + 値 として掛ける。
  * 小数第 2 位まで
@@ -436,7 +444,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -480,6 +488,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
   evasion: "回避率",
+  action_speed: "行動の素早さ（順番）",
   damage_taken: "被ダメージ減少",
   endure: "死に至るダメージで生き残る",
   status_damage: "状態異常の相手へのダメージ",
@@ -547,6 +556,8 @@ export function describePassive(
       return `パーティが得るペリーカ ${sign(v)}%`;
     case "evasion":
       return `攻撃の回避率 ${sign(v)}%`;
+    case "action_speed":
+      return `行動の素早さ ${sign(v)}%（順番を決めるとき。補正のある特技を使うときは特技の補正だけ）`;
     case "damage_taken":
       return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
     case "endure":
