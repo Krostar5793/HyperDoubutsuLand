@@ -516,6 +516,10 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - **鍛冶工房**: `Equipments.craft_cost`（作る費用。空なら作れない）と素材（`Equipment_Materials` の `craft`）で作れます（`forge_craft`）。強化は `upgrade_cost` と素材（`upgrade`）で、+n にするときは費用も素材も n 倍。必ず成功し、+10 まで（`forge_upgrade`）。
 - 装備の定義・効果・鍛冶工房の設定は装備エディタ（`/admin/equipments`）、売る品と売値はショップエディタ（`/admin/shop`）で編集します。
 
+### ニックネーム
+- モンスター詳細の「名前を変える」で、個体ごとにニックネームを付けられます（`Player_Monsters.nickname`、`set_monster_nickname`）。12 文字まで。前後の空白と改行などは取り除き、空にすると種族名に戻ります。
+- 一覧・編成・合成・戦闘・闘技場など、名前を出す画面は「ニックネームがあればそれ、なければ種族名」で表示します（合成で生まれた子は名前なし）。
+
 ### 闇市（日替わりのショップ）
 - ショップとは別の、日替わりの店です（`/black-market`）。品は **毎朝 6 時（日本時間）** に入れ替わります。「今日」は `black_market_day()`（日本時間から 6 時間引いた日付）で、その日の並びは全員同じです。
 - 候補（`Black_Market_Items`）はアイテム・装備・モンスター（レベル指定）で、それぞれに次を設定できます（`/admin/black-market`）:

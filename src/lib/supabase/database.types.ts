@@ -1817,6 +1817,9 @@ isOneToOne: false
 "set_monster_auto":
 { Args: { "p_auto_off_skills": (number)[],"p_monster_id": string,"p_tactic": string }; Returns: undefined
                            },
+"set_monster_nickname":
+{ Args: { "p_monster_id": string,"p_nickname": string }; Returns: string
+                           },
 "set_species_exp_multiplier":
 { Args: { "p_multiplier": number,"p_species_id": number }; Returns: undefined
                            },

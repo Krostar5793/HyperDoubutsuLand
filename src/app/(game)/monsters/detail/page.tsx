@@ -23,6 +23,7 @@ import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
 import { AutoSettings } from "./AutoSettings";
+import { NicknameEditor } from "./NicknameEditor";
 import { EquipmentSection, type OwnedEquipment } from "./EquipmentSection";
 import type { PassiveRow } from "@/lib/game/passives";
 import type { Tactic } from "@/lib/game/battle";
@@ -195,7 +196,7 @@ function MonsterDetailContent() {
               <section className="flex items-center gap-4">
                 <MonsterImage imagePath={species.image_path} name={species.name} size={96} />
                 <div>
-                  <h1 className="text-2xl font-bold">{m.nickname ?? species.name}</h1>
+                  <NicknameEditor monsterId={m.id} nickname={m.nickname} speciesName={species.name} />
                   <p className="text-sm opacity-70">
                     {species.name}
                     {species.rank && ` / ランク ${species.rank}`} / サイズ {size} / {SLOT_LABEL(m.party_slot, m.in_storage)}
