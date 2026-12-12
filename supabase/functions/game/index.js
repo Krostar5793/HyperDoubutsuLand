@@ -2498,10 +2498,10 @@ function fusionBonuses(a, b) {
   }
   return { growth_bonus: { [bestStat]: FUSION.growthBonusRate }, stat_bonus, bestStat };
 }
-function checkSkillChoice(chosen, a, b, slotCost, slots) {
-  const allowed = /* @__PURE__ */ new Set([...a.skillIds, ...b.skillIds]);
+function checkSkillChoice(chosen, a, b, slotCost, slots, childDefaults = []) {
+  const allowed = /* @__PURE__ */ new Set([...a.skillIds, ...b.skillIds, ...childDefaults]);
   if (new Set(chosen).size !== chosen.length) return "同じ特技を 2 つは選べません";
-  if (chosen.some((id) => !allowed.has(id))) return "両親が持っていない特技は選べません";
+  if (chosen.some((id) => !allowed.has(id))) return "両親も生まれる子も持っていない特技は選べません";
   const used = chosen.reduce((sum, id) => sum + slotCost(id), 0);
   if (used > slots) return `特技の枠が足りません（使用 ${used} / 枠 ${slots}）`;
   return null;
@@ -2548,7 +2548,6 @@ async function previewFusion(supabase, userId, a, b) {
   const err = checkParents(pa, pb);
   const bonus = fusionBonuses(pa, pb);
   const skillIds = [.../* @__PURE__ */ new Set([...pa.skillIds, ...pb.skillIds])];
-  const skills = skillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", skillIds)) : [];
   const owned = rows(await supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", userId));
   const rankTable = toRankTable(rules.ranks);
   const sizeRules = await loadSizeRules(supabase);
@@ -2585,6 +2584,7 @@ async function previewFusion(supabase, userId, a, b) {
     for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
   }
   const passiveSkillIds = [.../* @__PURE__ */ new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
+  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost").in("id", passiveSkillIds)) : [];
   const passiveRows = passiveSkillIds.length ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order")) : [];
   const skillPassives = {};
   for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r);
@@ -2592,7 +2592,7 @@ async function previewFusion(supabase, userId, a, b) {
     skillPassives,
     error: err ?? (candidates.length === 0 ? "この 2 体の組み合わせで生まれるモンスターがいません" : null),
     candidates,
-    skills: skillIds.map((id) => skills.find((s) => s.id === id)).filter((s) => !!s).map((s) => ({ id: s.id, name: s.name ?? "特技", slotCost: s.slot_cost })),
+    skills: passiveSkillIds.map((id) => skills.find((s) => s.id === id)).filter((s) => !!s).map((s) => ({ id: s.id, name: s.name ?? "特技", slotCost: s.slot_cost, fromParents: skillIds.includes(s.id) })),
     bonus: { bestStat: bonus.bestStat, growthRate: bonus.growth_bonus[bonus.bestStat] ?? 0, statBonus: bonus.stat_bonus }
   };
 }
@@ -2603,7 +2603,7 @@ async function performFusion(supabase, userId, a, b, childSpeciesId, skillIds) {
   if (!child) throw new Error("そのモンスターは、この 2 体からは生まれません");
   const [pa, pb] = await loadParents(supabase, userId, [a, b]);
   const cost = (id) => preview.skills.find((s) => s.id === id)?.slotCost ?? 1;
-  const skillErr = checkSkillChoice(skillIds, pa, pb, cost, child.skillSlots);
+  const skillErr = checkSkillChoice(skillIds, pa, pb, cost, child.skillSlots, child.defaultSkillIds);
   if (skillErr) throw new Error(skillErr);
   if (child.cost && child.cost.owned < child.cost.quantity) {
     throw new Error(`${child.cost.itemName} が足りません（必要 ${child.cost.quantity}、所持 ${child.cost.owned}）`);

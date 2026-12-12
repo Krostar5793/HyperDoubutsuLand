@@ -100,6 +100,13 @@ export function FusionLab({
     ? { lv1: applyPassiveStats(chosen.stats.lv1, childPassives), lv50: applyPassiveStats(chosen.stats.lv50, childPassives) }
     : null;
   const used = skills.reduce((sum, id) => sum + (preview?.skills.find((s) => s.id === id)?.slotCost ?? 1), 0);
+  // 覚えられる特技: 選んだ子の初期の特技（先に並べる）と、両親の特技
+  const learnable = chosen && preview
+    ? [
+        ...chosen.defaultSkillIds.map((id) => preview.skills.find((s) => s.id === id)).filter((s): s is FusionPreview["skills"][number] => !!s),
+        ...preview.skills.filter((s) => s.fromParents !== false && !chosen.defaultSkillIds.includes(s.id)),
+      ]
+    : [];
 
   const toggleParent = (id: string) => {
     setMessage(null);
@@ -277,18 +284,25 @@ export function FusionLab({
             {chosen && (
               <div>
                 <h2 className="mb-1 font-bold">
-                  引き継ぐ特技{" "}
+                  覚える特技{" "}
                   <span className={`text-sm font-normal ${used > chosen.skillSlots ? "text-red-600" : "opacity-70"}`}>
                     使用枠 {used} / {chosen.skillSlots}
                   </span>
                 </h2>
-                <p className="mb-2 text-xs opacity-70">選ばなければ、図鑑の初期の特技になります。</p>
+                <p className="mb-2 text-xs opacity-70">
+                  両親の特技と、{chosen.name} の初期の特技から選べます。1 つも選ばなければ、初期の特技になります。
+                </p>
                 <ul className="grid grid-cols-2 gap-1">
-                  {preview.skills.map((s) => (
+                  {learnable.map((s) => (
                     <li key={s.id}>
                       <label className="flex items-center gap-2 rounded border border-black/10 px-2 py-1 text-sm dark:border-white/15">
                         <input type="checkbox" checked={skills.includes(s.id)} onChange={() => toggleSkill(s.id)} />
-                        <span className="flex-1">{s.name}</span>
+                        <span className="flex-1">
+                          {s.name}
+                          {chosen.defaultSkillIds.includes(s.id) && (
+                            <span className="ml-1 rounded bg-sky-100 px-1 text-[10px] text-sky-800 dark:bg-sky-900/50 dark:text-sky-200">初期</span>
+                          )}
+                        </span>
                         <span className="text-xs opacity-60">{s.slotCost}枠</span>
                       </label>
                     </li>
@@ -299,7 +313,7 @@ export function FusionLab({
                     <p className="mb-1 text-sm font-semibold">
                       生まれる {chosen.name} のステータス
                       <span className="ml-1 text-xs font-normal opacity-70">
-                        （合成のボーナスと{skills.length ? "選んだ" : "図鑑の"}特技のパッシブ効果込み。ポイントの振り分け・装備なし）
+                        （合成のボーナスと{skills.length ? "選んだ" : "初期の"}特技のパッシブ効果込み。ポイントの振り分け・装備なし）
                       </span>
                     </p>
                     <table className="w-full text-center text-sm tabular-nums">

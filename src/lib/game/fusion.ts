@@ -223,10 +223,12 @@ export function checkSkillChoice(
   b: FusionParent,
   slotCost: (skillId: number) => number,
   slots: number,
+  /** 生まれる子の初期の特技（図鑑の特技）。両親の特技と同じように選べる */
+  childDefaults: number[] = [],
 ): string | null {
-  const allowed = new Set([...a.skillIds, ...b.skillIds]);
+  const allowed = new Set([...a.skillIds, ...b.skillIds, ...childDefaults]);
   if (new Set(chosen).size !== chosen.length) return "同じ特技を 2 つは選べません";
-  if (chosen.some((id) => !allowed.has(id))) return "両親が持っていない特技は選べません";
+  if (chosen.some((id) => !allowed.has(id))) return "両親も生まれる子も持っていない特技は選べません";
   const used = chosen.reduce((sum, id) => sum + slotCost(id), 0);
   if (used > slots) return `特技の枠が足りません（使用 ${used} / 枠 ${slots}）`;
   return null;

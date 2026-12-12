@@ -92,6 +92,24 @@ run("合成（結合テスト）", () => {
     expect(statsAt(species, child).atk).toBe(Math.floor(5 + species.atk! * 0.015) + 6);
   });
 
+  it("生まれる子の初期の特技も、両親の特技と合わせて覚えられる", async () => {
+    const [own, other] = ok(await db.from("Skills").insert([{ name: "合成D技", slot_cost: 1 }, { name: "合成よそ技", slot_cost: 1 }]).select("id"))!.map((s) => s.id);
+    ok(await db.from("Species_Skills").insert({ species_id: sp["合成D"], slot: 1, skill_id: own }));
+    const a = await grant(sp["合成E1"], 30);
+    const b = await grant(sp["合成E2"], 30);
+    const p = await previewFusion(db, userId, a, b);
+    expect(p.candidates.find((c) => c.speciesId === sp["合成D"])!.defaultSkillIds).toEqual([own]);
+    expect(p.skills.find((s) => s.id === own)).toMatchObject({ fromParents: false });
+    expect(p.skills.find((s) => s.id === skill["合成技B"])).toMatchObject({ fromParents: true });
+    // 両親も子も持っていない特技は選べない
+    await expect(performFusion(db, userId, a, b, sp["合成D"], [other])).rejects.toThrow("持っていない");
+    // ほかの子の初期の特技も選べない（合成E1 の初期の特技は親の特技なので、別の子 合成E2 の候補で確かめる）
+    await expect(performFusion(db, userId, a, b, sp["合成E2"], [own])).rejects.toThrow("持っていない");
+    const r = await performFusion(db, userId, a, b, sp["合成D"], [own, skill["合成技B"]]);
+    const skills = ok(await db.from("Monster_Skills").select("slot, skill_id").eq("monster_id", r.monsterId).order("slot"))!;
+    expect(skills.map((s) => s.skill_id)).toEqual([own, skill["合成技B"]]);
+  });
+
   it("ランクごとの必要アイテムが足りなければ合成できない", async () => {
     const item = ok(await db.from("Items").insert({ name: "Dの結晶" }).select("id").single())!.id;
     ok(await db.from("Ranks").update({ fusion_item_id: item, fusion_item_quantity: 2 }).eq("code", "D"));

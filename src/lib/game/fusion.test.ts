@@ -116,4 +116,8 @@ describe("checkSkillChoice", () => {
     expect(checkSkillChoice([9], a, b, cost, 5)).toContain("持っていない");
     expect(checkSkillChoice([1, 1], a, b, cost, 5)).toContain("2 つ");
   });
+  it("生まれる子の初期の特技も選べる", () => {
+    expect(checkSkillChoice([9, 1], a, b, cost, 5, [9, 10])).toBeNull();
+    expect(checkSkillChoice([11], a, b, cost, 5, [9, 10])).toContain("持っていない");
+  });
 });
