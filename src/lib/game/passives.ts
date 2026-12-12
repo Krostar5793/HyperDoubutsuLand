@@ -25,6 +25,8 @@ export type PassiveRow = {
   max_count?: number | null;
   /** type_resist: 特技のタイプ */
   skill_type_id?: number | null;
+  /** カウンター: 発動率（%。null なら 100%） */
+  chance?: number | null;
 };
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
@@ -124,9 +126,9 @@ export function statusTriggersOf(passives: PassiveRow[]): { when: "attack" | "co
 
 /**
  * カウンター（counter）: skill_type_id のタイプ（null ならすべての攻撃）を受けたら「戦う」で反撃する。
- * 威力は mode で: fixed（value）/ mirror（相手の攻撃の威力）/ range（min_count〜max_count からランダム）
+ * 威力は mode で: fixed（value）/ mirror（相手の攻撃の威力）/ range（min_count〜max_count からランダム）。chance（%）の確率で発動
  */
-export function countersOf(passives: PassiveRow[]): { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number }[] {
+export function countersOf(passives: PassiveRow[]): { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number; chance: number }[] {
   return passives
     .filter((p) => p.effect_type === "counter")
     .map((p) => ({
@@ -135,6 +137,7 @@ export function countersOf(passives: PassiveRow[]): { typeId: number | null; mod
       power: num(p.value),
       min: p.min_count ?? 100,
       max: p.max_count ?? p.min_count ?? 100,
+      chance: p.chance == null ? 100 : Math.min(100, Math.max(0, num(p.chance))),
     }));
 }
 
@@ -417,7 +420,7 @@ export async function loadUnitSkills(
     allIds.length
       ? supabase
           .from("Skill_Passives")
-          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id")
+          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance")
           .in("skill_id", allIds)
           .order("sort_order")
       : Promise.resolve({ data: [], error: null }),
@@ -426,7 +429,7 @@ export async function loadUnitSkills(
       ? supabase
           .from("Player_Equipments")
           .select(
-            "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, sort_order))",
+            "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order))",
           )
           .in("monster_id", monsterIds)
       : Promise.resolve({ data: [], error: null }),
@@ -587,7 +590,8 @@ export function describePassive(
           : p.mode === "range"
             ? `威力 ${p.min_count ?? 100}〜${p.max_count ?? p.min_count ?? 100}（ランダム）`
             : `威力 ${v}`;
-      return `${by}を受けたら、攻撃してきた相手に反撃（${power}）`;
+      const rate = p.chance != null && Number(p.chance) < 100 ? `${Number(p.chance)}% の確率で` : "";
+      return `${by}を受けたら、${rate}攻撃してきた相手に反撃（${power}）`;
     }
     case "attack_status":
     case "counter_status": {

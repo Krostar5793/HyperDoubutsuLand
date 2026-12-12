@@ -68,6 +68,7 @@ export default function SkillsPage() {
           min_count: p.min_count,
           max_count: p.max_count,
           skill_type_id: p.skill_type_id,
+          chance: p.chance === null ? null : Number(p.chance),
         })),
       buffs: (buffs ?? [])
         .filter((b) => b.skill_id === s.id)

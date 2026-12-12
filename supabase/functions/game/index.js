@@ -49,7 +49,8 @@ function countersOf(passives) {
     mode: p.mode === "mirror" || p.mode === "range" ? p.mode : "fixed",
     power: num(p.value),
     min: p.min_count ?? 100,
-    max: p.max_count ?? p.min_count ?? 100
+    max: p.max_count ?? p.min_count ?? 100,
+    chance: p.chance == null ? 100 : Math.min(100, Math.max(0, num(p.chance)))
   }));
 }
 function endureStatusOf(passives) {
@@ -208,10 +209,10 @@ async function loadUnitSkills(supabase, units) {
   const allIds = [...new Set(units.flatMap(idsOf))];
   const [skills, passives, equipped] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
-    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
     // 身に着けている装備の効果（パッシブ特技の効果と同じように扱う）
     monsterIds.length ? supabase.from("Player_Equipments").select(
-      "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, sort_order))"
+      "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order))"
     ).in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null })
   ]);
   if (skills.error) throw new Error(skills.error.message);
@@ -1127,6 +1128,7 @@ function runCounters(s, actor, skill, struck, log, random) {
     if (hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
     const c = (t.counters ?? []).find((x) => x.typeId === null || x.typeId === (skill.typeId ?? null));
     if (!c) continue;
+    if ((c.chance ?? 100) < 100 && random() * 100 >= (c.chance ?? 100)) continue;
     const power = counterPower(c, skill, random);
     log.begin(t.key, "カウンター");
     log.push(`${t.name} のカウンター！`);

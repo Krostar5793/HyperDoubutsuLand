@@ -295,7 +295,7 @@ export type StatusTrigger = { when: "attack" | "counter"; statusId: number; chan
  * カウンター（パッシブ特技・装備）: typeId のタイプの攻撃（null ならすべての攻撃。「戦う」も含む）を受けたあと、攻撃してきた相手に
  * 「戦う」で反撃する。威力は fixed: power / mirror: 相手の攻撃の威力 / range: min〜max からランダム
  */
-export type CounterDef = { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number };
+export type CounterDef = { typeId: number | null; mode: "fixed" | "mirror" | "range"; power: number; min: number; max: number; chance?: number };
 
 export type Ailment = { turns: number | null; stages?: number; name?: string };
 
@@ -1330,7 +1330,9 @@ function runStatusTriggers(s: BattleState, actor: Fighter, target: Fighter, skil
 
 /**
  * カウンター: 攻撃（攻撃の特技・「戦う」）を受けた相手が、攻撃し終わった actor に「戦う」で反撃する（攻撃 1 回につき 1 回）。
- * 倒れた・場にいない・麻痺や眠りで動けない・同じ側（混乱など）のときは反撃しない。カウンターへのカウンターはない
+ * 倒れた・場にいない・麻痺や眠りで動けない・同じ側（混乱など）のときは反撃しない。カウンターへのカウンターはない。
+ * 反撃するのは実際に攻撃を受けた本人だけ（身代わりが受けたなら、身代わり自身がカウンターを持っているときだけ）。
+ * 発動率（chance %）で判定し、外れたら反撃しない
  */
 function runCounters(s: BattleState, actor: Fighter, skill: SkillDef, struck: Fighter[], log: Recorder, random: () => number) {
   if (skill.category !== "attack") return;
@@ -1339,6 +1341,7 @@ function runCounters(s: BattleState, actor: Fighter, skill: SkillDef, struck: Fi
     if (hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
     const c = (t.counters ?? []).find((x) => x.typeId === null || x.typeId === (skill.typeId ?? null));
     if (!c) continue;
+    if ((c.chance ?? 100) < 100 && random() * 100 >= (c.chance ?? 100)) continue;
     const power = counterPower(c, skill, random);
     log.begin(t.key, "カウンター");
     log.push(`${t.name} のカウンター！`);

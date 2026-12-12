@@ -523,14 +523,14 @@ isOneToOne: false
                   ]
                 },"Equipment_Effects": {
                   Row: {
-                    "effect_type": string,"element_id": number | null,"equipment_id": number,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                    "chance": number | null,"effect_type": string,"element_id": number | null,"equipment_id": number,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "effect_type": string,"element_id"?: number | null,"equipment_id": number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"effect_type": string,"element_id"?: number | null,"equipment_id": number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "effect_type"?: string,"element_id"?: number | null,"equipment_id"?: number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"effect_type"?: string,"element_id"?: number | null,"equipment_id"?: number,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     {
@@ -1233,14 +1233,14 @@ isOneToOne: false
                   ]
                 },"Skill_Passives": {
                   Row: {
-                    "effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                    "chance": number | null,"effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Update: {
-                    "effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "chance"?: number | null,"effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     {

@@ -45,6 +45,7 @@ export default function EquipmentsAdminPage() {
             min_count: x.min_count,
             max_count: x.max_count,
             skill_type_id: x.skill_type_id,
+            chance: x.chance === null ? null : Number(x.chance),
           })),
         forge: {
           craft_cost: e.craft_cost,

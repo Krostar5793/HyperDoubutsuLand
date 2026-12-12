@@ -25,6 +25,7 @@ const EMPTY: PassivePayload = {
   min_count: null,
   max_count: null,
   skill_type_id: null,
+  chance: null,
 };
 
 /** 種類を変えたときの初期値 */
@@ -60,7 +61,7 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
     case "skill_chance":
       return { ...EMPTY, effect_type: type, stat: null, value: 20 };
     case "counter":
-      return { ...EMPTY, effect_type: type, stat: null, mode: "fixed", value: 100, min_count: 50, max_count: 150, skill_type_id: null };
+      return { ...EMPTY, effect_type: type, stat: null, mode: "fixed", value: 100, min_count: 50, max_count: 150, skill_type_id: null, chance: 100 };
     case "attack_status":
     case "counter_status":
       return { ...EMPTY, effect_type: type, stat: null, value: 30, status_effect_id: statusEffects[0]?.id ?? null, skill_type_id: skillTypes[0]?.id ?? null };
@@ -560,9 +561,18 @@ export function PassiveEffectsEditor({
                     />
                   </>
                 )}
-                <span className="text-xs opacity-70">で反撃する</span>
+                <span className="text-xs opacity-70">で反撃する。発動率</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={p.chance == null ? 100 : Number(p.chance)}
+                  onChange={(e) => update(i, { ...p, chance: Math.min(100, Math.max(0, num(e.target.value))) })}
+                  className={`${box} w-20`}
+                />
+                <span className="text-xs opacity-70">%</span>
                 <span className="w-full text-xs opacity-60">
-                  攻撃を受けて（当たって）ダメージを受けたあと、攻撃してきた相手に「戦う」（攻撃と防御で計算。威力 100 で通常攻撃と同じ）で反撃する。攻撃 1 回につき 1 回（複数回ヒット・全体攻撃でも 1 回）。外れた・無効・吸収・反射したとき、倒れた・麻痺や眠りで動けないときは反撃しない。カウンターへのカウンターはない。いくつも持っていれば最初に当てはまる 1 つだけ。「相手の攻撃と同じ威力」は、相手の特技の威力（「戦う」なら 100）
+                  攻撃を受けて（当たって）ダメージを受けたあと、攻撃してきた相手に「戦う」（攻撃と防御で計算。威力 100 で通常攻撃と同じ）で反撃する。攻撃 1 回につき 1 回（複数回ヒット・全体攻撃でも 1 回）。外れた・無効・吸収・反射したとき、倒れた・麻痺や眠りで動けないときは反撃しない。カウンターへのカウンターはない。いくつも持っていれば最初に当てはまる 1 つだけ（発動率で外れたら反撃しない）。身代わりが攻撃を受けたときは、身代わり自身がカウンターを持っているときだけ反撃する（かばわれた仲間は反撃しない）。「相手の攻撃と同じ威力」は、相手の特技の威力（「戦う」なら 100）
                 </span>
               </>
             )}

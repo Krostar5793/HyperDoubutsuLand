@@ -1398,4 +1398,41 @@ describe("カウンター（パッシブ特技・装備）", () => {
     const t = runTurn(st, [], mid, [{ actor: "e1", type: "fight", target: "a1" }]);
     expect(foeHp(t)).toBe(999);
   });
+
+  it("発動率: 乱数が発動率より小さいときだけ反撃する", () => {
+    const hit = (chance: number) =>
+      foeHp(run(make([{ typeId: null, mode: "fixed", power: 100, min: 0, max: 0, chance }]), [{ actor: "e1", type: "fight", target: "a1" }]));
+    // 乱数 0.5（50）なら、発動率 60% は反撃し、40% は反撃しない
+    expect(hit(60)).toBeLessThan(999);
+    expect(hit(40)).toBe(999);
+    expect(hit(0)).toBe(999);
+  });
+
+  it("身代わり: 攻撃を受けた身代わり自身がカウンターを持っているときだけ反撃する（かばわれた仲間は反撃しない）", () => {
+    const cover: StatusEffectDef = { id: 40, name: "身代わり", effect_type: "substitute", turnsMin: 1, turnsMax: 1, hasResist: false };
+    const counter = [{ typeId: null, mode: "fixed" as const, power: 100, min: 0, max: 0 }];
+    const play = (coverCounters: FighterInput["counters"], coveredCounters: FighterInput["counters"]) => {
+      const st = createBattle({
+        allies: [
+          ally(1, { stats: stats({ hp: 999, spd: 1 }), counters: coverCounters }),
+          ally(2, { stats: stats({ hp: 999, spd: 1 }), counters: coveredCounters }),
+        ],
+        enemies: [enemy(1, { stats: stats({ hp: 999, spd: 50 }) })],
+        skills: [fire],
+        statusEffects: [...effects, cover],
+        boss: false,
+        pvp: true,
+      });
+      st.fighters.find((f) => f.key === "a1")!.ailments = { "40": { turns: 1, name: "身代わり" } };
+      return runTurn(st, [{ actor: "a1", type: "defend" }, { actor: "a2", type: "defend" }], mid, [{ actor: "e1", type: "fight", target: "a2" }]);
+    };
+    // かばわれた味方2 がカウンターを持っていても、身代わりの味方1 が受けたので反撃しない
+    const t = play(undefined, counter);
+    expect(t.log[0].join()).toContain("味方1 が 味方2 の身代わりになった");
+    expect(foeHp(t)).toBe(999);
+    // 身代わり自身がカウンターを持っていれば、身代わりが反撃する
+    const t2 = play(counter, undefined);
+    expect(foeHp(t2)).toBeLessThan(999);
+    expect(t2.log[0].join()).toContain("味方1 のカウンター！");
+  });
 });
