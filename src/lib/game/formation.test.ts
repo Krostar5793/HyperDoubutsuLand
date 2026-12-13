@@ -48,6 +48,23 @@ describe("編成のマス", () => {
     expect(r.removed).toEqual([]);
   });
 
+  it("バトルの S1 をスタンバイの S4 に重ねると、並びはそのままでバトルとスタンバイが入れ替わる", () => {
+    const list = [m("A", 1, 1), m("B", 1, 2), m("C", 1, 3), m("D", 1, 4), m("X", 4, 5)];
+    const r = place(list, "A", 5);
+    expect(slots(r.members)).toEqual({ X: 1, A: 5, B: 6, C: 7, D: 8 });
+    expect(r.removed).toEqual([]);
+    // S4 の右端を押しても、並びはそのまま
+    expect(slots(place(list, "A", 8).members)).toEqual({ X: 1, A: 5, B: 6, C: 7, D: 8 });
+    // S1 と S2 のバトル → S4 と入れ替え
+    const r2 = place([m("A", 1, 1), m("B", 2, 2), m("X", 4, 5)], "A", 5);
+    expect(slots(r2.members)).toEqual({ X: 1, A: 5, B: 6 });
+  });
+
+  it("1 マスあけて並んだ右のモンスターを、2 マス目へ動かせる", () => {
+    const r = place([m("A", 1, 1), m("B", 1, 3)], "B", 2);
+    expect(slots(r.members)).toEqual({ A: 1, B: 2 });
+  });
+
   it("動かせないモンスターには重ねられない", () => {
     const r = placeMember([m("A", 1, 1, true), m("B", 1, null)], PARTY_GROUPS, "B", 1);
     expect("error" in r).toBe(true);

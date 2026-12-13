@@ -29,7 +29,6 @@ export function LineupPanel({
 }) {
   const { battle } = useCardLayouts();
   const size = cardSize(battle);
-  const GAP = 8;
   const group = { start: 1, cells: BATTLE.fieldCapacity };
   const now = fieldPositions(state, "ally");
   const initial = (useDraft = true): Member[] =>
@@ -57,8 +56,9 @@ export function LineupPanel({
     setMembers(res.members);
     setSelected(null);
   };
-  const onCellClick = (slot: number, memberId: string | null, x: number) => {
-    if (selected && selected !== memberId) return placeAt(slot + Math.max(0, Math.floor(x / (size.width + GAP))));
+  /** offset: カードの中で押したマス（左から 0〜）。画面の拡大縮小に関係なく、カードの幅の割合で決める */
+  const onCellClick = (slot: number, memberId: string | null, offset: number) => {
+    if (selected && selected !== memberId) return placeAt(slot + offset);
     setError(null);
     setSelected(memberId && selected !== memberId ? memberId : null);
   };
@@ -120,7 +120,12 @@ export function LineupPanel({
                   key={m ? m.id : `empty-${slot}`}
                   type="button"
                   data-cell={slot}
-                  onClick={(e) => onCellClick(slot, m?.id ?? null, e.clientX - e.currentTarget.getBoundingClientRect().left)}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const cells = m?.size ?? 1;
+                    const offset = Math.min(cells - 1, Math.max(0, Math.floor(((e.clientX - r.left) / (r.width || 1)) * cells)));
+                    onCellClick(slot, m?.id ?? null, offset);
+                  }}
                   className={`block shrink-0 rounded-lg text-left ${
                     isSelected ? "ring-2 ring-emerald-500" : selected ? "outline-2 outline-dashed outline-emerald-500" : ""
                   } ${m?.locked ? "cursor-not-allowed" : ""}`}

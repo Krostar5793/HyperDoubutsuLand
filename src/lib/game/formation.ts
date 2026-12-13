@@ -135,7 +135,58 @@ export function placeMember<T extends CellMember>(
       removed.length = 0;
     }
   }
+  // まだ入らなければ、グループどうしの入れ替えにする: 元いたグループのほかのモンスターを、置いた先のグループの
+  // あいたマスへ（左から順に）移していき、入りきらなかったモンスターが元いたグループに入れば、それで決める
+  if (removed.length > 0 && fromGroup && fromGroup !== g) {
+    const swapped = swapGroups(list, fromGroup, g, me, removed, members);
+    if (swapped) return { members: normalizeLayout(swapped, groups), removed: [] };
+  }
   return { members: normalizeLayout(list, groups), removed };
+}
+
+/** グループどうしの入れ替え（placeMember の続き）。できなければ null */
+function swapGroups<T extends CellMember>(list: T[], from: CellGroup, to: CellGroup, me: T, pending: string[], original: T[]): T[] | null {
+  const work = list.map((m) => ({ ...m }));
+  const byId = (id: string) => work.find((m) => m.id === id)!;
+  const before = new Map(original.map((m) => [m.id, m.slot]));
+  const others = work
+    .filter((m) => m.id !== me.id && !pending.includes(m.id) && groupOf([from], m.slot) === from)
+    .sort((a, b) => a.slot! - b.slot!);
+  // 入りきらなかったモンスターを、置いた先のグループで並んでいた位置に近いところへ
+  const fits = (): boolean => {
+    const trial = work.map((m) => ({ ...m }));
+    for (const id of [...pending].sort((a, b) => (before.get(a) ?? 0) - (before.get(b) ?? 0))) {
+      const m = trial.find((x) => x.id === id)!;
+      const rel = Math.max(0, (before.get(id) ?? to.start) - to.start);
+      const pos = freeStart(usedCells(trial, from, id), from, sizeOf(m), Math.min(rel, from.cells - 1));
+      if (pos === null) return false;
+      m.slot = from.start + pos;
+    }
+    for (const m of trial) byId(m.id).slot = m.slot;
+    return true;
+  };
+  for (const o of others) {
+    if (o.locked) return null;
+    const pos = freeStart(usedCells(work, to, o.id), to, sizeOf(o), 0);
+    if (pos === null) return null;
+    o.slot = to.start + pos;
+    if (fits()) return keepOrder(work, from, to, [me.id, ...others.slice(0, others.indexOf(o) + 1).map((x) => x.id)], before);
+  }
+  return null;
+}
+
+/** グループどうしで入れ替えたとき、移ったモンスターをできるだけ元の並び（元のグループでの位置）のまま置き直す */
+function keepOrder<T extends CellMember>(work: T[], from: CellGroup, to: CellGroup, moved: string[], before: Map<string, number | null>): T[] {
+  const trial = work.map((m) => ({ ...m }));
+  for (const m of trial) if (moved.includes(m.id)) m.slot = null;
+  for (const id of [...moved].sort((a, b) => (before.get(a) ?? 0) - (before.get(b) ?? 0))) {
+    const m = trial.find((x) => x.id === id)!;
+    const rel = (before.get(id) ?? from.start) - from.start;
+    const used = usedCells(trial, to, id);
+    if (rel + sizeOf(m) > to.cells || [...Array(sizeOf(m)).keys()].some((d) => used.has(rel + d))) return work;
+    m.slot = to.start + rel;
+  }
+  return trial;
 }
 
 /** グループのマスの並び（画面に出す用）: 左から、モンスター（size マスぶん）か空きのマス */

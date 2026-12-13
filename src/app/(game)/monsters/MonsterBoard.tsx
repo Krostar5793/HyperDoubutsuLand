@@ -152,9 +152,10 @@ export function MonsterBoard({
   };
 
   /** マスの列を押したとき: x は列の左端からの位置（px）。サイズ 2 以上のカードは押した位置のマスに置く */
-  const onCellClick = (slot: number, memberId: string | null, x: number) => {
+  /** offset: カードの中で押したマス（左から 0〜）。画面の拡大縮小に関係なく、カードの幅の割合で決める */
+  const onCellClick = (slot: number, memberId: string | null, offset: number) => {
     if (selected && selected !== memberId) {
-      return placeAt(slot + Math.max(0, Math.floor(x / (size.width + GAP))));
+      return placeAt(slot + offset);
     }
     setSelected(memberId && selected !== memberId ? memberId : null);
   };
@@ -217,7 +218,12 @@ export function MonsterBoard({
                 <button
                   key={m ? m.id : `empty-${slot}`}
                   disabled={pending}
-                  onClick={(e) => onCellClick(slot, m?.id ?? null, e.clientX - e.currentTarget.getBoundingClientRect().left)}
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const cells = m?.size ?? 1;
+                    const offset = Math.min(cells - 1, Math.max(0, Math.floor(((e.clientX - r.left) / (r.width || 1)) * cells)));
+                    onCellClick(slot, m?.id ?? null, offset);
+                  }}
                   className={`block shrink-0 rounded-xl text-left ${
                     isSelected ? "ring-2 ring-emerald-500" : selected ? "outline-2 outline-dashed outline-emerald-500" : ""
                   }`}
