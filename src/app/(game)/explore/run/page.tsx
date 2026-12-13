@@ -20,7 +20,7 @@ function ExpeditionPageContent() {
     async (supabase) => {
       const { data: exp, error } = await supabase
         .from("Expeditions")
-        .select("id, status, position, log, battle_id, area:Areas(id, name, clear_amount, is_tutorial)")
+        .select("id, status, position, log, battle_id, area:Areas(id, name, kind, clear_amount, is_tutorial)")
         .eq("id", id)
         .eq("owner_id", user.id)
         .maybeSingle();
@@ -69,6 +69,7 @@ function ExpeditionPageContent() {
           scenes={d.scenes}
           expeditionId={d.exp.id}
           areaName={d.area.name}
+          areaKind={d.area.is_tutorial ? null : d.area.kind === "event" ? "event" : "story"}
           clearAmount={d.area.clear_amount}
           totalSquares={d.totalSquares ?? 0}
           initialBattle={d.battle ? { id: d.battle.id, state: d.battle.state as unknown as BattleState } : null}

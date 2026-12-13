@@ -79,6 +79,7 @@ export function ExpeditionRunner({
   tutorial,
   expeditionId,
   areaName,
+  areaKind,
   clearAmount,
   totalSquares,
   initial,
@@ -89,6 +90,8 @@ export function ExpeditionRunner({
 }: {
   expeditionId: string;
   areaName: string;
+  /** エリアの種類（終わったら、その種類のエリア一覧に戻る。チュートリアルは null） */
+  areaKind?: "story" | "event" | null;
   clearAmount: number;
   totalSquares: number;
   initial: { status: Status; position: number; log: LogEntry[] };
@@ -446,7 +449,7 @@ export function ExpeditionRunner({
           </p>
           {status === "cleared" && <ClearedChests expeditionId={expeditionId} />}
           <div className="flex gap-2">
-            <Link href="/explore" className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
+            <Link href={areaKind ? `/explore?kind=${areaKind}` : "/explore"} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
               {t("result.to_areas")}
             </Link>
             <Link href="/monsters" className="rounded-md border border-black/20 px-4 py-2 dark:border-white/20">
