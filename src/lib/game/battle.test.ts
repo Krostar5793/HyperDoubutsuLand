@@ -596,12 +596,13 @@ describe("作戦とオートスイッチ（自動の行動）", () => {
     expect(pick(make({ skillIds: [1, 2], tactic: "weaken" }, foes))).toMatchObject({ skillId: 2 });
   });
 
-  it("いのちだいじに: 味方の HP が半分を下回ったら回復", () => {
+  it("いのちだいじに: 味方の HP が 7 割を下回ったら回復", () => {
     const hurt = [ally(2, { hp: 40 })];
     // ふだんは、回復（30）より攻撃（防御 0 の相手に 35）
     expect(pick(make({ skillIds: [3] }, [enemy(1, { stats: stats({ def: 0, spd: 1 }) })], hurt))).toMatchObject({ type: "fight" });
     expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], hurt))).toMatchObject({ skillId: 3, target: "a2" });
-    // 半分以上なら、ふだんどおり
+    expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], [ally(2, { hp: 65 })]))).toMatchObject({ skillId: 3, target: "a2" });
+    // 7 割以上なら、ふだんどおり
     expect(pick(make({ skillIds: [3], tactic: "careful" }, [enemy(1)], [ally(2, { hp: 80 })]))).toMatchObject({ type: "fight" });
   });
 
