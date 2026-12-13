@@ -705,12 +705,7 @@ function checkLineup(s, field, side = "ally") {
     in: field.map((c) => get(s, c.key)).filter((f) => !f.onField)
   };
 }
-function applyLineup(s, field, side, log) {
-  const { out, in: entering } = checkLineup(s, field, side);
-  const before = fieldPositions(s, side);
-  const want = new Map(field.map((c) => [c.key, Number(c.pos)]));
-  const moved = field.some((c) => before.get(c.key) !== Number(c.pos));
-  const fallen = s.fighters.filter((f) => f.side === side && f.onField && f.fainted);
+function placeLineup(s, want, side) {
   for (const f of s.fighters.filter((x) => x.side === side)) {
     if (want.has(f.key)) {
       f.onField = true;
@@ -720,6 +715,20 @@ function applyLineup(s, field, side, log) {
       delete f.pos;
     }
   }
+}
+function previewLineup(s, field, side = "ally") {
+  checkLineup(s, field, side);
+  const t = structuredClone(s);
+  placeLineup(t, new Map(field.map((c) => [c.key, Number(c.pos)])), side);
+  return t;
+}
+function applyLineup(s, field, side, log) {
+  const { out, in: entering } = checkLineup(s, field, side);
+  const before = fieldPositions(s, side);
+  const want = new Map(field.map((c) => [c.key, Number(c.pos)]));
+  const moved = field.some((c) => before.get(c.key) !== Number(c.pos));
+  const fallen = s.fighters.filter((f) => f.side === side && f.onField && f.fainted);
+  placeLineup(s, want, side);
   if (!moved && out.length === 0 && entering.length === 0 && fallen.length === 0) return;
   log.begin(null, "入れ替え");
   if (out.length > 0) log.push(`${out.map((f) => f.name).join("・")} が下がった。`);
@@ -766,14 +775,13 @@ function normalizeCommands(s, commands, side = "ally") {
   const lineups = commands.filter((c) => c.type === "lineup");
   if (lineups.length > 1) throw new Error("入れ替えは 1 ターンに 1 回までです");
   const lineup = lineups[0];
-  let actors = fieldOf(s, side);
   if (lineup) {
     if (commands.some((c) => c.type === "switch")) throw new Error("入れ替えと交代はいっしょに選べません");
-    const stay = new Set(checkLineup(s, lineup.field, side).stay.map((f) => f.key));
-    actors = actors.filter((f) => stay.has(f.key));
-    result.push({ actor: "lineup", type: "lineup", field: lineup.field.map((c) => ({ key: c.key, pos: Number(c.pos) })) });
+    const field = lineup.field.map((c) => ({ key: c.key, pos: Number(c.pos) }));
+    const after = previewLineup(s, field, side);
+    return [{ actor: "lineup", type: "lineup", field }, ...normalizeCommands(after, commands.filter((c) => c.type !== "lineup"), side)];
   }
-  for (const ally of actors) {
+  for (const ally of fieldOf(s, side)) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
       result.push({ actor: ally.key, type: "fight" });

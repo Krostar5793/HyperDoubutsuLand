@@ -104,7 +104,7 @@ export function LineupPanel({
         <p className="text-sm opacity-80">
           {selectedMember
             ? `${selectedMember.fighter.name} を選択中。置きたいマスを押してください（重なるモンスターは元いた場所へ移ります）。`
-            : "モンスターを選んでから、置きたいマスを押してください。入れ替えはターンのはじめに行い、下がったモンスター・入ったモンスターはそのターンは行動しません。"}
+            : "モンスターを選んでから、置きたいマスを押してください。決定すると、入れ替えたあとの場のモンスターのコマンドを選びます（入れ替えはターンのはじめに行い、入ったモンスターもそのターンに行動します）。"}
         </p>
         {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 

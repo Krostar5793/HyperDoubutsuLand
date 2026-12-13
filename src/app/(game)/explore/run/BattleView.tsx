@@ -6,7 +6,7 @@ import { LineupPanel } from "@/components/battle/LineupPanel";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect, type LineupCell } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -305,14 +305,14 @@ export function BattleView({
   const [itemStock, setItemStock] = useState(items);
   const logEnd = useRef<HTMLLIElement>(null);
 
-  const allies = state.fighters.filter((f) => f.side === "ally");
   // コマンドを選べる味方（麻痺・眠り・混乱は選べない。サーバーが自動で動かす）
-  // 入れ替えを決めていれば、場に残るモンスターだけ（下がる・入るモンスターはこのターンは行動しない）
-  const lineupPos = (k: string) => lineup?.find((c) => c.key === k)?.pos ?? 0;
-  const field = fieldOf(state, "ally")
-    .filter((f) => canChoose(state, f) && (!lineup || lineup.some((c) => c.key === f.key)))
-    .sort((a, b) => (lineup ? lineupPos(a.key) - lineupPos(b.key) : fieldOrder(a) - fieldOrder(b)));
-  const sealed = (f: { ailments?: BattleState["fighters"][number]["ailments"] }) => hasAilment(state, f, "seal");
+  // 入れ替えを決めていれば、入れ替えたあとの場のモンスター（入ったモンスターも含む）のコマンドを選ぶ
+  const cmdState = useMemo(() => (lineup ? previewLineup(state, lineup) : state), [state, lineup]);
+  const allies = cmdState.fighters.filter((f) => f.side === "ally");
+  const field = fieldOf(cmdState, "ally")
+    .filter((f) => canChoose(cmdState, f))
+    .sort((a, b) => fieldOrder(a) - fieldOrder(b));
+  const sealed = (f: { ailments?: BattleState["fighters"][number]["ailments"] }) => hasAilment(cmdState, f, "seal");
   const current = field[commands.length] ?? null;
   const itemChosen = commands.some((c) => c.type === "item");
   // 入れ替えできるか（スタンバイがいるか、場に 2 体以上いて並べ替えられるか）
@@ -427,6 +427,7 @@ export function BattleView({
     setLineup(null);
     setStep({ kind: "menu" });
     if (res.error || !res.result) {
+      setView(state);
       setError(res.error ?? "通信に失敗しました");
       return;
     }
@@ -454,6 +455,7 @@ export function BattleView({
     setCommands([]);
     setLineup(null);
     if (res.error || !res.result) {
+      setView(state);
       setError(res.error ?? "通信に失敗しました");
       setAuto("off");
       return;
@@ -521,7 +523,10 @@ export function BattleView({
     setLineup(next);
     setCommands([]);
     setStep({ kind: "menu" });
-    if (next && !fieldOf(state, "ally").some((f) => canChoose(state, f) && next.some((c) => c.key === f.key))) send([], next);
+    // 画面の場も、入れ替えたあとの並びで見せる（ターンを進めると、入れ替えから演出し直す）
+    const after = next ? previewLineup(state, next) : state;
+    setView(after);
+    if (next && !fieldOf(after, "ally").some((f) => canChoose(after, f))) send([], next);
   };
 
   const choose = (c: Command) => {
@@ -539,7 +544,7 @@ export function BattleView({
         send(
           field.map((f): Command =>
             auto === "tactics"
-              ? (autoCommand(state, teamTactic === "individual" ? f : { ...f, tactic: teamTactic }) ?? { actor: f.key, type: "fight" })
+              ? (autoCommand(cmdState, teamTactic === "individual" ? f : { ...f, tactic: teamTactic }) ?? { actor: f.key, type: "fight" })
               : { actor: f.key, type: "fight" },
           ),
         ),
@@ -742,7 +747,7 @@ export function BattleView({
         <div className="space-y-2">
           <p className="font-bold">みんな動けない！</p>
           <ul className="text-sm opacity-80">
-            {fieldOf(state, "ally").map((f) => (
+            {fieldOf(cmdState, "ally").map((f) => (
               <li key={f.key}>
                 {f.name}: {Object.values(f.ailments ?? {}).map((a) => a.name).filter(Boolean).join("・") || "動けない"}
               </li>

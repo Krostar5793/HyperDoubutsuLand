@@ -543,7 +543,7 @@ describe("入れ替え（戦闘を止めて並べ替える）", () => {
   const onField = (st: ReturnType<typeof battle>) =>
     st.fighters.filter((f) => f.side === "ally" && f.onField).sort((a, b) => a.pos! - b.pos!).map((f) => `${f.key}@${f.pos}`);
 
-  it("サイズ 1 の 2 体を下げて、サイズ 2 のスタンバイを入れる。下がった・入ったモンスターは行動しない", () => {
+  it("サイズ 1 の 2 体を下げて、サイズ 2 のスタンバイを入れる。下がったモンスターは行動せず、入ったモンスターは行動する", () => {
     const st = battle([ally(1), ally(2), ally(3), ally(4), ally(5, { size: 2 })], [enemy(1)]);
     const t = runTurn(
       st,
@@ -551,6 +551,7 @@ describe("入れ替え（戦闘を止めて並べ替える）", () => {
         { actor: "lineup", type: "lineup", field: [{ key: "a1", pos: 1 }, { key: "a5", pos: 2 }, { key: "a4", pos: 4 }] },
         { actor: "a2", type: "fight", target: "e1" },
         { actor: "a1", type: "defend" },
+        { actor: "a5", type: "fight", target: "e1" },
       ],
       mid,
     );
@@ -560,8 +561,8 @@ describe("入れ替え（戦闘を止めて並べ替える）", () => {
     // a2（下がった）は攻撃しない。a1 は防御、a4 は「戦う」（足りないぶん）
     expect(effects.some((e) => e.kind === "defend" && e.target === "a1")).toBe(true);
     expect(t.log[0]).toContain("味方2・味方3 が下がった。");
-    // a5 は入ったターンは行動しない（a4 の 1 回だけ攻撃）
-    expect(effects.filter((e) => e.kind === "damage" && e.target === "e1")).toHaveLength(1);
+    // 入った a5 もそのターンに行動する（コマンドがなければ「戦う」）。a4 と a5 の 2 回攻撃
+    expect(effects.filter((e) => e.kind === "damage" && e.target === "e1")).toHaveLength(2);
   });
 
   it("並びだけを入れ替えられる。倒れた味方の補充はその位置に入る", () => {

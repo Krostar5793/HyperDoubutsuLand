@@ -548,7 +548,7 @@ export type Command = (
   | { actor: string; type: "switch"; with: string }
   /**
    * 入れ替え（戦闘を止めて、場とスタンバイを自由に並べ替える）。field は入れ替えたあとの場（左端のマス）。
-   * ターンのはじめに行い、下がったモンスター・入ったモンスターはそのターンは行動しない。actor は使わない（"lineup"）
+   * ターンのはじめに行い、下がったモンスターは行動せず、入ったモンスターはそのターンから行動する。actor は使わない（"lineup"）
    */
   | { actor: string; type: "lineup"; field: LineupCell[] }
 ) & { tactic?: Tactic };
@@ -776,13 +776,8 @@ export function checkLineup(s: BattleState, field: LineupCell[], side: Fighter["
   };
 }
 
-/** 入れ替えを行う（ターンのはじめ）。倒れて場に残っていたモンスターも下げる */
-function applyLineup(s: BattleState, field: LineupCell[], side: Fighter["side"], log: Recorder) {
-  const { out, in: entering } = checkLineup(s, field, side);
-  const before = fieldPositions(s, side);
-  const want = new Map(field.map((c) => [c.key, Number(c.pos)]));
-  const moved = field.some((c) => before.get(c.key) !== Number(c.pos));
-  const fallen = s.fighters.filter((f) => f.side === side && f.onField && f.fainted);
+/** 場を入れ替えたあとの並びにする（倒れて場に残っていたモンスターも下げる） */
+function placeLineup(s: BattleState, want: Map<string, number>, side: Fighter["side"]) {
   for (const f of s.fighters.filter((x) => x.side === side)) {
     if (want.has(f.key)) {
       f.onField = true;
@@ -792,6 +787,24 @@ function applyLineup(s: BattleState, field: LineupCell[], side: Fighter["side"],
       delete f.pos;
     }
   }
+}
+
+/** 入れ替えたあとの状態（画面でコマンドを選ぶため。入れ替えを確かめてから並べる） */
+export function previewLineup(s: BattleState, field: LineupCell[], side: Fighter["side"] = "ally"): BattleState {
+  checkLineup(s, field, side);
+  const t: BattleState = structuredClone(s);
+  placeLineup(t, new Map(field.map((c) => [c.key, Number(c.pos)])), side);
+  return t;
+}
+
+/** 入れ替えを行う（ターンのはじめ）。入ったモンスターも、そのターンに行動する */
+function applyLineup(s: BattleState, field: LineupCell[], side: Fighter["side"], log: Recorder) {
+  const { out, in: entering } = checkLineup(s, field, side);
+  const before = fieldPositions(s, side);
+  const want = new Map(field.map((c) => [c.key, Number(c.pos)]));
+  const moved = field.some((c) => before.get(c.key) !== Number(c.pos));
+  const fallen = s.fighters.filter((f) => f.side === side && f.onField && f.fainted);
+  placeLineup(s, want, side);
   if (!moved && out.length === 0 && entering.length === 0 && fallen.length === 0) return;
   log.begin(null, "入れ替え");
   if (out.length > 0) log.push(`${out.map((f) => f.name).join("・")} が下がった。`);
@@ -858,14 +871,14 @@ export function normalizeCommands(s: BattleState, commands: Command[], side: Fig
   const lineups = commands.filter((c) => c.type === "lineup");
   if (lineups.length > 1) throw new Error("入れ替えは 1 ターンに 1 回までです");
   const lineup = lineups[0];
-  let actors = fieldOf(s, side);
   if (lineup) {
     if (commands.some((c) => c.type === "switch")) throw new Error("入れ替えと交代はいっしょに選べません");
-    const stay = new Set(checkLineup(s, lineup.field, side).stay.map((f) => f.key));
-    actors = actors.filter((f) => stay.has(f.key));
-    result.push({ actor: "lineup", type: "lineup", field: lineup.field.map((c) => ({ key: c.key, pos: Number(c.pos) })) });
+    // 入れ替えたあとの場のモンスター（入ったモンスターも含む）のコマンドを確かめる
+    const field = lineup.field.map((c) => ({ key: c.key, pos: Number(c.pos) }));
+    const after = previewLineup(s, field, side);
+    return [{ actor: "lineup", type: "lineup", field }, ...normalizeCommands(after, commands.filter((c) => c.type !== "lineup"), side)];
   }
-  for (const ally of actors) {
+  for (const ally of fieldOf(s, side)) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
       result.push({ actor: ally.key, type: "fight" });
