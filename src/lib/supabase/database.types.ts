@@ -155,14 +155,14 @@ isOneToOne: false
                   ]
                 },"Areas": {
                   Row: {
-                    "clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number
+                    "clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number
+                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number
                   }
                   Update: {
-                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number
+                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number
                   }
                   Relationships: [
                     {

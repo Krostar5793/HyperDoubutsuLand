@@ -15,6 +15,8 @@ export type AreaPayload = {
     max_enemies: number;
     is_active: boolean;
     is_tutorial: boolean;
+    /** ストーリー探索 / イベント探索 */
+    kind: "story" | "event";
     sort_order: number;
   };
   squares: { monster_rate: number; item_rate: number; chest_rate: number; choice_rate: number }[];

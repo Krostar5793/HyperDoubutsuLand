@@ -55,6 +55,7 @@ function AreaEditorContent() {
               max_enemies: area.max_enemies,
               is_active: area.is_active,
               is_tutorial: area.is_tutorial,
+              kind: area.kind === "event" ? "event" : "story",
               sort_order: area.sort_order,
             },
             squares: [...(area.squares ?? [])]

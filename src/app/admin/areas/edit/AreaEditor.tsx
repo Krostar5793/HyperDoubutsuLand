@@ -216,6 +216,17 @@ export function AreaEditor({
             </div>
           </div>
           <label className="block space-y-1">
+            <span className="text-xs opacity-70">探索の種類（探索の画面で、どちらを選んだときに出すか。カードの色も変わる）</span>
+            <select
+              value={data.area.kind}
+              onChange={(e) => setArea({ kind: e.target.value === "event" ? "event" : "story" })}
+              className="w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+            >
+              <option value="story">ストーリー探索（青）</option>
+              <option value="event">イベント探索（オレンジ）</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
             <span className="text-xs opacity-70">一覧の並び順（小さいほど上）</span>
             {num(data.area.sort_order, (v) => setArea({ sort_order: v }))}
           </label>

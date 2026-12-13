@@ -14,7 +14,7 @@ export default function AreasPage() {
   const state = useLoad(async (supabase) => {
     const { data, error } = await supabase
       .from("Areas")
-      .select("id, name, is_active, is_tutorial, clear_amount, squares:Area_Squares(count), bosses:Area_Bosses(count)")
+      .select("id, name, kind, is_active, is_tutorial, clear_amount, squares:Area_Squares(count), bosses:Area_Bosses(count)")
       .order("sort_order")
       .order("id");
     if (error) throw new Error(error.message);
@@ -44,6 +44,11 @@ export default function AreasPage() {
                 <Link href={areaEditPath(a.id)} className="block rounded-xl bg-white p-4 shadow-sm hover:ring-2 hover:ring-emerald-500 dark:bg-neutral-950">
                   <div className="flex items-center gap-2">
                     <span className="text-lg font-bold">{a.name}</span>
+                    {!a.is_tutorial && (
+                      <span className={`rounded-full px-2 text-xs ${a.kind === "event" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"}`}>
+                        {a.kind === "event" ? "イベント" : "ストーリー"}
+                      </span>
+                    )}
                     {a.is_tutorial && <span className="rounded-full bg-sky-100 px-2 text-xs text-sky-800">チュートリアル</span>}
                     {!a.is_active && !a.is_tutorial && <span className="rounded-full bg-neutral-200 px-2 text-xs text-neutral-700">非公開</span>}
                   </div>
