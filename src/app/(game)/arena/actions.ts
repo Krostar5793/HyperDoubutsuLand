@@ -32,9 +32,9 @@ export async function loadArenaBoard(): Promise<BoardMonster[]> {
   }));
 }
 
-/** 対戦用パーティの枠へ移す（null なら外す） */
-export async function setArenaSlotAction(monsterId: string, slot: number | null): Promise<{ error?: string }> {
-  const { error } = await createClient().rpc("set_arena_slot", { p_monster_id: monsterId, p_slot: slot as number });
+/** 対戦用パーティの並び（左端のマス）をまとめて保存する */
+export async function setArenaLayoutAction(slots: { monster_id: string; slot: number }[]): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("set_arena_layout", { p_slots: slots });
   if (error) return { error: error.message };
   notifyChanged();
   return {};

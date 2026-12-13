@@ -1710,6 +1710,9 @@ isOneToOne: false
               "holders": number,"item_id": number,"total": number
             }[]
                            },
+"layout_cells_ok":
+{ Args: { "p_owner_id": string,"p_slots": Json }; Returns: boolean
+                           },
 "load_arena_party":
 { Args: { "p_id": number }; Returns: number
                            },
@@ -1805,6 +1808,9 @@ isOneToOne: false
 "save_ui_layout":
 { Args: { "p_background_color": string,"p_background_image_path": string,"p_elements": Json,"p_screen_key": string }; Returns: undefined
                            },
+"set_arena_layout":
+{ Args: { "p_slots": Json }; Returns: undefined
+                           },
 "set_arena_listed":
 { Args: { "p_listed": boolean }; Returns: undefined
                            },
@@ -1819,6 +1825,9 @@ isOneToOne: false
                            },
 "set_monster_nickname":
 { Args: { "p_monster_id": string,"p_nickname": string }; Returns: string
+                           },
+"set_party_layout":
+{ Args: { "p_slots": Json }; Returns: undefined
                            },
 "set_species_exp_multiplier":
 { Args: { "p_multiplier": number,"p_species_id": number }; Returns: undefined

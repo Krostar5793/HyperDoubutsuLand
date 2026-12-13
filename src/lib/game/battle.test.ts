@@ -539,6 +539,87 @@ describe("サイズ（場に出られるのはサイズの合計 4 まで）", (
   });
 });
 
+describe("入れ替え（戦闘を止めて並べ替える）", () => {
+  const onField = (st: ReturnType<typeof battle>) =>
+    st.fighters.filter((f) => f.side === "ally" && f.onField).sort((a, b) => a.pos! - b.pos!).map((f) => `${f.key}@${f.pos}`);
+
+  it("サイズ 1 の 2 体を下げて、サイズ 2 のスタンバイを入れる。下がった・入ったモンスターは行動しない", () => {
+    const st = battle([ally(1), ally(2), ally(3), ally(4), ally(5, { size: 2 })], [enemy(1)]);
+    const t = runTurn(
+      st,
+      [
+        { actor: "lineup", type: "lineup", field: [{ key: "a1", pos: 1 }, { key: "a5", pos: 2 }, { key: "a4", pos: 4 }] },
+        { actor: "a2", type: "fight", target: "e1" },
+        { actor: "a1", type: "defend" },
+      ],
+      mid,
+    );
+    expect(onField(t)).toEqual(["a1@1", "a5@2", "a4@4"]);
+    const effects = t.events![0].flatMap((g) => g.effects);
+    expect(effects[0]).toEqual({ kind: "lineup", field: [{ key: "a1", pos: 1 }, { key: "a5", pos: 2 }, { key: "a4", pos: 4 }], out: ["a2", "a3"], in: ["a5"] });
+    // a2（下がった）は攻撃しない。a1 は防御、a4 は「戦う」（足りないぶん）
+    expect(effects.some((e) => e.kind === "defend" && e.target === "a1")).toBe(true);
+    expect(t.log[0]).toContain("味方2・味方3 が下がった。");
+    // a5 は入ったターンは行動しない（a4 の 1 回だけ攻撃）
+    expect(effects.filter((e) => e.kind === "damage" && e.target === "e1")).toHaveLength(1);
+  });
+
+  it("並びだけを入れ替えられる。倒れた味方の補充はその位置に入る", () => {
+    const st = battle([ally(1), ally(2), ally(5)], [enemy(1)]);
+    const t = runTurn(st, [{ actor: "lineup", type: "lineup", field: [{ key: "a2", pos: 1 }, { key: "a1", pos: 3 }] }], mid);
+    expect(onField(t)).toEqual(["a2@1", "a1@3"]);
+    expect(t.log[0]).toContain("並びを入れ替えた。");
+    // 右の a1 が倒れたら、a5 はその位置（3）に入る
+    const a1 = t.fighters.find((f) => f.key === "a1")!;
+    a1.hp = 1;
+    a1.stats = { ...a1.stats, def: 0 };
+    t.fighters.find((f) => f.key === "a2")!.stats.def = 99999;
+    const e1 = t.fighters.find((f) => f.key === "e1")!;
+    e1.stats = { ...e1.stats, atk: 500, spd: 99 };
+    const t2 = runTurn(t, [{ actor: "a2", type: "defend" }], () => 0); // 敵は a1 を狙う
+    expect(t2.fighters.find((f) => f.key === "a1")!.fainted).toBe(true);
+    expect(onField(t2)).toEqual(["a2@1", "a5@3"]);
+  });
+
+  it("はみ出し・重なり・だれもいない並びはできない", () => {
+    const st = battle([ally(1), ally(2), ally(5, { size: 2 })], [enemy(1)]);
+    const lineup = (field: { key: string; pos: number }[]) => () => runTurn(st, [{ actor: "lineup", type: "lineup", field }], mid);
+    expect(lineup([{ key: "a5", pos: 4 }])).toThrow("はみ出します");
+    expect(lineup([{ key: "a5", pos: 1 }, { key: "a1", pos: 2 }])).toThrow("重なっています");
+    expect(lineup([])).toThrow("だれもいなく");
+    expect(lineup([{ key: "e1", pos: 1 }])).toThrow("入れ替えできない");
+  });
+
+  it("行動を選べない（眠り）場のモンスターは、同じ位置から動かせない", () => {
+    const st = createBattle({
+      allies: [ally(1), ally(2), ally(5)],
+      enemies: [enemy(1)],
+      skills: [fire],
+      statusEffects: [...effects, { id: 25, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3, chance: 0 }],
+      boss: false,
+    });
+    st.fighters.find((f) => f.key === "a1")!.ailments = { "25": { turns: 3, name: "眠り" } };
+    const lineup = (field: { key: string; pos: number }[]) => () => runTurn(st, [{ actor: "lineup", type: "lineup", field }], mid);
+    expect(lineup([{ key: "a5", pos: 1 }, { key: "a2", pos: 2 }])).toThrow("動けない");
+    expect(lineup([{ key: "a1", pos: 2 }, { key: "a2", pos: 1 }])).toThrow("動けない");
+    const t = runTurn(st, [{ actor: "lineup", type: "lineup", field: [{ key: "a1", pos: 1 }, { key: "a5", pos: 2 }] }], mid);
+    expect(t.fighters.filter((f) => f.onField && f.side === "ally").map((f) => f.key).sort()).toEqual(["a1", "a5"]);
+  });
+
+  it("対戦: 相手側も入れ替えできる", () => {
+    const st = createBattle({
+      allies: [ally(1)],
+      enemies: [enemy(1, { key: "b1", monsterId: "n1" }), enemy(5, { key: "b5", slot: 5, monsterId: "n5" })],
+      skills: [fire],
+      statusEffects: effects,
+      boss: false,
+      pvp: true,
+    });
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }], mid, [{ actor: "lineup", type: "lineup", field: [{ key: "b5", pos: 2 }] }]);
+    expect(t.fighters.filter((f) => f.side === "enemy" && f.onField).map((f) => `${f.key}@${f.pos}`)).toEqual(["b5@2"]);
+  });
+});
+
 describe("対戦（闘技場）", () => {
   const foe = (slot: number, o: Partial<FighterInput> = {}) => enemy(slot, { key: `b${slot}`, slot, monsterId: `n${slot}`, ...o });
   const pvp = (allies: FighterInput[], enemies: FighterInput[]) =>

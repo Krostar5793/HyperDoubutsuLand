@@ -2,10 +2,11 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
+import { LineupPanel } from "@/components/battle/LineupPanel";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldRoom, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, sizeOfFighter, type BattleEffect, type BattleState, type Command, type ItemEffect } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect, type LineupCell } from "@/lib/game/battle";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
 
@@ -139,6 +140,17 @@ function applyEffect(view: BattleState, e: BattleEffect) {
       const inn = get(e.in);
       if (out) out.onField = false;
       if (inn) inn.onField = true;
+      if (out && inn && out.pos !== undefined) inn.pos = out.pos;
+      break;
+    }
+    case "lineup": {
+      const side = get(e.field[0]?.key ?? "")?.side;
+      for (const f of view.fighters.filter((x) => x.side === side)) {
+        const c = e.field.find((x) => x.key === f.key);
+        f.onField = !!c;
+        if (c) f.pos = c.pos;
+        else delete f.pos;
+      }
       break;
     }
   }
@@ -148,8 +160,7 @@ type Step =
   | { kind: "menu" }
   | { kind: "skills" }
   | { kind: "items" }
-  | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command }
-  | { kind: "switch" };
+  | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command };
 
 /**
  * 戦闘画面。場に出ている味方のコマンドを 1 体ずつ選び、全員分そろったらサーバーに送る。
@@ -248,6 +259,9 @@ export function BattleView({
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const [commands, setCommands] = useState<Command[]>([]);
+  /** このターンのはじめに行う入れ替え（入れ替えたあとの場）。開いているあいだは lineupOpen */
+  const [lineup, setLineup] = useState<LineupCell[] | null>(null);
+  const [lineupOpen, setLineupOpen] = useState(false);
   const [step, setStep] = useState<Step>({ kind: "menu" });
   const [busy, setBusy] = useState(false);
   /** オート: しない / ラッシュ（全員「戦う」）/ 作戦どおり（モンスターごとの作戦とオートスイッチで選ぶ） */
@@ -293,21 +307,16 @@ export function BattleView({
 
   const allies = state.fighters.filter((f) => f.side === "ally");
   // コマンドを選べる味方（麻痺・眠り・混乱は選べない。サーバーが自動で動かす）
+  // 入れ替えを決めていれば、場に残るモンスターだけ（下がる・入るモンスターはこのターンは行動しない）
+  const lineupPos = (k: string) => lineup?.find((c) => c.key === k)?.pos ?? 0;
   const field = fieldOf(state, "ally")
-    .filter((f) => canChoose(state, f))
-    .sort((a, b) => a.slot - b.slot);
+    .filter((f) => canChoose(state, f) && (!lineup || lineup.some((c) => c.key === f.key)))
+    .sort((a, b) => (lineup ? lineupPos(a.key) - lineupPos(b.key) : fieldOrder(a) - fieldOrder(b)));
   const sealed = (f: { ailments?: BattleState["fighters"][number]["ailments"] }) => hasAilment(state, f, "seal");
   const current = field[commands.length] ?? null;
   const itemChosen = commands.some((c) => c.type === "item");
-  const switching = new Set(commands.flatMap((c) => (c.type === "switch" ? [c.with] : [])));
-  const reserves = reservesOf(state).filter((r) => !switching.has(r.key));
-  // 場の空き（サイズ）。このターンにもう選んだ交代のぶんも数える
-  const byKey = (k: string) => state.fighters.find((f) => f.key === k);
-  const room = commands.reduce(
-    (r, c) => (c.type === "switch" ? r + sizeOfFighter(byKey(c.actor) ?? {}) - sizeOfFighter(byKey(c.with) ?? {}) : r),
-    fieldRoom(state),
-  );
-  const fitsIn = (r: { size?: number }) => !!current && sizeOfFighter(r) <= room + sizeOfFighter(current);
+  // 入れ替えできるか（スタンバイがいるか、場に 2 体以上いて並べ替えられるか）
+  const canLineup = reservesOf(state).length > 0 || fieldOf(state, "ally").length > 1;
 
   /** 倒れたばかりのモンスター（倒れたことが分かるように、少しの間だけカードを残す） */
   const [fading, setFading] = useState<Set<string>>(new Set());
@@ -415,6 +424,7 @@ export function BattleView({
     const res = transport ? await transport.flee(state) : await fleeAction(battleId);
     setBusy(false);
     setCommands([]);
+    setLineup(null);
     setStep({ kind: "menu" });
     if (res.error || !res.result) {
       setError(res.error ?? "通信に失敗しました");
@@ -425,9 +435,12 @@ export function BattleView({
     onFinished(res.result.details, res.result.state);
   };
 
-  const send = async (picked: Command[]) => {
-    // まとめて切り替えた作戦は、複数回行動の 2 回目からの自動の行動にも使うので、コマンドに付けて送る
-    const cmds = teamTactic === "individual" ? picked : picked.map((c) => ({ ...c, tactic: teamTactic }));
+  const send = async (picked: Command[], withLineup: LineupCell[] | null = lineup) => {
+    // まとめて切り替えた作戦は、複数回行動の 2 回目からの自動の行動にも使うので、コマンドに付けて送る。入れ替えは先頭に
+    const cmds: Command[] = [
+      ...(withLineup ? [{ actor: "lineup", type: "lineup" as const, field: withLineup }] : []),
+      ...(teamTactic === "individual" ? picked : picked.map((c) => ({ ...c, tactic: teamTactic }))),
+    ];
     setBusy(true);
     setError(null);
     const res = transport ? await transport.submit(cmds, state) : await battleTurnAction(battleId, cmds);
@@ -439,6 +452,7 @@ export function BattleView({
       return;
     }
     setCommands([]);
+    setLineup(null);
     if (res.error || !res.result) {
       setError(res.error ?? "通信に失敗しました");
       setAuto("off");
@@ -475,6 +489,7 @@ export function BattleView({
         if (!r || r.state.turn <= prev.turn) return;
         setWaiting(false);
         setCommands([]);
+        setLineup(null);
         setStep({ kind: "menu" });
         await play(prev, r.state);
         setState(r.state);
@@ -499,6 +514,15 @@ export function BattleView({
     return () => clearInterval(t);
   }, [deadline]);
   const remaining = deadline ? Math.max(0, Math.ceil((new Date(deadline).getTime() - now) / 1000)) : null;
+
+  /** 入れ替えを決めたとき: 選びかけのコマンドは選び直し。行動できるモンスターが残らなければ、そのままターンを進める */
+  const confirmLineup = (next: LineupCell[] | null) => {
+    setLineupOpen(false);
+    setLineup(next);
+    setCommands([]);
+    setStep({ kind: "menu" });
+    if (next && !fieldOf(state, "ally").some((f) => canChoose(state, f) && next.some((c) => c.key === f.key))) send([], next);
+  };
 
   const choose = (c: Command) => {
     const next = [...commands, c];
@@ -539,7 +563,7 @@ export function BattleView({
   // 場にいるものだけ見せる（スタンバイは見せない）。倒れたモンスターは、スタンバイと入れ替わるまで暗くして残す。
   // 入れ替わったものも、倒れたばかりのあいだは少しだけ残す
   const shown = (side: "ally" | "enemy") =>
-    view.fighters.filter((f) => f.side === side && (f.onField || fading.has(f.key))).sort((a, b) => a.slot - b.slot);
+    view.fighters.filter((f) => f.side === side && (f.onField || fading.has(f.key))).sort((a, b) => fieldOrder(a) - fieldOrder(b));
   const viewEnemies = shown("enemy");
   const speaker = speech ? view.fighters.find((f) => f.key === speech.key) : undefined;
   const viewAllies = shown("ally");
@@ -607,6 +631,13 @@ export function BattleView({
         </div>
       ) : current ? (
         <>
+          {lineup && (
+            <p className="flex flex-wrap items-center gap-2 rounded bg-emerald-50 p-2 text-xs text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+              入れ替えを決めました（ターンのはじめに行います）
+              <button onClick={() => setLineupOpen(true)} className="underline">変える</button>
+              <button onClick={() => confirmLineup(null)} className="underline">やめる</button>
+            </p>
+          )}
           <p className="font-bold">{current.name} はどうする？</p>
           {step.kind === "menu" && (
             <div className="grid grid-cols-2 gap-2">
@@ -622,8 +653,8 @@ export function BattleView({
                 </CommandButton>
               )}
               <CommandButton onClick={() => choose({ actor: current.key, type: "defend" })}>防御</CommandButton>
-              <CommandButton disabled={!reserves.some(fitsIn)} onClick={() => setStep({ kind: "switch" })}>
-                交代
+              <CommandButton disabled={!canLineup} onClick={() => setLineupOpen(true)}>
+                入れ替え
               </CommandButton>
               {canFlee && <CommandButton onClick={flee}>{fleeLabel}</CommandButton>}
               {commands.length > 0 && <CommandButton onClick={() => setCommands(commands.slice(0, -1))}>ひとつ戻る</CommandButton>}
@@ -699,28 +730,6 @@ export function BattleView({
               })}
             </ul>
           )}
-          {step.kind === "switch" && (
-            <ul className="space-y-1">
-              {reserves.map((r) => (
-                <li key={r.key}>
-                  <button
-                    disabled={!fitsIn(r)}
-                    onClick={() => choose({ actor: current.key, type: "switch", with: r.key })}
-                    className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
-                  >
-                    <span>
-                      {r.name}
-                      {sizeOfFighter(r) > 1 && <span className="ml-1 text-xs opacity-70">サイズ {sizeOfFighter(r)}</span>}
-                      {!fitsIn(r) && <span className="ml-1 text-xs text-red-600">入りきらない</span>}
-                    </span>
-                    <span className="opacity-70">
-                      HP {r.hp}/{r.stats.hp}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
           {targetStep && <p className="text-sm text-sky-700 dark:text-sky-300">対象を選んでください</p>}
           {step.kind !== "menu" && (
             <button onClick={() => setStep({ kind: "menu" })} className="text-sm underline">
@@ -741,6 +750,7 @@ export function BattleView({
           </ul>
           <div className="grid grid-cols-2 gap-2">
             <CommandButton onClick={() => send([])}>ようすを見る</CommandButton>
+            <CommandButton disabled={!canLineup} onClick={() => setLineupOpen(true)}>入れ替え</CommandButton>
             {canFlee && <CommandButton onClick={flee}>{fleeLabel}</CommandButton>}
           </div>
           <p className="text-xs opacity-70">「ようすを見る」でターンが進みます（麻痺・眠りは自分の番で数え、混乱・魅了のモンスターは勝手に攻撃します）。</p>
@@ -817,6 +827,9 @@ export function BattleView({
             battle_result: result,
           }}
         />
+        {lineupOpen && !state.result && !busy && !playing && !waiting && (
+          <LineupPanel state={state} draft={lineup} onConfirm={confirmLineup} onCancel={() => setLineupOpen(false)} />
+        )}
         {speech && (
           <>
             {/* セリフの間は画面全体を暗くし、話しているモンスターのカードだけを同じ場所に明るく重ねる */}

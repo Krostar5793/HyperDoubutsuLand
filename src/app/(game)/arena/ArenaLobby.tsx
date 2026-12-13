@@ -12,7 +12,7 @@ import { PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { useSession } from "@/lib/session";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { MonsterBoard, type BoardMonster } from "../monsters/MonsterBoard";
-import { loadArenaBoard, loadSavedParties, setArenaSlotAction, type SavedParty } from "./actions";
+import { loadArenaBoard, loadSavedParties, setArenaLayoutAction, type SavedParty } from "./actions";
 import { ArenaBattle, type ArenaMatch } from "./ArenaBattle";
 import { ArenaShop, ArenaStatus } from "./ArenaExtras";
 
@@ -367,7 +367,7 @@ export function ArenaLobby({
         <MonsterBoard
           monsters={board}
           boxCapacity={0}
-          arena={{ move: setArenaSlotAction }}
+          arena={{ setLayout: setArenaLayoutAction }}
           onChanged={async () => setBoard(await loadArenaBoard())}
         />
       </section>

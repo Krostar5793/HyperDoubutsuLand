@@ -381,6 +381,37 @@ function getRank(rank, table = DEFAULT_RANK_TABLE) {
   return table[rank];
 }
 
+// src/lib/game/formation.ts
+var sizeOf = (m) => Math.max(1, m.size);
+var groupOf = (groups, slot) => slot === null ? void 0 : groups.find((g) => slot >= g.start && slot < g.start + g.cells);
+function freeStart(used, g, size, from = 0) {
+  const order = [...Array(g.cells).keys()].filter((i) => i >= from).concat([...Array(g.cells).keys()].filter((i) => i < from));
+  for (const i of order) {
+    if (i + size > g.cells) continue;
+    if ([...Array(size).keys()].every((d) => !used.has(i + d))) return i;
+  }
+  return null;
+}
+function normalizeLayout(members, groups) {
+  const out = members.map((m) => ({ ...m }));
+  for (const g of groups) {
+    const list = out.filter((m) => groupOf([g], m.slot) === g).sort((a, b) => a.slot - b.slot);
+    const used = /* @__PURE__ */ new Set();
+    for (const m of list) {
+      const want = Math.min(m.slot - g.start, g.cells - sizeOf(m));
+      const at = freeStart(used, g, sizeOf(m), Math.max(0, want));
+      if (at === null) {
+        m.slot = null;
+        continue;
+      }
+      m.slot = g.start + at;
+      for (let i = 0; i < sizeOf(m); i++) used.add(at + i);
+    }
+  }
+  for (const m of out) if (m.slot !== null && !groupOf(groups, m.slot)) m.slot = null;
+  return out;
+}
+
 // src/lib/game/battle.ts
 var BATTLE = {
   critRate: 0.05,
@@ -469,6 +500,9 @@ function damageTakenOf(s, f) {
   return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
 }
 var lowerResist = (level, n) => n > 0 ? stepResist(level, -n) : level;
+function canChoose(s, f) {
+  return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
+}
 function critRateOf(actor, skill) {
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
 }
@@ -610,6 +644,89 @@ var sizeOfFighter = (f) => Math.max(1, f.size ?? 1);
 function fieldRoom(s, capacity = BATTLE.fieldCapacity, side = "ally") {
   return capacity - fieldOf(s, side).reduce((sum, f) => sum + sizeOfFighter(f), 0);
 }
+var fieldOrder = (f) => f.pos ?? f.slot;
+function fieldPositions(s, side) {
+  const list = s.fighters.filter((f) => f.side === side && f.onField).sort((a, b) => fieldOrder(a) - fieldOrder(b));
+  const out = /* @__PURE__ */ new Map();
+  if (list.length > 0 && list.every((f) => f.pos !== void 0)) {
+    for (const f of list) out.set(f.key, f.pos);
+    return out;
+  }
+  let at = 1;
+  for (const f of list) {
+    out.set(f.key, at);
+    at += sizeOfFighter(f);
+  }
+  return out;
+}
+function arrangeField(s, side) {
+  const list = s.fighters.filter((f) => f.side === side && f.onField);
+  if (!list.some((f) => f.pos !== void 0)) return;
+  const want = fieldPositions(s, side);
+  const cells = { start: 1, cells: BATTLE.fieldCapacity };
+  const members = list.map((f) => ({ id: f.key, size: sizeOfFighter(f), slot: f.pos ?? want.get(f.key) ?? 1 })).sort((a, b) => a.slot - b.slot);
+  let placed = normalizeLayout(members, [cells]);
+  if (placed.some((m) => m.slot === null)) {
+    let at = 1;
+    placed = members.map((m) => {
+      const r = { ...m, slot: at };
+      at += m.size;
+      return r;
+    });
+  }
+  for (const m of placed) get(s, m.id).pos = m.slot ?? void 0;
+}
+function checkLineup(s, field, side = "ally") {
+  if (side === "enemy" && !s.pvp) throw new Error("入れ替えできません");
+  if (!Array.isArray(field) || field.length === 0) throw new Error("場にだれもいなくなります");
+  const now = fieldPositions(s, side);
+  const used = /* @__PURE__ */ new Set();
+  const keys = /* @__PURE__ */ new Set();
+  for (const c of field) {
+    const f = get(s, c.key);
+    if (!f || f.side !== side || f.fainted || keys.has(c.key)) throw new Error("入れ替えできないモンスターがいます");
+    keys.add(c.key);
+    const pos = Number(c.pos);
+    if (!Number.isInteger(pos) || pos < 1 || pos + sizeOfFighter(f) - 1 > BATTLE.fieldCapacity) throw new Error(`${f.name} が場からはみ出します`);
+    for (let i = 0; i < sizeOfFighter(f); i++) {
+      if (used.has(pos + i)) throw new Error("場のモンスターが重なっています");
+      used.add(pos + i);
+    }
+  }
+  for (const f of fieldOf(s, side)) {
+    if (canChoose(s, f)) continue;
+    const c = field.find((x) => x.key === f.key);
+    if (!c || c.pos !== now.get(f.key)) throw new Error(`${f.name} は動けないので入れ替えできません`);
+  }
+  const onField = fieldOf(s, side);
+  return {
+    stay: onField.filter((f) => keys.has(f.key)),
+    out: onField.filter((f) => !keys.has(f.key)),
+    in: field.map((c) => get(s, c.key)).filter((f) => !f.onField)
+  };
+}
+function applyLineup(s, field, side, log) {
+  const { out, in: entering } = checkLineup(s, field, side);
+  const before = fieldPositions(s, side);
+  const want = new Map(field.map((c) => [c.key, Number(c.pos)]));
+  const moved = field.some((c) => before.get(c.key) !== Number(c.pos));
+  const fallen = s.fighters.filter((f) => f.side === side && f.onField && f.fainted);
+  for (const f of s.fighters.filter((x) => x.side === side)) {
+    if (want.has(f.key)) {
+      f.onField = true;
+      f.pos = want.get(f.key);
+    } else if (f.onField) {
+      f.onField = false;
+      delete f.pos;
+    }
+  }
+  if (!moved && out.length === 0 && entering.length === 0 && fallen.length === 0) return;
+  log.begin(null, "入れ替え");
+  if (out.length > 0) log.push(`${out.map((f) => f.name).join("・")} が下がった。`);
+  if (entering.length > 0) log.push(`${entering.map((f) => f.name).join("・")} が戦いに加わった！`);
+  if (out.length === 0 && entering.length === 0) log.push("並びを入れ替えた。");
+  log.fx({ kind: "lineup", field: field.map((c) => ({ key: c.key, pos: Number(c.pos) })), out: out.map((f) => f.key), in: entering.map((f) => f.key) });
+}
 function bringReserve(s, log, side = "ally") {
   const empty = fieldOf(s, side).length === 0;
   if (!empty && s.manualReplace?.[side]) return;
@@ -624,9 +741,12 @@ function bringReserve(s, log, side = "ally") {
     for (const f of s.fighters.filter((x) => x.side === side && x.onField && x.fainted).sort((a, b) => a.slot - b.slot)) {
       if (freed >= sizeOfFighter(next)) break;
       f.onField = false;
+      if (next.pos === void 0 && f.pos !== void 0) next.pos = f.pos;
+      delete f.pos;
       freed += sizeOfFighter(f);
       replaces.push(f.key);
     }
+    arrangeField(s, side);
     log.push(`${next.name} が戦いに加わった！`);
     log.fx({ kind: "enter", target: next.key, ...replaces.length ? { replaces } : {} });
   }
@@ -643,7 +763,17 @@ function normalizeCommands(s, commands, side = "ally") {
   let itemUsed = false;
   const switching = /* @__PURE__ */ new Set();
   let room = fieldRoom(s, BATTLE.fieldCapacity, side);
-  for (const ally of fieldOf(s, side)) {
+  const lineups = commands.filter((c) => c.type === "lineup");
+  if (lineups.length > 1) throw new Error("入れ替えは 1 ターンに 1 回までです");
+  const lineup = lineups[0];
+  let actors = fieldOf(s, side);
+  if (lineup) {
+    if (commands.some((c) => c.type === "switch")) throw new Error("入れ替えと交代はいっしょに選べません");
+    const stay = new Set(checkLineup(s, lineup.field, side).stay.map((f) => f.key));
+    actors = actors.filter((f) => stay.has(f.key));
+    result.push({ actor: "lineup", type: "lineup", field: lineup.field.map((c) => ({ key: c.key, pos: Number(c.pos) })) });
+  }
+  for (const ally of actors) {
     const c = commands.find((x) => x.actor === ally.key);
     if (!c) {
       result.push({ actor: ally.key, type: "fight" });
@@ -685,19 +815,26 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   if (prev.result) throw new Error("この戦闘は終わっています");
   const s = structuredClone(prev);
   const log = new Recorder();
+  const allyCommands = normalizeCommands(s, playerCommands, "ally");
+  const allyCount = allyCommands.length;
   const commands = [
-    ...normalizeCommands(s, playerCommands, "ally"),
+    ...allyCommands,
     ...!s.pvp ? enemyCommands(s, random) : opponentCommands ? normalizeCommands(s, opponentCommands, "enemy") : fieldOf(s, "enemy").map((f) => autoCommand(s, f) ?? { actor: f.key, type: "fight" })
   ];
   const speedRoll = new Map(
-    commands.map((c) => {
+    commands.filter((c) => c.type !== "lineup").map((c) => {
       const f = get(s, c.actor);
       const rate = Math.max(0, 1 + actionSpeedPercent(s, f, c) / 100);
       return [c.actor, effectiveStat(f, "spd") * rate * (1 - BATTLE.variance + random() * BATTLE.variance * 2)];
     })
   );
-  commands.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor) - speedRoll.get(a.actor));
-  for (const c of commands) {
+  for (const [side, list] of [["ally", commands.slice(0, allyCount)], ["enemy", commands.slice(allyCount)]]) {
+    const c = list.find((x) => x.type === "lineup");
+    if (c?.type === "lineup") applyLineup(s, c.field, side, log);
+  }
+  const ordered = commands.filter((c) => c.type !== "lineup");
+  ordered.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor) - speedRoll.get(a.actor));
+  for (const c of ordered) {
     if (s.result) break;
     const actor = get(s, c.actor);
     if (!actor || actor.fainted || !actor.onField) continue;
@@ -918,6 +1055,9 @@ function act(s, actor, c, log, random, extra = false) {
       if (!w || w.fainted || w.onField || sizeOfFighter(w) > fieldRoom(s, BATTLE.fieldCapacity, actor.side) + sizeOfFighter(actor)) return;
       actor.onField = false;
       w.onField = true;
+      if (actor.pos !== void 0) w.pos = actor.pos;
+      delete actor.pos;
+      arrangeField(s, actor.side);
       log.begin(actor.key, "交代");
       log.push(`${actor.name} と ${w.name} が入れ替わった。`);
       log.fx({ kind: "switch", out: actor.key, in: w.key });
@@ -1655,7 +1795,7 @@ function statsAt(species, monster, ranks = DEFAULT_RANK_TABLE) {
 
 // src/lib/game/size.ts
 var PARTY_SIZE_LIMIT = 4;
-var sizeOf = (species) => Math.max(1, Number(species.size ?? 1));
+var sizeOf2 = (species) => Math.max(1, Number(species.size ?? 1));
 function applySizeRates(stats, size, rules) {
   const rule = rules instanceof Map ? rules.get(size) : rules.find((r) => r.size === size);
   if (!rule) return stats;
@@ -1675,10 +1815,10 @@ async function placeInBattleIfRoom(supabase, userId, monsterId) {
   if (error) throw new Error(error.message);
   const { data: me, error: meError } = await supabase.from("Player_Monsters").select("species:Monster_Species(size)").eq("id", monsterId).single();
   if (meError) throw new Error(meError.message);
-  const party = (data ?? []).map((m) => ({ slot: m.party_slot, size: sizeOf(m.species ?? {}) }));
+  const party = (data ?? []).map((m) => ({ slot: m.party_slot, size: sizeOf2(m.species ?? {}) }));
   const used = new Set(party.map((m) => m.slot));
   const free = [1, 2, 3, 4].find((s) => !used.has(s));
-  if (!free || groupSize(party, true) + sizeOf(me.species ?? {}) > PARTY_SIZE_LIMIT) return;
+  if (!free || groupSize(party, true) + sizeOf2(me.species ?? {}) > PARTY_SIZE_LIMIT) return;
   const res = await supabase.from("Player_Monsters").update({ party_slot: free }).eq("id", monsterId);
   if (res.error) throw new Error(res.error.message);
 }
@@ -1854,10 +1994,10 @@ async function buildFighters(supabase, units) {
       expMultiplier: Number(s.exp_multiplier),
       isBoss: u.isBoss ?? false,
       slot: u.slot,
-      size: sizeOf(s),
+      size: sizeOf2(s),
       // 自動で行動するときの作戦とオートスイッチ（プレイヤーのモンスターだけ）
       ...u.monster ? { tactic: u.monster.tactic, autoOff: u.monster.auto_off_skills } : {},
-      stats: applySizeRates(base, sizeOf(s), sizeRules),
+      stats: applySizeRates(base, sizeOf2(s), sizeRules),
       hp: u.hp,
       mp: u.mp,
       skillIds: [],
@@ -2162,9 +2302,9 @@ function rollEnemies(area, random) {
   const enemies = [];
   let load = 0;
   for (let i = 0; i < count; i++) {
-    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf(x) <= PARTY_SIZE_LIMIT), random);
+    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf2(x) <= PARTY_SIZE_LIMIT), random);
     if (!e) break;
-    load += sizeOf(e);
+    load += sizeOf2(e);
     enemies.push({
       id: `e${i + 1}`,
       species_id: e.species_id,
@@ -2195,8 +2335,8 @@ function planStep(area, position, ctx = {}) {
   if (position >= squares.length) {
     let load = 0;
     const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).filter((b) => {
-      if (load + sizeOf(b) > PARTY_SIZE_LIMIT) return false;
-      load += sizeOf(b);
+      if (load + sizeOf2(b) > PARTY_SIZE_LIMIT) return false;
+      load += sizeOf2(b);
       return true;
     }).map((b) => ({
       id: `boss${b.slot}`,
@@ -2405,7 +2545,7 @@ async function loadMembers(supabase, userId, state) {
   const ranks = toRankTable(rows(rankRows));
   return party.flatMap((m) => {
     if (!m.species) return [];
-    const sized = applySizeRates(statsAt(m.species, m, ranks), sizeOf(m.species), sizeRules);
+    const sized = applySizeRates(statsAt(m.species, m, ranks), sizeOf2(m.species), sizeRules);
     const max = applyPassiveStats(sized, units.get(m.id)?.passives ?? []);
     const cur = state[m.id];
     return [
@@ -2633,7 +2773,7 @@ async function previewFusion(supabase, userId, a, b) {
   const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
   const statsOf = (sp, level) => applySizeRates(
     statsAt(sp, { level, ...noAlloc, growth_bonus: bonus.growth_bonus, stat_bonus: bonus.stat_bonus }, rankTable),
-    sizeOf(sp),
+    sizeOf2(sp),
     sizeRules
   );
   const candidates = err ? [] : fusionCandidates(pa, pb, rules.species, rules.recipes, rules.ranks, rules.quad).map((c) => {
@@ -2767,7 +2907,7 @@ async function searchFusion(supabase, userId) {
         name: s.name,
         rank: s.rank,
         elementId: s.element_id,
-        size: sizeOf(s),
+        size: sizeOf2(s),
         imagePath: image.get(s.id) ?? null,
         pairs: pairs.slice(0, SEARCH_PAIR_LIMIT).map(({ a, b, kind }) => ({ a, b, kind })),
         pairTotal: pairs.length,

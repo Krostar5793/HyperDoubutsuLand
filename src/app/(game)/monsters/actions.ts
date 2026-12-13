@@ -18,13 +18,10 @@ const done = (error: { message: string } | null): ActionResult => {
   return {};
 };
 
-/** 編成の移動・入れ替え（slot が null なら控えへ） */
-export async function moveMonsterAction(monsterId: string, slot: number | null): Promise<ActionResult> {
-  const { error } = await createClient().rpc("move_monster", {
-    p_monster_id: monsterId,
-    // 控えへ移すときは null を渡す（関数の引数は NULL を受け付ける）
-    p_target_slot: slot as number,
-  });
+/** 編成の並び（左端のマス）をまとめて保存する。ここにいないパーティのモンスターは控えへ */
+export type LayoutSlot = { monster_id: string; slot: number };
+export async function setPartyLayoutAction(slots: LayoutSlot[]): Promise<ActionResult> {
+  const { error } = await createClient().rpc("set_party_layout", { p_slots: slots });
   return done(error);
 }
 

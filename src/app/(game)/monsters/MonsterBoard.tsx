@@ -5,9 +5,9 @@ import { useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
 import { cardSize } from "@/lib/ui/types";
-import { BATTLE_SLOTS, STANDBY_SLOTS } from "@/lib/game/party";
+import { cellRow, normalizeLayout, PARTY_GROUPS, placeMember } from "@/lib/game/formation";
 import { groupSize, PARTY_SIZE_LIMIT } from "@/lib/game/size";
-import { monsterPath, moveMonsterAction, releaseMonsterAction, withdrawAction } from "./actions";
+import { monsterPath, releaseMonsterAction, setPartyLayoutAction, withdrawAction, type LayoutSlot } from "./actions";
 import { ManualReplaceToggle } from "./ManualReplaceToggle";
 
 export type BoardMonster = {
@@ -50,7 +50,9 @@ function sortMonsters(list: BoardMonster[], key: SortKey): BoardMonster[] {
 }
 
 /**
- * 編成画面。モンスターを選んでから、移動先（枠・控え）を押すと移動・入れ替えする。
+ * 編成画面。バトルメンバー・スタンバイはそれぞれ 4 マス（サイズ k のモンスターは k マス使う）。
+ * モンスターを選んでからマスを押すと、そのマスに置く。重なったモンスターは、選んだモンスターが元いた場所へ移る
+ * （入りきらなければ控えへ）。
  */
 export function MonsterBoard({
   monsters,
@@ -66,11 +68,13 @@ export function MonsterBoard({
   /** 変更があったとき（埋め込み時に一覧を読み直すため） */
   onChanged?: () => void;
   /**
-   * 闘技場の対戦用パーティを編成する（slot は対戦用パーティの枠）。move で枠へ移す。
+   * 闘技場の対戦用パーティを編成する（slot は対戦用パーティの枠）。setLayout で並びを保存する。
    * 控えの欄は「登録していないモンスター」（探索の編成のモンスターも含む）になり、預り所は出さない
    */
-  arena?: { move: (monsterId: string, slot: number | null) => Promise<{ error?: string }> };
+  arena?: { setLayout: (slots: LayoutSlot[]) => Promise<{ error?: string }> };
 }) {
+  // 昔の並び（マスが重なっているもの）は左から詰め直して見せる（次に動かしたときにその並びで保存する）
+  monsters = normalizeLayout(monsters, PARTY_GROUPS);
   const [selected, setSelected] = useState<string | null>(null);
   // 並べ替え（次に開いたときも同じにする）
   const [sort, setSortState] = useState<SortKey>(() => {
@@ -112,7 +116,6 @@ export function MonsterBoard({
     </span>
   );
 
-  const bySlot = new Map(monsters.filter((m) => m.slot !== null).map((m) => [m.slot!, m]));
   const box = sortMonsters(monsters.filter((m) => m.slot === null && !m.inStorage), sort);
   const storage = arena ? [] : sortMonsters(monsters.filter((m) => m.inStorage), sort);
   const selectedMonster = monsters.find((m) => m.id === selected) ?? null;
@@ -129,27 +132,31 @@ export function MonsterBoard({
     });
   };
 
-  const moveTo = (slot: number | null) => {
-    if (!selected) return;
-    run(() => (arena ? arena.move(selected, slot) : moveMonsterAction(selected, slot)));
+  /** 選んでいるモンスターを枠 slot のマスに置く（null なら控えへ）。並び全体を保存する */
+  const placeAt = (slot: number | null) => {
+    if (!selectedMonster) return;
+    const res = placeMember(monsters, PARTY_GROUPS, selectedMonster.id, slot);
+    if ("error" in res) return setError(res.error);
+    const after = res.members;
+    if (groupSize(after, true) > PARTY_SIZE_LIMIT || groupSize(after, false) > PARTY_SIZE_LIMIT) {
+      return setError("サイズの合計が上限を超えるので入れられません");
+    }
+    if (!arena) {
+      const boxAfter = after.filter((m) => m.slot === null && !m.inStorage).length;
+      if (boxAfter > boxCapacity && boxAfter > box.length) {
+        return setError(`控えがいっぱいです（上限 ${boxCapacity} 体）。はみ出したモンスターを入れられません`);
+      }
+    }
+    const slots = after.filter((m) => m.slot !== null).map((m) => ({ monster_id: m.id, slot: m.slot! }));
+    run(() => (arena ? arena.setLayout(slots) : setPartyLayoutAction(slots)));
   };
 
-  const party = monsters.map((m) => ({ slot: m.slot, size: m.size }));
-  /** 選んでいるモンスターをその枠へ動かした（入れ替えた）とき、両方のグループのサイズの合計が収まるか */
-  const fits = (slot: number) => {
-    if (!selectedMonster) return true;
-    const occupant = bySlot.get(slot);
-    const after = monsters.map((m) => ({
-      slot: m.id === selectedMonster.id ? slot : occupant && m.id === occupant.id ? selectedMonster.slot : m.slot,
-      size: m.size,
-    }));
-    return groupSize(after, true) <= PARTY_SIZE_LIMIT && groupSize(after, false) <= PARTY_SIZE_LIMIT;
-  };
-
-  const onSlotClick = (slot: number) => {
-    const occupant = bySlot.get(slot);
-    if (selected && selected !== occupant?.id) return moveTo(slot);
-    setSelected(occupant ? (selected === occupant.id ? null : occupant.id) : null);
+  /** マスの列を押したとき: x は列の左端からの位置（px）。サイズ 2 以上のカードは押した位置のマスに置く */
+  const onCellClick = (slot: number, memberId: string | null, x: number) => {
+    if (selected && selected !== memberId) {
+      return placeAt(slot + Math.max(0, Math.floor(x / (size.width + GAP))));
+    }
+    setSelected(memberId && selected !== memberId ? memberId : null);
   };
 
   return (
@@ -157,9 +164,9 @@ export function MonsterBoard({
       <ManualReplaceToggle />
       {selectedMonster && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-600 p-3 text-sm text-white shadow">
-          <span className="font-semibold">{selectedMonster.name}</span> を選択中。移動先の枠を押してください。
+          <span className="font-semibold">{selectedMonster.name}</span> を選択中。置きたいマスを押してください（重なるモンスターは元いた場所へ移ります）。
           {selectedMonster.slot !== null && (
-            <button onClick={() => moveTo(null)} className="rounded bg-white/20 px-2 py-1">
+            <button onClick={() => placeAt(null)} className="rounded bg-white/20 px-2 py-1">
               {arena ? "対戦用パーティから外す" : "控えへ戻す"}
             </button>
           )}
@@ -191,40 +198,28 @@ export function MonsterBoard({
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 
       {[
-        { title: "バトルメンバー", slots: BATTLE_SLOTS, battle: true },
-        { title: "スタンバイメンバー", slots: STANDBY_SLOTS, battle: false },
-      ].map((group) => (
-        <section key={group.title}>
+        { title: "バトルメンバー", group: PARTY_GROUPS[0], battle: true },
+        { title: "スタンバイメンバー", group: PARTY_GROUPS[1], battle: false },
+      ].map(({ title, group, battle }) => (
+        <section key={title}>
           <h2 className="mb-2 font-bold">
-            {group.title}{" "}
+            {title}{" "}
             <span className="text-sm font-normal opacity-70">
-              サイズ {groupSize(party, group.battle)} / {PARTY_SIZE_LIMIT}
+              サイズ {groupSize(monsters, battle)} / {PARTY_SIZE_LIMIT}
             </span>
           </h2>
           <div className="flex flex-nowrap gap-2">
-            {(() => {
-              // サイズのぶん枠を使って見せる。空きの枠は、残りのサイズのぶんだけ見せる（大きいモンスターの上に重ねられないように）
-              let emptyLeft = PARTY_SIZE_LIMIT - groupSize(party, group.battle);
-              return group.slots.filter((slot) => bySlot.has(slot) || emptyLeft-- > 0);
-            })().map((slot) => {
-              const m = bySlot.get(slot);
-              const isSelected = m && m.id === selected;
-              // サイズが収まらない枠は、選べないことがわかるようにする
-              const blocked = !!selected && !isSelected && !fits(slot);
+            {cellRow(monsters, group).map((cell) => {
+              const m = cell.kind === "member" ? cell.member : null;
+              const slot = m ? m.slot! : cell.kind === "empty" ? cell.slot : 0;
+              const isSelected = !!m && m.id === selected;
               return (
                 <button
-                  key={slot}
-                  disabled={pending || blocked}
-                  title={blocked ? "サイズの合計が上限を超えるので入れられません" : undefined}
-                  onClick={() => onSlotClick(slot)}
-                  className={`block rounded-xl text-left ${
-                    isSelected
-                      ? "ring-2 ring-emerald-500"
-                      : blocked
-                        ? "cursor-not-allowed opacity-40"
-                        : selected
-                          ? "outline-2 outline-dashed outline-emerald-500"
-                          : ""
+                  key={m ? m.id : `empty-${slot}`}
+                  disabled={pending}
+                  onClick={(e) => onCellClick(slot, m?.id ?? null, e.clientX - e.currentTarget.getBoundingClientRect().left)}
+                  className={`block shrink-0 rounded-xl text-left ${
+                    isSelected ? "ring-2 ring-emerald-500" : selected ? "outline-2 outline-dashed outline-emerald-500" : ""
                   }`}
                 >
                   {m ? (

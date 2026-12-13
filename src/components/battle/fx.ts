@@ -66,6 +66,8 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, "参戦！", "info"]], flash: [e.target, "info"] };
     case "switch":
       return { popups: [[e.in, "交代！", "info"]], flash: [e.in, "info"] };
+    case "lineup":
+      return { popups: e.in.map((k): [string, string, PopupTone] => [k, "参戦！", "info"]), flash: e.in[0] ? [e.in[0], "info"] : undefined };
     case "defend":
       return { popups: [[e.target, "防御", "info"]] };
     case "item":
