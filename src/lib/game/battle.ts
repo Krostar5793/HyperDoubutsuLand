@@ -400,7 +400,7 @@ export const TACTICS = {
 export type Tactic = keyof typeof TACTICS;
 
 /** 「いのちだいじに」で回復を優先し始める、味方の HP の割合 */
-const CAREFUL_HP_RATE = 0.7;
+const CAREFUL_HP_RATE = 0.8;
 
 /** 全体のダメージの倍率（設定がない・おかしいときは 1 倍） */
 export const damageRateOf = (s: Pick<BattleState, "damageRate">): number =>

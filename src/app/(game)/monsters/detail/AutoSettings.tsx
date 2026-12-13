@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 const TACTIC_HELP: Record<Tactic, string> = {
   balanced: "状況に応じて、使える特技すべてから考える",
   aggressive: "ダメージを与える攻撃を優先する",
-  careful: "味方の HP が 7 割を下回ったら回復を優先する",
+  careful: "味方の HP が 8 割を下回ったら回復を優先する",
   support: "味方のステータスを上げる特技を優先する",
   weaken: "敵のステータスを下げる特技を優先する",
   no_skills: "特技を使わない（「戦う」だけ）",

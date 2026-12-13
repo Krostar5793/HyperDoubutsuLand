@@ -489,7 +489,7 @@ var TACTICS = {
   no_skills: "とくぎつかうな",
   no_mp: "MPつかうな"
 };
-var CAREFUL_HP_RATE = 0.7;
+var CAREFUL_HP_RATE = 0.8;
 var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
 function speak(s, l, log) {
   l.done = true;
