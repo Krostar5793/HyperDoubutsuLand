@@ -3111,6 +3111,35 @@ async function arenaList(supabase, userId) {
     }))
   };
 }
+async function arenaPartyDetail(supabase, partyId) {
+  const party = check(
+    await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot, preview, listed_at").eq("id", partyId).maybeSingle()
+  );
+  if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
+  const snapshot = party.snapshot;
+  const preview = party.preview ?? [];
+  const members = snapshot.map((f) => {
+    const p = preview.find((x) => x.slot === f.slot);
+    return {
+      slot: f.slot,
+      name: p?.name ?? f.name,
+      speciesName: p?.speciesName ?? f.name,
+      rank: p?.rank ?? f.rank,
+      imagePath: p?.imagePath ?? f.imagePath ?? null,
+      size: p?.size ?? f.size ?? 1,
+      level: f.level,
+      stats: f.stats,
+      skillIds: f.skillIds ?? [],
+      passiveSkillIds: f.passiveSkillIds ?? [],
+      skillMods: f.skillMods ?? [],
+      tactic: f.tactic ?? null,
+      elementResist: f.elementResist ?? {},
+      statusResist: f.statusResist ?? {},
+      typeResist: f.typeResist ?? {}
+    };
+  }).sort((a, b) => a.slot - b.slot);
+  return { partyName: party.name, ownerName: await displayName(supabase, party.owner_id), listedAt: party.listed_at, members };
+}
 async function arenaChallenge(supabase, userId, partyId) {
   const party = check(
     await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot").eq("id", partyId).maybeSingle()
@@ -3231,6 +3260,8 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
       return arenaSurrender(admin, userId, str(args.matchId, "matchId"));
     case "arena_list":
       return arenaList(admin, userId);
+    case "arena_party_detail":
+      return arenaPartyDetail(admin, int(args.partyId, "partyId"));
     case "arena_challenge":
       return arenaChallenge(admin, userId, int(args.partyId, "partyId"));
     case "arena_save_party":

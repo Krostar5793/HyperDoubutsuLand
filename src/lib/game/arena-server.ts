@@ -393,6 +393,52 @@ export async function arenaList(supabase: Admin, userId: string): Promise<{ entr
   };
 }
 
+/** 公開されたパーティのモンスター 1 体の詳細（公開したときの状態。闘技場のレベル・装備やパッシブ特技の効果を含む） */
+export type ArenaPartyMember = PreviewMember & {
+  level: number;
+  stats: FighterInput["stats"];
+  skillIds: number[];
+  passiveSkillIds: number[];
+  skillMods: NonNullable<FighterInput["skillMods"]>;
+  tactic: FighterInput["tactic"] | null;
+  elementResist: FighterInput["elementResist"];
+  statusResist: FighterInput["statusResist"];
+  typeResist: NonNullable<FighterInput["typeResist"]>;
+};
+
+/** 公開されているパーティの詳細（ほかのプレイヤーのものも見られる。公開したときの状態） */
+export async function arenaPartyDetail(supabase: Admin, partyId: number) {
+  const party = check(
+    await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot, preview, listed_at").eq("id", partyId).maybeSingle(),
+  );
+  if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
+  const snapshot = party.snapshot as unknown as FighterInput[];
+  const preview = (party.preview ?? []) as unknown as PreviewMember[];
+  const members: ArenaPartyMember[] = snapshot
+    .map((f) => {
+      const p = preview.find((x) => x.slot === f.slot);
+      return {
+        slot: f.slot,
+        name: p?.name ?? f.name,
+        speciesName: p?.speciesName ?? f.name,
+        rank: p?.rank ?? f.rank,
+        imagePath: p?.imagePath ?? f.imagePath ?? null,
+        size: p?.size ?? f.size ?? 1,
+        level: f.level,
+        stats: f.stats,
+        skillIds: f.skillIds ?? [],
+        passiveSkillIds: f.passiveSkillIds ?? [],
+        skillMods: f.skillMods ?? [],
+        tactic: f.tactic ?? null,
+        elementResist: f.elementResist ?? {},
+        statusResist: f.statusResist ?? {},
+        typeResist: f.typeResist ?? {},
+      };
+    })
+    .sort((a, b) => a.slot - b.slot);
+  return { partyName: party.name, ownerName: await displayName(supabase, party.owner_id), listedAt: party.listed_at, members };
+}
+
 /** 公開されたパーティに挑戦する。相手は公開したときの状態で、AI が動かす。制限時間なし */
 export async function arenaChallenge(supabase: Admin, userId: string, partyId: number) {
   const party = check(

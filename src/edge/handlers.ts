@@ -16,6 +16,7 @@ import {
   arenaCurrent,
   arenaJoin,
   arenaList,
+  arenaPartyDetail,
   arenaPublish,
   arenaSaveParty,
   arenaSurrender,
@@ -53,6 +54,7 @@ export type GameActions = {
   arena_tick: { matchId: string };
   arena_surrender: { matchId: string };
   arena_list: Record<string, never>;
+  arena_party_detail: { partyId: number };
   arena_challenge: { partyId: number };
   arena_save_party: { partyId: number | null; name: string };
   arena_publish: { partyId: number; listed: boolean };
@@ -169,6 +171,8 @@ export async function handleGameAction(
       return arenaSurrender(admin, userId, str(args.matchId, "matchId"));
     case "arena_list":
       return arenaList(admin, userId);
+    case "arena_party_detail":
+      return arenaPartyDetail(admin, int(args.partyId, "partyId"));
     case "arena_challenge":
       return arenaChallenge(admin, userId, int(args.partyId, "partyId"));
     case "arena_save_party":

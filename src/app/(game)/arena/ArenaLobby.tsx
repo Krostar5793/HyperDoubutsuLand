@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { callGame, tryGame } from "@/lib/game/api";
@@ -258,6 +259,12 @@ export function ArenaLobby({
                     </span>
                   ))}
                 </span>
+                <Link
+                  href={`/arena/party?id=${e.partyId}`}
+                  className="rounded-md border border-black/20 px-3 py-1.5 text-sm hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
+                >
+                  詳細
+                </Link>
                 <button
                   onClick={() => challenge(e.partyId)}
                   disabled={busy || !hasBattleMember}
