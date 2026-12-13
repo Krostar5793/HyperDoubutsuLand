@@ -4,6 +4,7 @@ import { normalizeCommands, runTurn, surrenderBattle, type BattleState, type Com
 import { buildArenaBattle, buildArenaGhostBattle, buildArenaSnapshot } from "./battle-server";
 import type { FighterInput } from "./battle";
 import { check, one, rows } from "./db";
+import { scaleEquipmentEffect, type PassiveRow } from "./passives";
 
 /**
  * 闘技場のリアルタイム対戦（サーバー側）。引数の supabase は管理者クライアント。
@@ -275,7 +276,19 @@ async function resolveIfReady(supabase: Admin, matchId: string, turn: number, ti
 /** 1 人が保存できるパーティの数 */
 export const ARENA_SAVED_LIMIT = 10;
 
-type PreviewMember = { slot: number; name: string; speciesName: string; rank: string | null; imagePath: string | null; size: number };
+/** 公開したときに身に着けていた装備（effects は強化値をかけたあとの効果） */
+export type PreviewEquipment = { name: string; plus: number; imagePath: string | null; effects: PassiveRow[] };
+
+type PreviewMember = {
+  slot: number;
+  name: string;
+  speciesName: string;
+  rank: string | null;
+  imagePath: string | null;
+  size: number;
+  /** 公開したときの装備（なければ null。装備を記録するようになる前に公開したものは undefined） */
+  equipment?: PreviewEquipment | null;
+};
 
 export type ArenaListEntry = {
   partyId: number;
@@ -291,13 +304,33 @@ export type ArenaListEntry = {
 async function previewOf(supabase: Admin, ownerId: string, slots: { slot: number; monster_id: string }[]): Promise<PreviewMember[]> {
   const ids = slots.map((s) => s.monster_id);
   if (!ids.length) return [];
-  const monsters = rows(
-    await supabase
+  const [monsters, equipped] = await Promise.all([
+    supabase
       .from("Player_Monsters")
       .select("id, nickname, species:Monster_Species(name, rank, image_path, size)")
       .eq("owner_id", ownerId)
-      .in("id", ids),
-  );
+      .in("id", ids)
+      .then(rows),
+    supabase
+      .from("Player_Equipments")
+      .select("monster_id, plus, equipment:Equipments(name, image_path, growth_per_level, effects:Equipment_Effects(*))")
+      .eq("owner_id", ownerId)
+      .in("monster_id", ids)
+      .then(rows),
+  ]);
+  const equipmentOf = (monsterId: string): PreviewEquipment | null => {
+    const e = equipped.find((x) => x.monster_id === monsterId);
+    if (!e?.equipment) return null;
+    const growth = Number(e.equipment.growth_per_level);
+    return {
+      name: e.equipment.name,
+      plus: e.plus,
+      imagePath: e.equipment.image_path,
+      effects: [...(e.equipment.effects ?? [])]
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map((x) => scaleEquipmentEffect({ ...(x as unknown as PassiveRow), skill_id: 0 }, e.plus, growth)),
+    };
+  };
   return slots
     .map((s) => ({ s, m: monsters.find((m) => m.id === s.monster_id) }))
     .filter((x) => x.m?.species)
@@ -309,6 +342,7 @@ async function previewOf(supabase: Admin, ownerId: string, slots: { slot: number
       rank: m!.species!.rank,
       imagePath: m!.species!.image_path,
       size: Math.max(1, m!.species!.size ?? 1),
+      equipment: equipmentOf(m!.id),
     }));
 }
 
@@ -388,7 +422,8 @@ export async function arenaList(supabase: Admin, userId: string): Promise<{ entr
       name: names.get(l.owner_id) || "名無しのトレーナー",
       partyName: l.name,
       listedAt: l.listed_at,
-      party: (l.preview ?? []) as unknown as PreviewMember[],
+      // 一覧では装備は使わない（詳細で見せる）
+      party: ((l.preview ?? []) as unknown as PreviewMember[]).map(({ equipment: _equipment, ...m }) => m),
     })),
   };
 }
@@ -404,6 +439,14 @@ export type ArenaPartyMember = PreviewMember & {
   elementResist: FighterInput["elementResist"];
   statusResist: FighterInput["statusResist"];
   typeResist: NonNullable<FighterInput["typeResist"]>;
+  /** パッシブ特技・装備の効果（戦闘で使う形。「その他の効果」に出す） */
+  multiAction: FighterInput["multiAction"] | null;
+  evasion: number;
+  actionSpeed: number;
+  damageTaken: number;
+  endure: number | null;
+  statusTriggers: NonNullable<FighterInput["statusTriggers"]>;
+  counters: NonNullable<FighterInput["counters"]>;
 };
 
 /** 公開されているパーティの詳細（ほかのプレイヤーのものも見られる。公開したときの状態） */
@@ -424,6 +467,7 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
         rank: p?.rank ?? f.rank,
         imagePath: p?.imagePath ?? f.imagePath ?? null,
         size: p?.size ?? f.size ?? 1,
+        equipment: p ? p.equipment : undefined,
         level: f.level,
         stats: f.stats,
         skillIds: f.skillIds ?? [],
@@ -433,6 +477,13 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
         elementResist: f.elementResist ?? {},
         statusResist: f.statusResist ?? {},
         typeResist: f.typeResist ?? {},
+        multiAction: f.multiAction ?? null,
+        evasion: f.evasion ?? 0,
+        actionSpeed: f.actionSpeed ?? 0,
+        damageTaken: f.damageTaken ?? 1,
+        endure: f.endure ?? null,
+        statusTriggers: f.statusTriggers ?? [],
+        counters: f.counters ?? [],
       };
     })
     .sort((a, b) => a.slot - b.slot);

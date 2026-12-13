@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
+import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import { MonsterImage } from "@/components/MonsterImage";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { callGame } from "@/lib/game/api";
 import { TACTICS } from "@/lib/game/battle";
+import { equipmentName } from "@/lib/game/equipment";
+import { describeFighterEffects } from "@/lib/game/fighter-effects";
 import { STATS } from "@/lib/game/growth";
 import { STAT_LABELS } from "@/lib/game/names";
 import { describePassive, modifiedMpCost, type PassiveRow } from "@/lib/game/passives";
@@ -153,6 +156,40 @@ function ArenaPartyContent() {
                         })}
                       </ul>
                     )}
+                  </div>
+                  <div>
+                    <h3 className="mb-1 text-sm font-bold">装備</h3>
+                    {m.equipment === undefined ? (
+                      <p className="text-sm opacity-60">記録がありません（装備を記録するようになる前に公開したパーティです。持ち主が公開し直すと出ます）</p>
+                    ) : m.equipment === null ? (
+                      <p className="text-sm opacity-60">なし</p>
+                    ) : (
+                      <div className="flex items-center gap-3 rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/15">
+                        <EquipmentIcon path={m.equipment.imagePath} size={36} />
+                        <div>
+                          <p className="font-semibold">{equipmentName(m.equipment.name, m.equipment.plus)}</p>
+                          <p className="text-xs text-violet-700 dark:text-violet-300">
+                            {m.equipment.effects.map((p) => describePassive(p, names)).join(" / ") || "効果なし"}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="mb-1 text-sm font-bold">その他の効果</h3>
+                    {(() => {
+                      const lines = describeFighterEffects(m, names);
+                      return lines.length === 0 ? (
+                        <p className="text-sm opacity-60">なし</p>
+                      ) : (
+                        <ul className="list-disc space-y-0.5 pl-5 text-sm">
+                          {lines.map((l, i) => (
+                            <li key={i}>{l}</li>
+                          ))}
+                        </ul>
+                      );
+                    })()}
+                    <p className="mt-1 text-xs opacity-60">パッシブ特技と装備の効果を合わせたものです（ステータス・耐性・消費 MP は上の欄に入っています）。</p>
                   </div>
                   <div>
                     <h3 className="mb-1 text-sm font-bold">耐性</h3>
