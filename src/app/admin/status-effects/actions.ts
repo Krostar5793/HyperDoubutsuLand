@@ -4,7 +4,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { BuffPayload } from "../skills/BuffsEditor";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken";
 
 export type StatusEffectPayload = {
   name: string;
@@ -16,7 +16,7 @@ export type StatusEffectPayload = {
   /** 続くターン数（この間でランダム。混乱・ステータスダウンは使わない） */
   turns_min: number | null;
   turns_max: number | null;
-  /** 毒: 最大 HP の % / 耐性低下: 下げる段階 */
+  /** 毒: 最大 HP の % / 耐性低下: 下げる段階 / 被ダメージ増減: % */
   value: number | null;
   /** 混乱: ターンの終わりに治る確率 % / 眠り: ダメージで目が覚める確率 % */
   chance: number | null;
@@ -34,6 +34,7 @@ export type StatusResistancePayload = { species_id: number; level: string };
 function message(error: { code?: string; message: string }) {
   if (error.code === "23505") return "同じ名前の状態異常がすでにあります";
   if (error.message.includes("no_absorb")) return "状態異常への耐性に「吸収」は設定できません";
+  if (error.message.includes("Status_Effects_params")) return "設定が足りないか、範囲の外の値があります（被ダメージ増減は 0 以外）";
   return error.message;
 }
 

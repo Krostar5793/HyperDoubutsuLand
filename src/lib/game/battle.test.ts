@@ -1436,3 +1436,43 @@ describe("カウンター（パッシブ特技・装備）", () => {
     expect(t2.log[0].join()).toContain("味方1 のカウンター！");
   });
 });
+
+describe("被ダメージ増減（状態異常）", () => {
+  const up: StatusEffectDef = { id: 60, name: "もろい", effect_type: "damage_taken", turnsMin: 2, turnsMax: 2, value: 100 };
+  const down: StatusEffectDef = { id: 61, name: "まもり", effect_type: "damage_taken", turnsMin: 1, turnsMax: 1, value: -50, hasResist: false };
+  // 被ダメージ +100% をかける特技
+  const weaken: SkillDef = { ...fire, id: 62, name: "よわらせる", category: "support", power: 0, mp_cost: 0, element_id: null, effects: [{ status_effect_id: 60, chance: 100 }] };
+  const make = (o: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ hp: 999, spd: 50 }), skillIds: [62] })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), ...o })],
+      skills: [fire, weaken],
+      statusEffects: [...effects, up, down],
+      boss: false,
+      pvp: true,
+    });
+  const lost = (st: ReturnType<typeof make>, ailments?: Record<string, { turns: number; name: string }>) => {
+    if (ailments) st.fighters.find((f) => f.key === "e1")!.ailments = ailments;
+    const t = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid, [{ actor: "e1", type: "defend" }]);
+    return 999 - t.fighters.find((f) => f.key === "e1")!.hp;
+  };
+
+  it("かかっている間、受けるダメージが増える・減る。パッシブの被ダメージ減少とは掛け算", () => {
+    const base = lost(make());
+    expect(lost(make(), { "60": { turns: 2, name: "もろい" } })).toBeCloseTo(base * 2, -1);
+    expect(lost(make(), { "61": { turns: 1, name: "まもり" } })).toBeCloseTo(base * 0.5, -1);
+    // +100% と −50% で 1 倍
+    expect(lost(make(), { "60": { turns: 2, name: "もろい" }, "61": { turns: 1, name: "まもり" } })).toBeCloseTo(base, -1);
+    // パッシブの被ダメージ減少 50%（倍率 0.5）× もろい（2 倍）
+    expect(lost(make({ damageTaken: 0.5 }), { "60": { turns: 2, name: "もろい" } })).toBeCloseTo(base, -1);
+  });
+
+  it("特技の追加効果でかかり、ターンの終わりに数えて切れる", () => {
+    const st = make();
+    const t1 = runTurn(st, [{ actor: "a1", type: "skill", skillId: 62, target: "e1" }], mid, [{ actor: "e1", type: "defend" }]);
+    const foe = () => t1.fighters.find((f) => f.key === "e1")!;
+    expect(foe().ailments?.["60"]?.turns).toBe(1);
+    const t2 = runTurn(t1, [{ actor: "a1", type: "fight", target: "e1" }], mid, [{ actor: "e1", type: "defend" }]);
+    expect(t2.fighters.find((f) => f.key === "e1")!.ailments?.["60"]).toBeUndefined();
+  });
+});

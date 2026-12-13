@@ -465,6 +465,9 @@ var hasAilment = (s, f, kind) => ailmentsOf(s, f, kind).length > 0;
 function resistDownOf(s, f) {
   return Math.min(BATTLE.maxDownStages, ailmentsOf(s, f, "resist_down").reduce((n, x) => n + (x.a.stages ?? 0), 0));
 }
+function damageTakenOf(s, f) {
+  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
+}
 var lowerResist = (level, n) => n > 0 ? stepResist(level, -n) : level;
 function critRateOf(actor, skill) {
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
@@ -785,7 +788,7 @@ function countDownAilments(s, log, random) {
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1040,7 +1043,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
   }
   if (skill.category === "attack") {
-    let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1360,7 +1363,7 @@ function healAmount(s, actor, skill) {
   return skillStatValue(actor, skill) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill);
@@ -1412,7 +1415,9 @@ function skillValueParts(s, actor, target, skill) {
         doom: 0,
         endure: 0,
         // 身代わりは相手にかけても意味がない
-        substitute: 0
+        substitute: 0,
+        // 被ダメージが増えるぶんだけ（減らすものは相手にかけない）
+        damage_taken: fight * turns * Math.max(0, def.value ?? 0) / 100
       };
       v.debuff += chance * factor * worth[def.effect_type];
     }
@@ -1472,7 +1477,7 @@ function selfValue(s, actor, skill, foe) {
       }
       continue;
     }
-    const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : fight * turns * 0.3;
+    const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : def.effect_type === "damage_taken" ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100) : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
   return { gain: gain + healGain + coverGain, cost };

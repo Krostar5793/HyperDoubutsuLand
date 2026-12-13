@@ -209,6 +209,11 @@ export function resistDownOf(s: Pick<BattleState, "statusEffects">, f: Pick<Figh
   return Math.min(BATTLE.maxDownStages, ailmentsOf(s, f, "resist_down").reduce((n, x) => n + (x.a.stages ?? 0), 0));
 }
 
+/** 受ける攻撃のダメージの倍率（パッシブ特技・装備の被ダメージ減少 × 状態異常の被ダメージ増減） */
+export function damageTakenOf(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments" | "damageTaken">): number {
+  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
+}
+
 /** 耐性を n 段階下げる（耐性低下） */
 const lowerResist = (level: ResistanceLevelCode, n: number): ResistanceLevelCode => (n > 0 ? stepResist(level, -n) : level);
 
@@ -265,9 +270,11 @@ export type SkillBuff =
  *                カウント中は、死に至るダメージを受けても HP 1 で耐える。もう一度かけられてもカウントは変わらない
  *   endure     : 生き残る状態（ターンの終わりに数えて turns ターン）。死に至るダメージを受けると HP 1 で耐え、
  *                この状態は消えて、triggerStatusIds の状態異常と triggerBuffs が自分にかかる（1 回の戦闘で 1 回まで）
+ *   damage_taken: 被ダメージ増減。受ける攻撃のダメージが value % 変わる（+30 で 1.3 倍、−30 で 0.7 倍）。
+ *                ターンの終わりに数えて turns ターン。違う状態異常どうし・パッシブ特技・装備の「被ダメージ減少」とは掛け算
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute";
+export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken";
 
 export type StatusEffectDef = {
   id: number;
@@ -910,7 +917,7 @@ function countDownAilments(s: BattleState, log: Recorder, random: () => number) 
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1225,7 +1232,7 @@ function applySkillTo(
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill);
     if (crit) {
@@ -1659,7 +1666,7 @@ function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = attackAmount(s, actor, target, skill) * (target.damageTaken ?? 1) * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
@@ -1727,6 +1734,8 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
         endure: 0,
         // 身代わりは相手にかけても意味がない
         substitute: 0,
+        // 被ダメージが増えるぶんだけ（減らすものは相手にかけない）
+        damage_taken: fight * turns * Math.max(0, def.value ?? 0) / 100,
       };
       v.debuff += chance * factor * worth[def.effect_type as AilmentKind];
     }
@@ -1810,7 +1819,9 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
             ? ((actor.stats.hp * (def.value ?? 0)) / 100) * turns
             : def.effect_type === "doom" || def.effect_type === "endure"
               ? 0
-              : fight * turns * 0.3;
+              : def.effect_type === "damage_taken"
+                ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100)
+                : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
   return { gain: gain + healGain + coverGain, cost };

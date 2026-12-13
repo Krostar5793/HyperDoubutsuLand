@@ -62,6 +62,12 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     help: "かかっている間、同じ側の仲間が受ける攻撃（攻撃の特技・「戦う」）をすべて代わりに受ける。全体攻撃なら当たる数だけ受ける。特技の「自分への効果」でかけて使う（「身代わりを無視する」攻撃は除く）",
     turns: true,
   },
+  damage_taken: {
+    label: "被ダメージ増減",
+    help: "かかっている間、受ける攻撃のダメージが増える・減る（+30 で 1.3 倍、−30 で 0.7 倍）。違う状態異常どうし・パッシブ特技・装備の「被ダメージ減少」とは掛け算。特技の追加効果（相手・味方）や「自分への効果」、パッシブ特技・装備の「攻撃で状態異常」「攻撃されたら状態異常」でかけられる",
+    turns: true,
+    value: "被ダメージの増減（%。+ で増える、− で減る。−100〜1000）",
+  },
 };
 
 /** 種類を変えたときの初期値（空のところだけ埋める） */
@@ -74,7 +80,7 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     has_resist: (t === "endure" || t === "substitute") && d.effect_type !== t ? false : d.has_resist,
     turns_min: spec.turns ? (d.turns_min ?? (t === "substitute" ? 1 : 2)) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? (t === "substitute" ? 1 : 4)) : d.turns_max,
-    value: spec.value ? (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1)) : d.value,
+    value: spec.value ? (d.effect_type !== t && t === "damage_taken" ? 30 : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))) : d.value,
     chance: spec.chance ? (d.chance ?? (t === "sleep" ? 50 : 30)) : d.chance,
   };
 }
@@ -84,7 +90,8 @@ function summary(e: EditorStatusEffect) {
   if (e.effect_type === "stat_down") return `${STAT_LABELS[e.stat]}−${e.stages}`;
   const spec = TYPES[e.effect_type];
   const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : e.effect_type === "doom" ? ` ${e.value}` : "";
-  return `${spec.label}${turns}`;
+  const rate = e.effect_type === "damage_taken" ? ` ${Number(e.value) > 0 ? "+" : ""}${e.value}%` : "";
+  return `${spec.label}${rate}${turns}`;
 }
 
 /** 数の入力（空にできる） */
@@ -287,8 +294,8 @@ export function StatusEffectEditor({
                   label={TYPES[draft.effect_type].value!}
                   value={draft.value}
                   onChange={(v) => set("value", v)}
-                  min={1}
-                  max={draft.effect_type === "resist_down" ? 4 : draft.effect_type === "doom" ? 99 : 100}
+                  min={draft.effect_type === "damage_taken" ? -100 : 1}
+                  max={draft.effect_type === "resist_down" ? 4 : draft.effect_type === "doom" ? 99 : draft.effect_type === "damage_taken" ? 1000 : 100}
                 />
               )}
               {TYPES[draft.effect_type].chance && (
@@ -297,9 +304,14 @@ export function StatusEffectEditor({
               {TYPES[draft.effect_type].turns && (
                 <p className="col-span-2 text-xs opacity-60">
                   もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。
-                  {draft.effect_type === "resist_down" || draft.effect_type === "endure" || draft.effect_type === "substitute"
+                  {draft.effect_type === "resist_down" || draft.effect_type === "endure" || draft.effect_type === "substitute" || draft.effect_type === "damage_taken"
                     ? `ターンの終わりに数えます。${draft.effect_type === "substitute" ? "1 ならかけたターンだけ続きます。" : ""}`
                     : "ターンは、かかったモンスター自身の番で数えます。"}
+                </p>
+              )}
+              {draft.effect_type === "damage_taken" && (
+                <p className="col-span-2 text-xs opacity-60">
+                  味方を守るバフ（− で減らす）として使うなら、「耐性あり」を外すと、耐性に関係なくいつもかかります。
                 </p>
               )}
               {draft.effect_type === "doom" && (
