@@ -265,7 +265,7 @@ export type SkillBuff =
  *   seal       : 封印。特技が使えない（自分の番 turns 回ぶん）
  *   paralysis  : 麻痺。行動できない（自分の番 turns 回ぶん）
  *   resist_down: 耐性低下。状態異常・属性・タイプへの耐性が value 段階下がる（ターンの終わりに数えて turns ターン。重ねると足し算で 4 段階まで）
- *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める
+ *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める（眠りをかける攻撃のダメージでは覚めない）
  *   doom       : 死亡カウント。turns にカウント（value）を持ち、自分の番が終わるたびに 1 減り、0 になると倒れる。
  *                カウント中は、死に至るダメージを受けても HP 1 で耐える。もう一度かけられてもカウントは変わらない
  *   endure     : 生き残る状態（ターンの終わりに数えて turns ターン）。死に至るダメージを受けると HP 1 で耐え、
@@ -1258,6 +1258,7 @@ function applySkillTo(
       return lowerResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistDownOf(s, f));
     };
     let landed = false;
+    const noWake = inducesSleep(s, actor, skill);
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       // 1 ヒットあたりの上限（属性の弱点・反射などをかけたあと）
       r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
@@ -1270,7 +1271,7 @@ function applySkillTo(
       } else {
         // 吸収のために、自分以外が実際に減った HP を数える
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
-        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
+        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via, noWake }, random);
       }
     });
     // 攻撃が相手に当たったら: 自分の「攻撃で状態異常」→ 相手に、相手の「反撃で状態異常」→ 自分に
@@ -1326,6 +1327,15 @@ function statusResistOf(s: BattleState, f: Fighter, def: StatusEffectDef): Resis
 const triggerMatches = (t: StatusTrigger, skill: SkillDef) => t.typeId === null || t.typeId === (skill.typeId ?? null);
 
 /** パッシブ特技・装備の「攻撃で状態異常」「反撃で状態異常」 */
+/** 眠りをかける攻撃か（特技の追加効果か、自分の「攻撃で状態異常」に眠りがある）。そのダメージでは眠りから覚めない */
+function inducesSleep(s: BattleState, actor: Fighter, skill: SkillDef): boolean {
+  const sleeps = (id: number) => s.statusEffects[id]?.effect_type === "sleep";
+  return (
+    skill.effects.some((e) => sleeps(e.status_effect_id)) ||
+    (actor.statusTriggers ?? []).some((t) => t.when === "attack" && triggerMatches(t, skill) && sleeps(t.statusId))
+  );
+}
+
 function runStatusTriggers(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
   for (const t of actor.statusTriggers ?? []) {
     if (t.when === "attack" && triggerMatches(t, skill) && !target.fainted && !actor.fainted) inflictStatus(s, actor, target, t, log, random);
@@ -1530,7 +1540,7 @@ function damage(
   f: Fighter,
   amount: number,
   log: Recorder,
-  { unavoidable, ...extra }: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri"; unavoidable?: boolean } = {},
+  { unavoidable, noWake, ...extra }: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri"; unavoidable?: boolean; noWake?: boolean } = {},
   random: () => number = Math.random,
 ) {
   // 死に至るダメージ: 死亡カウント中か、生き残る効果（戦闘ごとに 1 回）があれば HP 1 で耐える
@@ -1550,8 +1560,8 @@ function damage(
       if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
     }
   }
-  // 眠り: ダメージを受けると chance % で目が覚める
-  if (f.hp > 0) {
+  // 眠り: ダメージを受けると chance % で目が覚める（眠りをかける攻撃のダメージでは覚めない）
+  if (f.hp > 0 && !noWake) {
     for (const x of ailmentsOf(s, f, "sleep")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
     }

@@ -765,6 +765,31 @@ describe("新しい状態異常（混乱・毒・封印・麻痺・耐性低下�
     expect(t2.log[1].join()).toContain("目を覚ました");
   });
 
+  it("眠り: 眠りをかける攻撃のダメージでは目が覚めない（特技の追加効果・攻撃で状態異常）", () => {
+    // 眠りをかける攻撃（ダメージあり）
+    const sleepHit: SkillDef = { ...fire, id: 130, name: "ねむりパンチ", mp_cost: 0, element_id: null, effects: [{ status_effect_id: 25, chance: 100 }] };
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }), skillIds: [130] })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), skillIds: [1] })],
+      skills: [...skills, sleepHit],
+      statusEffects: defs,
+      boss: false,
+    });
+    st.fighters.find((f) => f.key === "e1")!.ailments = { "25": { turns: 3, name: "眠り" } };
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 130, target: "e1" }], mid);
+    expect(t.log[0].join()).not.toContain("目を覚ました");
+    expect(foe(t).ailments?.["25"]).toBeDefined();
+    // 「攻撃で状態異常」で眠りをかける「戦う」でも覚めない。かけないなら覚める
+    const play = (triggers: FighterInput["statusTriggers"]) => {
+      const st2 = make();
+      st2.fighters.find((f) => f.key === "a1")!.statusTriggers = triggers;
+      foe(st2).ailments = { "25": { turns: 3, name: "眠り" } };
+      return runTurn(st2, [{ actor: "a1", type: "fight", target: "e1" }], mid).log[0].join();
+    };
+    expect(play([{ when: "attack", statusId: 25, chance: 100, typeId: null }])).not.toContain("目を覚ました");
+    expect(play([])).toContain("目を覚ました");
+  });
+
   it("混乱: 特技を使えず、味方も含めた相手を攻撃する。chance % で治る", () => {
     const st = make({}, []);
     const self = st.fighters.find((f) => f.key === "a1")!;

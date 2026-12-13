@@ -1065,6 +1065,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       return lowerResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistDownOf(s, f));
     };
     let landed = false;
+    const noWake = inducesSleep(s, actor, skill);
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
       if (f.key === target.key && r.type === "hit" && !info.via) landed = true;
@@ -1075,7 +1076,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
         log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
       } else {
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
-        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via }, random);
+        damage(s, f, r.amount, log, { crit, level: info.level, via: info.via, noWake }, random);
       }
     });
     if (landed) runStatusTriggers(s, actor, target, skill, log, random);
@@ -1116,6 +1117,10 @@ function statusResistOf(s, f, def) {
   return lowerResist(f.statusResist[String(def.id)] ?? "normal", resistDownOf(s, f));
 }
 var triggerMatches = (t, skill) => t.typeId === null || t.typeId === (skill.typeId ?? null);
+function inducesSleep(s, actor, skill) {
+  const sleeps = (id) => s.statusEffects[id]?.effect_type === "sleep";
+  return skill.effects.some((e) => sleeps(e.status_effect_id)) || (actor.statusTriggers ?? []).some((t) => t.when === "attack" && triggerMatches(t, skill) && sleeps(t.statusId));
+}
 function runStatusTriggers(s, actor, target, skill, log, random) {
   for (const t of actor.statusTriggers ?? []) {
     if (t.when === "attack" && triggerMatches(t, skill) && !target.fainted && !actor.fainted) inflictStatus(s, actor, target, t, log, random);
@@ -1265,7 +1270,7 @@ function tickOwnTurn(s, f, kind, log) {
     if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : kind === "charm" ? "我に返った。" : void 0);
   }
 }
-function damage(s, f, amount, log, { unavoidable, ...extra } = {}, random = Math.random) {
+function damage(s, f, amount, log, { unavoidable, noWake, ...extra } = {}, random = Math.random) {
   const doom = amount >= f.hp && !unavoidable ? ailmentsOf(s, f, "doom")[0] : void 0;
   const endure = amount >= f.hp && !unavoidable && !doom && !f.endured ? endureOf(s, f) : null;
   f.hp = doom || endure ? 1 : Math.max(0, f.hp - amount);
@@ -1281,7 +1286,7 @@ function damage(s, f, amount, log, { unavoidable, ...extra } = {}, random = Math
       if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
     }
   }
-  if (f.hp > 0) {
+  if (f.hp > 0 && !noWake) {
     for (const x of ailmentsOf(s, f, "sleep")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
     }
