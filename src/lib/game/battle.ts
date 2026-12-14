@@ -1920,7 +1920,13 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
       v.debuff += chance * factor * worth[def.effect_type as AilmentKind];
     }
   }
-  if (!foe) v.buff += buffValue(s, target, skill) * hits;
+  if (!foe) {
+    v.buff += buffValue(s, target, skill) * hits;
+    // 自分・味方にかける身代わり（「自分」が対象の特技の効果など）
+    for (const eff of skill.effects) {
+      if (s.statusEffects[eff.status_effect_id]?.effect_type === "substitute") v.buff += substituteValue(s, actor, target, eff.chance);
+    }
+  }
   const acc = hitRateOf(actor, target, skill) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
@@ -1963,6 +1969,21 @@ function buffValue(s: BattleState, target: Fighter, skill: SkillDef): number {
 }
 
 /**
+ * 身代わりの価値（自動の行動用）。かける相手の HP が半分以上あり、まだ身代わりでなければ、
+ * 場のほかの仲間 1 体ごとに、使い手の通常攻撃 1 回ぶん（HP が半分を下回った仲間）/ その 3 割（それ以外）
+ */
+function substituteValue(s: BattleState, caster: Fighter, target: Fighter, chance: number): number {
+  if (hasAilment(s, target, "substitute") || target.hp < target.stats.hp * 0.5) return 0;
+  const foe = fieldOf(s, target.side === "ally" ? "enemy" : "ally")[0];
+  if (!foe) return 0;
+  const fight = Math.max(1, estimateDamage(s, caster, foe, FIGHT));
+  const cover = fieldOf(s, target.side)
+    .filter((f) => f !== target)
+    .reduce((n, f) => n + (f.hp < f.stats.hp * 0.5 ? 1 : 0.3), 0);
+  return fight * cover * (Math.min(100, Math.max(0, chance)) / 100);
+}
+
+/**
  * 自分への効果の見込み（自動の行動用）。gain: ステータスアップなどの価値 / cost: 自爆・反動・自分にかかる状態異常で失うもの。
  * 自爆は「今の HP の 1.5 倍」を失うとみる（HP が減っているほど使いやすい）
  */
@@ -1982,12 +2003,8 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
     const def = s.statusEffects[eff.status_effect_id];
     if (!def) continue;
     const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
-    // 身代わり: 自分の HP が半分以上あり、まだ身代わりでなければ、HP が半分を下回った仲間 1 体ごとに通常攻撃 1 回ぶんの価値
     if (def.effect_type === "substitute") {
-      if (!hasAilment(s, actor, "substitute") && actor.hp >= actor.stats.hp * 0.5) {
-        const weak = fieldOf(s, actor.side).filter((f) => f !== actor && f.hp < f.stats.hp * 0.5).length;
-        coverGain += fight * weak * (eff.chance / 100);
-      }
+      coverGain += substituteValue(s, actor, actor, eff.chance);
       continue;
     }
     const loss =

@@ -1586,7 +1586,12 @@ function skillValueParts(s, actor, target, skill) {
       v.debuff += chance * factor * worth[def.effect_type];
     }
   }
-  if (!foe) v.buff += buffValue(s, target, skill) * hits;
+  if (!foe) {
+    v.buff += buffValue(s, target, skill) * hits;
+    for (const eff of skill.effects) {
+      if (s.statusEffects[eff.status_effect_id]?.effect_type === "substitute") v.buff += substituteValue(s, actor, target, eff.chance);
+    }
+  }
   const acc = hitRateOf(actor, target, skill) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
@@ -1620,6 +1625,14 @@ function buffValue(s, target, skill) {
   }
   return v;
 }
+function substituteValue(s, caster, target, chance) {
+  if (hasAilment(s, target, "substitute") || target.hp < target.stats.hp * 0.5) return 0;
+  const foe = fieldOf(s, target.side === "ally" ? "enemy" : "ally")[0];
+  if (!foe) return 0;
+  const fight = Math.max(1, estimateDamage(s, caster, foe, FIGHT));
+  const cover = fieldOf(s, target.side).filter((f) => f !== target).reduce((n, f) => n + (f.hp < f.stats.hp * 0.5 ? 1 : 0.3), 0);
+  return fight * cover * (Math.min(100, Math.max(0, chance)) / 100);
+}
 function selfValue(s, actor, skill, foe) {
   const self = skill.self;
   if (!self || self.condition === "miss") return { gain: 0, cost: 0 };
@@ -1635,10 +1648,7 @@ function selfValue(s, actor, skill, foe) {
     if (!def) continue;
     const turns = ((def.turnsMin ?? 1) + (def.turnsMax ?? def.turnsMin ?? 1)) / 2;
     if (def.effect_type === "substitute") {
-      if (!hasAilment(s, actor, "substitute") && actor.hp >= actor.stats.hp * 0.5) {
-        const weak = fieldOf(s, actor.side).filter((f) => f !== actor && f.hp < f.stats.hp * 0.5).length;
-        coverGain += fight * weak * (eff.chance / 100);
-      }
+      coverGain += substituteValue(s, actor, actor, eff.chance);
       continue;
     }
     const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : def.effect_type === "damage_taken" ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100) : fight * turns * 0.3;

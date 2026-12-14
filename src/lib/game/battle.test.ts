@@ -1456,6 +1456,29 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(hpOf(t, "a2")).toBe(100);
   });
 
+  it("自動の行動: 「付与する効果」で自分にかける身代わりも選ぶ。サポートまかせたなら仲間が元気でも使う", () => {
+    const guard2: SkillDef = { ...guard, id: 23, self: undefined, effects: [{ status_effect_id: 40, chance: 100 }] };
+    const build = (tactic: FighterInput["tactic"], hp2 = 100) =>
+      createBattle({
+        allies: [ally(1, { stats: stats({ hp: 500 }), skillIds: [23], tactic }), ally(2, { hp: hp2 }), ally(3)],
+        enemies: [foe(1, { stats: stats({ hp: 5000 }) })],
+        skills: [fire, guard2],
+        statusEffects: [...effects, cover],
+        boss: false,
+        pvp: true,
+      });
+    const pick = (st: ReturnType<typeof build>) => autoCommand(st, st.fighters[0]);
+    // なんかがんばれ: 仲間が元気なら攻撃、HP が半分を下回った仲間がいれば身代わり
+    expect(pick(build("balanced"))).toMatchObject({ type: "fight" });
+    expect(pick(build("balanced", 40))).toMatchObject({ type: "skill", skillId: 23 });
+    // サポートまかせた: 仲間が元気でも身代わり
+    expect(pick(build("support"))).toMatchObject({ type: "skill", skillId: 23 });
+    // 自分の HP が半分を下回っていれば使わない
+    const low = build("support");
+    low.fighters[0].hp = 200;
+    expect(pick(low)).toMatchObject({ type: "fight" });
+  });
+
   it("身代わり: 全体攻撃は当たる数だけ身代わりが受ける。無視する特技は狙った相手に当たる", () => {
     const st = make([ally(1, { stats: stats({ hp: 900 }) }), ally(2), ally(3)], [foe(1, { skillIds: [21, 22] })]);
     for (const f of st.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
