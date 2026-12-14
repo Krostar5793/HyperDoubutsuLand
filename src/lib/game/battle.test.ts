@@ -1432,6 +1432,23 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(t.fighters.find((f) => f.key === "a1")!.ailments?.["40"]).toBeUndefined();
   });
 
+  it("自分・味方にかける身代わりは、状態異常への耐性（無効）でも防がれない", () => {
+    // 特技の「付与する効果」で自分にかける（闘技場で「効果がなかった」になっていた形）
+    const guard2: SkillDef = { ...guard, id: 23, self: undefined, effects: [{ status_effect_id: 40, chance: 100 }] };
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 500, spd: 1 }), skillIds: [23], statusResist: { "40": "immune" } }), ally(2)],
+      enemies: [foe(1, { stats: stats({ spd: 8 }) })],
+      skills: [fire, guard2],
+      statusEffects: [...effects, { ...cover, hasResist: true }],
+      boss: false,
+      pvp: true,
+    });
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 23 }, { actor: "a2", type: "defend" }], mid, [{ actor: "b1", type: "fight", target: "a2" }]);
+    expect(t.log[0].join()).not.toContain("効果がなかった");
+    expect(t.log[0].join()).toContain("味方1 が 味方2 の身代わりになった");
+    expect(hpOf(t, "a2")).toBe(100);
+  });
+
   it("身代わり: 全体攻撃は当たる数だけ身代わりが受ける。無視する特技は狙った相手に当たる", () => {
     const st = make([ally(1, { stats: stats({ hp: 900 }) }), ally(2), ally(3)], [foe(1, { skillIds: [21, 22] })]);
     for (const f of st.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };

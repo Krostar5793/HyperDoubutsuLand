@@ -1438,6 +1438,17 @@ function applySkillTo(
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
+    // 自分・味方にかける効果（身代わり・食いしばりなど）は、状態異常への耐性・特技のタイプへの耐性で防がない（付与率だけ）
+    if (target.side === actor.side && skill.category !== "attack") {
+      const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
+      if (random() * 100 >= chance) {
+        log.push(`${target.name} には ${def.name} の効果がなかった。`);
+        log.fx({ kind: "resist", target: target.key });
+        continue;
+      }
+      applyStatusToSelf(target, def, log, random);
+      continue;
+    }
     // パッシブ特技で付与率が上がる（100% まで）。特技のタイプへの耐性のぶん下がる
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     // 特技のタイプが反射なら反射、吸収なら無効（状態異常は吸収できない）。そうでなければ状態異常への耐性

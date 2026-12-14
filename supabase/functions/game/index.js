@@ -1233,6 +1233,16 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || target.fainted) continue;
+    if (target.side === actor.side && skill.category !== "attack") {
+      const chance2 = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
+      if (random() * 100 >= chance2) {
+        log.push(`${target.name} には ${def.name} の効果がなかった。`);
+        log.fx({ kind: "resist", target: target.key });
+        continue;
+      }
+      applyStatusToSelf(target, def, log, random);
+      continue;
+    }
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
     const statusLevel = (f) => {
       const t = typeLevelOf(s, f, skill);
