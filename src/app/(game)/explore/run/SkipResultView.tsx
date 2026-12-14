@@ -11,32 +11,58 @@ type Names = {
   currencies: Record<string, string>;
 };
 
-/** 探索スキップのリザルト画面: 勝った戦闘の数・獲得経験値・仲間になったモンスター・戦利品・クリア報酬・宝箱（ここで開けられる） */
+/** 何周かぶんのリザルトを 1 つにまとめる（経験値はモンスターごと、戦利品・クリア報酬は種類ごとに合計） */
+function mergeResults(results: (SkipResult | null)[]): SkipResult & { clears: { currency_code: string; amount: number }[] } {
+  const out = { battles: 0, exp: [] as SkipResult["exp"], recruited: [] as SkipResult["recruited"], loot: [] as SkipResult["loot"], clear: null, clears: [] as { currency_code: string; amount: number }[] };
+  for (const r of results) {
+    if (!r) continue;
+    out.battles += r.battles;
+    for (const e of r.exp) {
+      const row = out.exp.find((x) => x.monster_id === e.monster_id);
+      if (row) {
+        row.amount += e.amount;
+        row.levels += e.levels;
+      } else out.exp.push({ ...e });
+    }
+    out.recruited.push(...r.recruited);
+    for (const l of r.loot) {
+      const row = out.loot.find((x) => ("item_id" in l ? "item_id" in x && x.item_id === l.item_id : "currency_code" in x && x.currency_code === l.currency_code));
+      if (row) row.quantity += l.quantity;
+      else out.loot.push({ ...l });
+    }
+    if (r.clear && r.clear.amount > 0) {
+      const row = out.clears.find((c) => c.currency_code === r.clear!.currency_code);
+      if (row) row.amount += r.clear.amount;
+      else out.clears.push({ ...r.clear });
+    }
+  }
+  return out;
+}
+
+/** 探索スキップのリザルト画面（まとめて周回したときは合計）: 勝った戦闘の数・獲得経験値・仲間になったモンスター・戦利品・クリア報酬・宝箱（ここで開けられる） */
 export function SkipResultView({
-  expeditionId,
+  runs,
   areaId,
   areaName,
   areaKind,
-  status,
-  result,
   names,
   tickets,
 }: {
-  expeditionId: string;
+  /** 周回した探索（順番どおり）。status が exploring のものは途中で止まっている */
+  runs: { id: string; status: string; result: SkipResult | null }[];
   areaId: number;
   areaName: string;
   areaKind: "story" | "event";
-  status: string;
-  result: SkipResult | null;
   names: Names;
   /** 持っている探索スキップチケットの枚数（もう一度スキップする用） */
   tickets: number;
 }) {
-  const r: SkipResult = result ?? { battles: 0, exp: [], recruited: [], loot: [], clear: null };
-  const unfinished = status === "exploring";
+  const r = mergeResults(runs.map((x) => x.result));
+  const unfinished = runs.some((x) => x.status === "exploring");
+  const cleared = runs.filter((x) => x.status === "cleared");
   const currency = (code: string) => names.currencies[code] ?? code;
   const loot = [
-    ...(r.clear && r.clear.amount > 0 ? [{ label: `${r.clear.amount.toLocaleString()} ${currency(r.clear.currency_code)}`, note: "クリア報酬" }] : []),
+    ...r.clears.map((c) => ({ label: `${c.amount.toLocaleString()} ${currency(c.currency_code)}`, note: "クリア報酬" as string | null })),
     ...r.loot.map((l) => ({
       label: "item_id" in l ? `${names.items[l.item_id] ?? "アイテム"} ×${l.quantity.toLocaleString()}` : `${l.quantity.toLocaleString()} ${currency(l.currency_code)}`,
       note: null as string | null,
@@ -48,7 +74,9 @@ export function SkipResultView({
       <div className="rounded-xl border-2 border-violet-500 bg-violet-50 p-4 dark:bg-violet-950/60">
         <span className="rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">SKIP</span>
         <h1 className="mt-1 text-2xl font-bold">{areaName}</h1>
-        <p className="mt-1 text-lg font-bold">{unfinished ? "スキップが途中で止まっています" : "スキップ完了！"}</p>
+        <p className="mt-1 text-lg font-bold">
+          {unfinished ? "スキップが途中で止まっています" : runs.length > 1 ? `${runs.length} 周のスキップ完了！` : "スキップ完了！"}
+        </p>
         <p className="text-sm opacity-80">
           {r.battles > 0 ? `${r.battles} 回の戦闘にすべて勝利しました。` : "戦闘はありませんでした。"}
           {unfinished && " 「スキップを再開」で続きから進めます（チケットは使いません）。"}
@@ -111,7 +139,7 @@ export function SkipResultView({
         )}
       </section>
 
-      {!unfinished && <ClearedChests expeditionId={expeditionId} />}
+      {cleared.length > 0 && <ClearedChests expeditionId={cleared.map((x) => x.id)} />}
 
       <div className="flex flex-wrap items-start gap-2">
         <Link href={`/explore?kind=${areaKind}`} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
@@ -120,7 +148,7 @@ export function SkipResultView({
         <Link href="/monsters" className="rounded-md border border-black/20 px-4 py-2 dark:border-white/20">
           モンスターへ
         </Link>
-        {!unfinished && <SkipButton areaId={areaId} areaName={areaName} tickets={tickets} />}
+        {!unfinished && tickets > 0 && <SkipButton areaId={areaId} areaName={areaName} tickets={tickets} />}
       </div>
     </div>
   );

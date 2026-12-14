@@ -9,7 +9,8 @@ import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 
 /** 探索の画面の URL */
-export const expeditionPath = (id: string) => `/explore/run?id=${encodeURIComponent(id)}`;
+export const expeditionPath = (id: string | string[]) =>
+  `/explore/run?id=${(Array.isArray(id) ? id : [id]).map(encodeURIComponent).join(",")}`;
 
 /** 探索を始める。成功したら探索の ID を返す（画面の移動は呼び出し側で） */
 export async function startExpeditionAction(areaId: number): Promise<{ expeditionId?: string; error?: string }> {

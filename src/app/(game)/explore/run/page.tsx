@@ -15,18 +15,21 @@ import { SkipResultView } from "./SkipResultView";
 import { loadRunItems } from "./items";
 
 function ExpeditionPageContent() {
-  const id = useSearchParams().get("id") ?? "";
+  // 探索スキップをまとめて周回したときは、カンマ区切りで複数の探索 ID が来る（リザルトをまとめて表示）
+  const idParam = useSearchParams().get("id") ?? "";
+  const ids = idParam.split(",").filter(Boolean).slice(0, 100);
+  const id = ids[0] ?? "";
   const { user } = useSession();
   // データが変わると読み直すが、ExpeditionRunner は最初に渡した値だけを使うので、進行中の表示は巻き戻らない
   const state = useLoad(
     async (supabase) => {
-      const { data: exp, error } = await supabase
+      const { data: list, error } = await supabase
         .from("Expeditions")
         .select("id, status, position, log, battle_id, skipped, skip_result, area:Areas(id, name, kind, clear_amount, is_tutorial), dish:Items(name)")
-        .eq("id", id)
-        .eq("owner_id", user.id)
-        .maybeSingle();
+        .in("id", ids.length ? ids : [""])
+        .eq("owner_id", user.id);
       if (error) throw new Error(error.message);
+      const exp = list?.find((e) => e.id === id);
       if (!exp || !exp.area) throw new Error("探索が見つかりません");
       const area = exp.area;
 
@@ -47,6 +50,10 @@ function ExpeditionPageContent() {
             },
             tickets: (tickets ?? []).reduce((sum, t) => sum + t.quantity, 0),
           },
+          runs: ids
+            .map((i) => list!.find((e) => e.id === i))
+            .filter((e) => !!e?.skipped)
+            .map((e) => ({ id: e!.id, status: e!.status, result: e!.skip_result as unknown as SkipResult | null })),
           exp,
           area,
         } as const;
@@ -77,11 +84,12 @@ function ExpeditionPageContent() {
       ]);
       return {
         skip: null,
+        runs: [],
         exp, area, totalSquares, species, items, currencies, battle, runItems, guides, starterOptions, battleLayout, guideLayout,
         scenes: { tutorial: tutorialScenes, area: areaScenes, player },
       };
     },
-    [id],
+    [idParam],
   );
 
   return (
@@ -89,12 +97,10 @@ function ExpeditionPageContent() {
       {(d) =>
         d.skip ? (
           <SkipResultView
-            expeditionId={d.exp.id}
+            runs={d.runs}
             areaId={d.area.id}
             areaName={d.area.name}
             areaKind={d.area.kind === "event" ? "event" : "story"}
-            status={d.exp.status}
-            result={d.exp.skip_result as unknown as SkipResult | null}
             names={d.skip.names}
             tickets={d.skip.tickets}
           />

@@ -5,8 +5,9 @@ import { useText } from "@/components/GameTexts";
 import { TreasureChests } from "@/components/TreasureChests";
 import { createClient } from "@/lib/supabase/client";
 
-/** クリアした探索で見つけた宝箱（未開封のもの）。開けずに閉じても、アイテム画面からあとで開けられる */
-export function ClearedChests({ expeditionId }: { expeditionId: string }) {
+/** クリアした探索（探索スキップのまとめ周回では複数）で見つけた宝箱（未開封のもの）。開けずに閉じても、アイテム画面からあとで開けられる */
+export function ClearedChests({ expeditionId }: { expeditionId: string | string[] }) {
+  const key = (Array.isArray(expeditionId) ? expeditionId : [expeditionId]).join(",");
   const [ids, setIds] = useState<number[] | null>(null);
   const t = useText();
 
@@ -14,11 +15,11 @@ export function ClearedChests({ expeditionId }: { expeditionId: string }) {
     createClient()
       .from("Treasure_Chests")
       .select("id")
-      .eq("expedition_id", expeditionId)
+      .in("expedition_id", key.split(","))
       .eq("status", "unopened")
       .order("id")
       .then(({ data }) => setIds((data ?? []).map((c) => c.id)));
-  }, [expeditionId]);
+  }, [key]);
 
   if (!ids || ids.length === 0) return null;
   return (
