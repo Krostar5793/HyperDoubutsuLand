@@ -6,9 +6,14 @@ import { LineupPanel } from "@/components/battle/LineupPanel";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { recruitProbability } from "@/lib/game/recruit";
+import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
 import { battleTurnAction, fleeAction } from "../actions";
+
+/** 仲間になる確率を出すのに使う（ランクの表と、今持っている種族） */
+export type RecruitView = { ranks: RankTable; owned: ReadonlySet<number> };
 
 /** 1 ターンの結果（サーバーから返ってくるもの） */
 export type BattleTurnResult = { state: BattleState; finished: boolean; details: Record<string, unknown> };
@@ -182,6 +187,7 @@ export function BattleView({
   allowItems = true,
   deadline = null,
   resultText,
+  recruit,
 }: {
   battleId: string;
   initial: BattleState;
@@ -207,6 +213,8 @@ export function BattleView({
   deadline?: string | null;
   /** 終わったときの見出し（省略すると 勝利！ / 全滅… / 逃げ出した…） */
   resultText?: (result: NonNullable<BattleState["result"]>) => string;
+  /** 仲間になる確率を敵のカードに出す（探索の戦闘。ランクの表と、今持っている種族） */
+  recruit?: RecruitView;
 }) {
   const [state, setState] = useState(initial);
   // 画面に表示する状態（演出中は、ターンの途中の状態）
@@ -573,6 +581,17 @@ export function BattleView({
   const speaker = speech ? view.fighters.find((f) => f.key === speech.key) : undefined;
   const viewAllies = shown("ally");
 
+  /** 今の仲間になる確率（勝ったときに抽選する。ボス戦・ボスは出さない） */
+  const recruitNote = (e: Fighter): string | undefined => {
+    if (!recruit || view.boss || e.isBoss || !e.rank) return undefined;
+    const p = recruitProbability(
+      { id: e.key, speciesId: e.speciesId, rank: e.rank, level: e.level, itemMultipliers: view.itemBoosts[e.key] ?? [] },
+      recruit.owned,
+      recruit.ranks,
+    );
+    return `仲間 ${Number((p * 100).toPrecision(2))}%`;
+  };
+
   const enemiesPanel = (
     <EnemyRow enemies={viewEnemies}>
       {(e) => (
@@ -580,6 +599,7 @@ export function BattleView({
           key={e.key}
           f={e}
           fx={fx[e.key]}
+          note={recruitNote(e)}
           selectable={targetStep?.side === "enemy" && !e.fainted}
           onClick={() => targetStep && choose(targetStep.make(e.key))}
         />

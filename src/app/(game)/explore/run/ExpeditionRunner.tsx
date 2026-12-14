@@ -15,7 +15,8 @@ import { loadBoardAction } from "../../monsters/actions";
 import { MonsterBoard, type BoardMonster } from "../../monsters/MonsterBoard";
 import { advanceAction, loadBattleAction, retreatAction } from "../actions";
 import { useText, type TextFn } from "@/components/GameTexts";
-import { BattleView } from "./BattleView";
+import { BattleView, type RecruitView } from "./BattleView";
+import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { ClearedChests } from "./ClearedChests";
 import { ExploreItemPanel } from "./ExploreItemPanel";
 import { loadRunItems, type RunItems } from "./items";
@@ -155,6 +156,29 @@ export function ExpeditionRunner({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logEnd = useRef<HTMLLIElement>(null);
+  // 仲間になる確率の表示に使う（戦闘ごとに読み直す。途中で仲間が増えると、同じ種族の倍率が変わるため）
+  const [recruit, setRecruit] = useState<(RecruitView & { battleId: string }) | null>(null);
+  useEffect(() => {
+    if (!battle || battle.state.boss) return;
+    let live = true;
+    const battleId = battle.id;
+    const species = [...new Set(battle.state.fighters.filter((f) => f.side === "enemy").map((f) => f.speciesId))];
+    (async () => {
+      const supabase = createClient();
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) return;
+      const [ranks, owned] = await Promise.all([
+        supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+        supabase.from("Player_Monsters").select("species_id").eq("owner_id", auth.user.id).in("species_id", species),
+      ]);
+      if (!live || ranks.error || owned.error) return;
+      setRecruit({ battleId, ranks: toRankTable(ranks.data as RankData[]), owned: new Set(owned.data.map((m) => m.species_id)) });
+    })().catch(() => {});
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [battle?.id]);
 
   // 自動で 1 マスずつ進める（ポーズ中・戦闘中・通信中・エラー時は止める）
   useEffect(() => {
@@ -330,6 +354,7 @@ export function ExpeditionRunner({
           canFlee={!tutorial}
           hold={!!current}
           onFinished={onBattleFinished}
+          recruit={recruit?.battleId === battle.id ? recruit : undefined}
         />
         {guideModal}
       </>

@@ -16,6 +16,7 @@ export function FighterCard({
   selectable,
   fx,
   spotlight,
+  note,
 }: {
   f: Fighter;
   active?: boolean;
@@ -24,6 +25,8 @@ export function FighterCard({
   fx?: CardFx;
   /** セリフを話している（枠を光らせる） */
   spotlight?: boolean;
+  /** カードの右下に小さく出す文字（仲間になる確率など） */
+  note?: string;
 }) {
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
@@ -65,6 +68,11 @@ export function FighterCard({
           )}
         </button>
       </div>
+      {note && (
+        <span className="pointer-events-none absolute bottom-1 right-1 z-10 rounded bg-neutral-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+          {note}
+        </span>
+      )}
       {spotlight && (
         // セリフを話している: 枠を光らせる（並びの横スクロールで切れないよう、カードの内側に描く）
         <span className="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-lg shadow-[inset_0_0_22px_6px_rgba(253,224,71,0.75)] ring-4 ring-inset ring-yellow-300" />
