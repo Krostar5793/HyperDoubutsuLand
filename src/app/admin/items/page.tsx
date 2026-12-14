@@ -49,6 +49,8 @@ export default function ItemsAdminPage() {
         seed_grow_minutes: i.seed_grow_minutes,
         seed_min_quantity: i.seed_min_quantity,
         seed_max_quantity: i.seed_max_quantity,
+        seed_return_min: i.seed_return_min,
+        seed_return_max: i.seed_return_max,
         dishEffects: (dishEffects ?? [])
           .filter((x) => x.item_id === i.id)
           .map((x) => ({

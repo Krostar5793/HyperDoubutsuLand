@@ -20,6 +20,8 @@ export type ItemRow = {
   seed_grow_minutes?: number | null;
   seed_min_quantity?: number | null;
   seed_max_quantity?: number | null;
+  seed_return_min?: number | null;
+  seed_return_max?: number | null;
 };
 
 /** 育つ時間の表示（90 → 1 時間 30 分） */
@@ -84,7 +86,10 @@ export function describeItemEffect(row: ItemRow): string {
     case "seed": {
       const min = row.seed_min_quantity ?? 1;
       const max = Math.max(min, row.seed_max_quantity ?? min);
-      return `マイハウスの農園に植えるタネ。${row.seed_grow_minutes ? formatMinutes(row.seed_grow_minutes) : "？"}で育ち、${min === max ? min : `${min}〜${max}`} 個収穫できる`;
+      const rmin = row.seed_return_min ?? 0;
+      const rmax = Math.max(rmin, row.seed_return_max ?? rmin);
+      const back = rmax > 0 ? `（タネも ${rmin === rmax ? rmin : `${rmin}〜${rmax}`} 個戻る）` : "";
+      return `マイハウスの農園に植えるタネ。${row.seed_grow_minutes ? formatMinutes(row.seed_grow_minutes) : "？"}で育ち、${min === max ? min : `${min}〜${max}`} 個収穫できる${back}`;
     }
     case "farm_expand":
       return `マイハウスの農園の区画を ${v} 増やす`;

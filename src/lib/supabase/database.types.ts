@@ -869,14 +869,14 @@ isOneToOne: false
                   ]
                 },"Items": {
                   Row: {
-                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"seed_return_max": number,"seed_return_min": number,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Update: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
                     {
@@ -1027,14 +1027,14 @@ isOneToOne: false
                   ]
                 },"Player_Farm_Plots": {
                   Row: {
-                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at": string,"ready_at": string,"seed_item_id": number | null,"slot": number
+                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at": string,"ready_at": string,"return_max": number,"return_min": number,"seed_item_id": number | null,"slot": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at"?: string,"ready_at": string,"seed_item_id"?: number | null,"slot": number
+                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at"?: string,"ready_at": string,"return_max"?: number,"return_min"?: number,"seed_item_id"?: number | null,"slot": number
                   }
                   Update: {
-                    "crop_item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"owner_id"?: string,"planted_at"?: string,"ready_at"?: string,"seed_item_id"?: number | null,"slot"?: number
+                    "crop_item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"owner_id"?: string,"planted_at"?: string,"ready_at"?: string,"return_max"?: number,"return_min"?: number,"seed_item_id"?: number | null,"slot"?: number
                   }
                   Relationships: [
                     {
@@ -1841,7 +1841,7 @@ isOneToOne: false
             }[]
                            },
 "harvest_plot":
-{ Args: { "p_slot": number }; Returns: number
+{ Args: { "p_slot": number }; Returns: Json
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean

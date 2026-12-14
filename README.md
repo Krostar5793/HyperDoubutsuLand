@@ -415,7 +415,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 | `cure` | 状態異常（ステータスダウン）をすべて治す | 戦闘中 | `effect_target` |
 | `exp_boost` | その探索が終わるまで、戦闘で得る経験値が何倍か（重ねがけ不可） | 探索のポーズ中 | `effect_value` = 倍率 |
 | `dish` | 料理（下の「マイハウス」）。編成画面・マイハウスでセットすると、探索を始めるときに 1 個使い、その探索の間ずっと効く | — | `dish_recruit_percent`（仲間になる確率 +%）、効果は `Dish_Effects`、材料は `Dish_Ingredients` |
-| `seed` | タネ（下の「マイハウス」）。農園に植える | — | `seed_crop_item_id`（育つアイテム）、`seed_grow_minutes`（育つ時間・分）、`seed_min_quantity`〜`seed_max_quantity`（収穫できる個数） |
+| `seed` | タネ（下の「マイハウス」）。農園に植える | — | `seed_crop_item_id`（育つアイテム）、`seed_grow_minutes`（育つ時間・分）、`seed_min_quantity`〜`seed_max_quantity`（収穫できる個数）、`seed_return_min`〜`seed_return_max`（収穫で戻るタネの数。初期値 0〜2） |
 | `farm_expand` | 農園の区画を増やす（50 区画まで） | アイテム画面（探索していないとき） | `effect_value` = 増やす数 |
 | `explore_skip` | 探索スキップチケット（クリア済みのエリアを一気に終わらせる） | 探索のエリア一覧の「スキップ」 | 値なし |
 
@@ -439,6 +439,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 **農園**
 - タネはアイテム（`effect_type = seed`）です。アイテムエディタで、育つアイテム・育つ時間（分）・収穫できる個数の範囲を決めます。
 - マイハウスの「農園」で、空いている区画にタネを 1 個植えると（`plant_seed`）、決めた時間のあとに収穫できます（`harvest_plot`。個数は範囲からランダム）。植えたときに、育つアイテムと個数の範囲を区画に記録するので（`Player_Farm_Plots`）、あとからタネの設定を変えても、植えてあるものは変わりません。
+- **タネも戻る**: 収穫すると、植えたタネも範囲の中からランダムな数（初期値 0〜2 個。アイテムエディタの「収穫で戻るタネの数」で変えられる）戻ってきます。範囲は植えた時点のものを使います。
 - 区画ははじめ 3 つ（`profiles.farm_slots`）。**農園の拡張チケット**（`effect_type = farm_expand`）をアイテム画面で使うと増えます（50 区画まで）。
 
 ### 戦闘（`src/lib/game/battle.ts` / `battle-server.ts`）

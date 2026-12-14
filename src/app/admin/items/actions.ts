@@ -29,6 +29,8 @@ export type ItemPayload = {
   seed_grow_minutes: number | null;
   seed_min_quantity: number | null;
   seed_max_quantity: number | null;
+  seed_return_min: number;
+  seed_return_max: number;
 };
 
 export type IngredientPayload = { item_id: number; quantity: number };
@@ -40,6 +42,7 @@ function message(error: { message: string }) {
   if (error.message.includes("Items_percent_max")) return "割合で回復するときは 100% までにしてください";
   if (error.message.includes("Items_stat_up_required")) return "ステータスアップは、ステータス・段階・ターン数を入れてください";
   if (error.message.includes("Items_seed_quantity")) return "収穫できる個数は、最小 ≦ 最大にしてください";
+  if (error.message.includes("Items_seed_return_range")) return "戻るタネの数は、最小 ≦ 最大にしてください";
   if (error.message.includes("Dish_Effects_params") || error.message.includes("Dish_Effects")) return "料理の効果の設定が足りません（値・対象などを確かめてください）";
   return error.message;
 }

@@ -30,7 +30,7 @@ function ItemsPageContent() {
       supabase
         .from("Player_Items")
         .select(
-          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity)",
+          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max)",
         )
         .eq("owner_id", user.id)
         .gt("quantity", 0)

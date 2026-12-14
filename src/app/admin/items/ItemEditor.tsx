@@ -151,6 +151,8 @@ const NEW_ITEM: EditorItem = {
   seed_grow_minutes: null,
   seed_min_quantity: null,
   seed_max_quantity: null,
+  seed_return_min: 0,
+  seed_return_max: 2,
   dishEffects: [],
   ingredients: [],
   fusionRanks: [],
@@ -284,6 +286,8 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
       seed_grow_minutes: draft.seed_grow_minutes,
       seed_min_quantity: draft.seed_min_quantity,
       seed_max_quantity: draft.seed_max_quantity,
+      seed_return_min: draft.seed_return_min,
+      seed_return_max: draft.seed_return_max,
     };
     if (draft.effect_type === "seed" && (!draft.seed_crop_item_id || !draft.seed_grow_minutes))
       return setMessage({ text: "タネは、育つアイテムと育つ時間を決めてください", error: true });
@@ -600,6 +604,28 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                       min={1}
                       value={draft.seed_max_quantity ?? 1}
                       onChange={(e) => set("seed_max_quantity", Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
+                      className={input}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">収穫で戻るタネの数（最小）</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={99}
+                      value={draft.seed_return_min}
+                      onChange={(e) => set("seed_return_min", Math.min(99, Math.max(0, Math.trunc(Number(e.target.value) || 0))))}
+                      className={input}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">収穫で戻るタネの数（最大）</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={99}
+                      value={draft.seed_return_max}
+                      onChange={(e) => set("seed_return_max", Math.min(99, Math.max(0, Math.trunc(Number(e.target.value) || 0))))}
                       className={input}
                     />
                   </label>

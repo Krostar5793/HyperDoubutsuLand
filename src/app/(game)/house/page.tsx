@@ -12,11 +12,11 @@ function HouseContent() {
   const state = useLoad(async (supabase): Promise<HouseData> => {
     const [profile, items, effects, ingredients, owned, plots, names] = await Promise.all([
       supabase.from("profiles").select("dish_item_id, farm_slots").eq("id", user.id).single(),
-      supabase.from("Items").select("id, name, description, image_path, effect_type, dish_recruit_percent, seed_crop_item_id, seed_grow_minutes, seed_min_quantity, seed_max_quantity").order("id"),
+      supabase.from("Items").select("id, name, description, image_path, effect_type, dish_recruit_percent, seed_crop_item_id, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max").order("id"),
       supabase.from("Dish_Effects").select("*").order("sort_order"),
       supabase.from("Dish_Ingredients").select("dish_item_id, item_id, quantity"),
       supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", user.id),
-      supabase.from("Player_Farm_Plots").select("slot, seed_item_id, crop_item_id, min_quantity, max_quantity, planted_at, ready_at").eq("owner_id", user.id),
+      supabase.from("Player_Farm_Plots").select("slot, seed_item_id, crop_item_id, min_quantity, max_quantity, return_min, return_max, planted_at, ready_at").eq("owner_id", user.id),
       loadPassiveNames(supabase),
     ]);
     for (const r of [profile, items, effects, ingredients, owned, plots]) if (r.error) throw new Error(r.error.message);
@@ -48,6 +48,8 @@ function HouseContent() {
           minutes: i.seed_grow_minutes!,
           min: i.seed_min_quantity ?? 1,
           max: Math.max(i.seed_min_quantity ?? 1, i.seed_max_quantity ?? 1),
+          returnMin: i.seed_return_min,
+          returnMax: Math.max(i.seed_return_min, i.seed_return_max),
         })),
       plots: (plots.data ?? []).map((p) => ({
         slot: p.slot,
@@ -55,6 +57,8 @@ function HouseContent() {
         cropId: p.crop_item_id,
         min: p.min_quantity,
         max: p.max_quantity,
+        returnMin: p.return_min,
+        returnMax: p.return_max,
         plantedAt: p.planted_at,
         readyAt: p.ready_at,
       })),

@@ -17,8 +17,8 @@ export type HouseDish = {
   effects: PassiveRow[];
   ingredients: { itemId: number; quantity: number }[];
 };
-export type HouseSeed = { id: number; name: string; imagePath: string | null; cropId: number; minutes: number; min: number; max: number };
-export type HousePlot = { slot: number; seedId: number | null; cropId: number; min: number; max: number; plantedAt: string; readyAt: string };
+export type HouseSeed = { id: number; name: string; imagePath: string | null; cropId: number; minutes: number; min: number; max: number; returnMin: number; returnMax: number };
+export type HousePlot = { slot: number; seedId: number | null; cropId: number; min: number; max: number; returnMin: number; returnMax: number; plantedAt: string; readyAt: string };
 export type HouseData = {
   /** 探索に持っていく料理（セット中） */
   dishId: number | null;
@@ -239,10 +239,16 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
   const ownedSeeds = data.seeds.filter((s) => (data.have[s.id] ?? 0) > 0);
   const plotOf = new Map(data.plots.map((p) => [p.slot, p]));
   const ready = data.plots.filter((p) => new Date(p.readyAt).getTime() <= now);
+  // 収穫のメッセージ（植えたタネが戻ってきたら、その数も）
+  const harvested = (p: { cropId: number; seedId: number | null }) => (r: unknown) => {
+    const { quantity, seeds } = r as { quantity: number; seeds: number };
+    const back = seeds > 0 && p.seedId !== null ? ` ${name(p.seedId)} も ${seeds} 個戻ってきました。` : "";
+    return `${name(p.cropId)} を ${quantity} 個収穫しました！${back}`;
+  };
 
   const harvestAll = async () => {
     for (const p of ready) {
-      await run(() => supabase.rpc("harvest_plot", { p_slot: p.slot }), (n) => `${name(p.cropId)} を ${n} 個収穫しました！`);
+      await run(() => supabase.rpc("harvest_plot", { p_slot: p.slot }), harvested(p));
     }
   };
 
@@ -275,6 +281,11 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold">{name(p.cropId)}</p>
                     <p className="text-xs opacity-70">{p.min === p.max ? `${p.min} 個` : `${p.min}〜${p.max} 個`}収穫できる</p>
+                    {p.returnMax > 0 && p.seedId !== null && (
+                      <p className="text-xs opacity-60">
+                        タネも {p.returnMin === p.returnMax ? p.returnMin : `${p.returnMin}〜${p.returnMax}`} 個戻る
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="h-2 overflow-hidden rounded bg-black/10 dark:bg-white/10">
@@ -283,7 +294,7 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
                 {done ? (
                   <button
                     disabled={busy}
-                    onClick={() => run(() => supabase.rpc("harvest_plot", { p_slot: slot }), (n) => `${name(p.cropId)} を ${n} 個収穫しました！`)}
+                    onClick={() => run(() => supabase.rpc("harvest_plot", { p_slot: slot }), harvested(p))}
                     className={`${btn} w-full`}
                   >
                     収穫する
@@ -318,6 +329,7 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
                   {seed && (
                     <p className="text-xs opacity-70">
                       {formatMinutes(seed.minutes)}で {name(seed.cropId)} が {seed.min === seed.max ? seed.min : `${seed.min}〜${seed.max}`} 個
+                      {seed.returnMax > 0 && `（タネも ${seed.returnMin === seed.returnMax ? seed.returnMin : `${seed.returnMin}〜${seed.returnMax}`} 個戻る）`}
                     </p>
                   )}
                   <button

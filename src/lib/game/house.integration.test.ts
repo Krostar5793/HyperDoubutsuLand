@@ -61,9 +61,12 @@ run("マイハウス（結合テスト）", () => {
     ok(await player.rpc("set_dish", { p_item_id: null as never }));
   });
 
-  it("農園: タネ 1 個で区画を 1 つ使い、育ったら範囲の個数を収穫する。チケットで区画が増える", async () => {
+  it("農園: タネ 1 個で区画を 1 つ使い、育ったら範囲の個数を収穫する（タネも戻る）。チケットで区画が増える", async () => {
     const seed = ids["テストにんじんのタネ"];
     const carrot = ids["テストにんじん"];
+    // 新しいタネは 0〜2 個戻る。このテストでは 1 個ちょうどにする（植えた時点の設定が使われる）
+    expect(ok(await db.from("Items").select("seed_return_min, seed_return_max").eq("id", seed).single())).toEqual({ seed_return_min: 0, seed_return_max: 2 });
+    ok(await db.from("Items").update({ seed_return_min: 1, seed_return_max: 1 }).eq("id", seed));
     ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: seed, p_quantity: 3 }));
     ok(await player.rpc("plant_seed", { p_slot: 1, p_seed_item_id: seed }));
     expect(await qty(seed)).toBe(2);
@@ -75,10 +78,13 @@ run("マイハウス（結合テスト）", () => {
     expect((await player.rpc("harvest_plot", { p_slot: 1 })).error?.message).toContain("まだ育っていません");
     ok(await db.from("Player_Farm_Plots").update({ ready_at: new Date(Date.now() - 1000).toISOString() }).eq("owner_id", userId).eq("slot", 1));
     const before = await qty(carrot);
-    const got = ok(await player.rpc("harvest_plot", { p_slot: 1 }))!;
-    expect(got).toBeGreaterThanOrEqual(2);
-    expect(got).toBeLessThanOrEqual(3);
-    expect(await qty(carrot)).toBe(before + got);
+    ok(await db.from("Items").update({ seed_return_min: 0, seed_return_max: 0 }).eq("id", seed));
+    const got = ok(await player.rpc("harvest_plot", { p_slot: 1 })) as { quantity: number; seeds: number };
+    expect(got.quantity).toBeGreaterThanOrEqual(2);
+    expect(got.quantity).toBeLessThanOrEqual(3);
+    expect(got.seeds).toBe(1);
+    expect(await qty(carrot)).toBe(before + got.quantity);
+    expect(await qty(seed)).toBe(3);
     expect((await player.rpc("harvest_plot", { p_slot: 1 })).error?.message).toContain("何も植えていません");
 
     ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: ids["テスト農園チケット"], p_quantity: 1 }));
