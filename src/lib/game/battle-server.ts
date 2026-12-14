@@ -227,7 +227,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       slot: u.slot,
       size: sizeOf(s),
       // 自動で行動するときの作戦とオートスイッチ（プレイヤーのモンスターだけ）
-      ...(u.monster ? { tactic: u.monster.tactic as Tactic, autoOff: u.monster.auto_off_skills } : {}),
+      ...(u.monster ? { tactic: u.monster.tactic as Tactic, autoOff: u.monster.auto_off_skills, autoFavor: u.monster.auto_favor_skills } : {}),
       stats: applySizeRates(base, sizeOf(s), sizeRules),
       hp: u.hp,
       mp: u.mp,

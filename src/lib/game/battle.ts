@@ -354,6 +354,8 @@ export type Fighter = {
   tactic?: Tactic;
   /** オートスイッチ: 自動で行動するときに使わない特技 */
   autoOff?: number[];
+  /** オートスイッチ: 自動で行動するときによく使う特技（見込みを AUTO_FAVOR_RATE 倍にする） */
+  autoFavor?: number[];
   /** 攻撃の回避率（ポイント。パッシブ特技・装備）。攻撃の命中率からこのぶん引く */
   evasion?: number;
   /** パッシブ特技・装備の行動の素早さの補正（%。合計）。補正のある特技を使うときは、特技の補正だけを使う */
@@ -407,6 +409,8 @@ export type Tactic = keyof typeof TACTICS;
 
 /** 「いのちだいじに」で回復を優先し始める、味方の HP の割合 */
 const CAREFUL_HP_RATE = 0.8;
+/** オートスイッチ「よく使う」の特技の見込みの倍率 */
+export const AUTO_FAVOR_RATE = 2;
 
 /** 全体のダメージの倍率（設定がない・おかしいときは 1 倍） */
 export const damageRateOf = (s: Pick<BattleState, "damageRate">): number =>
@@ -2005,7 +2009,8 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
 
 /**
  * 自動の行動: 使える特技（MP が足りるもの）と「戦う」から、いちばん効果的なものと相手を選ぶ。同じくらいなら MP を使わない方。
- * 作戦（actor.tactic）で方針を変え、オートスイッチ（actor.autoOff）で切った特技は使わない
+ * 作戦（actor.tactic）で方針を変え、オートスイッチで「使わない」（actor.autoOff）にした特技は使わない。
+ * 「よく使う」（actor.autoFavor）にした特技は、見込みを AUTO_FAVOR_RATE 倍にして選びやすくする
  *   ・とくぎつかうな: 「戦う」だけ / MPつかうな: MP を使わない特技と「戦う」だけ
  *   ・ガンガンいこうぜ / サポートまかせた / せんりょくけずれ: それぞれダメージ / ステータスアップ / ステータスダウンが見込めるものを優先
  *   ・いのちだいじに: 味方の HP が CAREFUL_HP_RATE を下回っていたら、回復を優先
@@ -2055,8 +2060,12 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   // 優先するものが見込める候補があれば、その中から（優先するものの大きさ → 合計 の順で）選ぶ
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
-  const score = (c: (typeof candidates)[number]) =>
-    (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.cost - c.mp * 0.01;
+  const favor = new Set(actor.autoFavor ?? []);
+  const score = (c: (typeof candidates)[number]) => {
+    const gain = focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts);
+    // よく使う特技: 見込み（効果のぶん）を倍にする（見込みがなければそのまま）
+    return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
+  };
   const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
   return best.skill.id === 0
     ? { actor: actor.key, type: "fight", target: best.target }

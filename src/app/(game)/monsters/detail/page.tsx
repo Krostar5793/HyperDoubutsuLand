@@ -312,6 +312,7 @@ function MonsterDetailContent() {
                 monsterId={m.id}
                 initialTactic={(m.tactic ?? "balanced") as Tactic}
                 initialOff={m.auto_off_skills ?? []}
+                initialFavor={m.auto_favor_skills ?? []}
                 skills={skills.filter((k) => k.category !== "passive").map((k) => ({ id: k.id, name: k.name ?? "特技" }))}
               />
               <MonsterActions

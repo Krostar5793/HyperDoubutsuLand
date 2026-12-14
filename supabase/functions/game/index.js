@@ -524,6 +524,7 @@ var TACTICS = {
   no_mp: "MPつかうな"
 };
 var CAREFUL_HP_RATE = 0.8;
+var AUTO_FAVOR_RATE = 2;
 var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
 function speak(s, l, log) {
   l.done = true;
@@ -1673,7 +1674,11 @@ function autoCommand(s, actor) {
   const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) ? "heal" : null;
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
-  const score = (c) => (focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts)) - c.cost - c.mp * 0.01;
+  const favor = new Set(actor.autoFavor ?? []);
+  const score = (c) => {
+    const gain = focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts);
+    return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
+  };
   const best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
   return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
@@ -2014,7 +2019,7 @@ async function buildFighters(supabase, units) {
       slot: u.slot,
       size: sizeOf2(s),
       // 自動で行動するときの作戦とオートスイッチ（プレイヤーのモンスターだけ）
-      ...u.monster ? { tactic: u.monster.tactic, autoOff: u.monster.auto_off_skills } : {},
+      ...u.monster ? { tactic: u.monster.tactic, autoOff: u.monster.auto_off_skills, autoFavor: u.monster.auto_favor_skills } : {},
       stats: applySizeRates(base, sizeOf2(s), sizeRules),
       hp: u.hp,
       mp: u.mp,

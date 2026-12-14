@@ -696,6 +696,13 @@ describe("作戦とオートスイッチ（自動の行動）", () => {
     expect(pick(make({ skillIds: [2], tactic: "no_mp" }))).toMatchObject({ skillId: 2 }); // にらみつけるは MP 0
     expect(pick(make({ skillIds: [1], autoOff: [1] }, weakFoe))).toMatchObject({ type: "fight" });
   });
+
+  it("オートスイッチ「よく使う」: 少し劣る特技でも、倍くらい選びやすい", () => {
+    const foes = [enemy(1, { elementResist: { "1": "weak" }, hp: 60 })];
+    expect(pick(make({ skillIds: [1, 2] }, foes))).toMatchObject({ skillId: 1 });
+    expect(pick(make({ skillIds: [1, 2], autoFavor: [2] }, foes))).toMatchObject({ skillId: 2 });
+    expect(pick(make({ skillIds: [1, 2], autoFavor: [1] }, foes))).toMatchObject({ skillId: 1 });
+  });
 });
 
 describe("戦闘中にまとめて切り替えた作戦", () => {
