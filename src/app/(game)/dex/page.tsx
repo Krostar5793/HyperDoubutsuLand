@@ -8,7 +8,7 @@ import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { Loaded, useLoad, useSession } from "@/lib/session";
-import { DexBook, type DexEntry, type DexRecipe, type DexRecipeParent } from "./DexBook";
+import { DexBook, type DexEntry, type DexHabitat, type DexRecipe, type DexRecipeParent } from "./DexBook";
 
 const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 
@@ -19,7 +19,7 @@ const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_i
 function DexContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase) => {
-    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names, recipes, quadRecipes, knownRecipes, knownQuad] = await Promise.all([
+    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names, recipes, quadRecipes, knownRecipes, knownQuad, areas] = await Promise.all([
       supabase.from("Player_Dex").select("species_id, owned").eq("owner_id", user.id),
       supabase.from("Monster_Species").select("*").order("id"),
       supabase.from("Elements").select("id, name").order("id"),
@@ -32,8 +32,35 @@ function DexContent() {
       supabase.from("Fusion_Quad_Recipes").select("id, a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id").order("id"),
       supabase.from("Player_Fusion_Recipes").select("recipe_id").eq("owner_id", user.id),
       supabase.from("Player_Fusion_Quad_Recipes").select("recipe_id").eq("owner_id", user.id),
+      // 出没エリア（遊べるエリアだけ。チュートリアルは除く）
+      supabase
+        .from("Areas")
+        .select("id, name, kind, encounters:Area_Encounters(species_id, weight, min_level, max_level), bosses:Area_Bosses(species_id, level)")
+        .eq("is_active", true)
+        .eq("is_tutorial", false)
+        .order("sort_order")
+        .order("id"),
     ]);
-    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad]) if (r.error) throw new Error(r.error.message);
+    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad, areas]) if (r.error) throw new Error(r.error.message);
+
+    // 種族ごとの出没エリア（通常の戦闘: 出やすさとレベルの範囲 / ボス: レベル）
+    const habitats = new Map<number, DexHabitat[]>();
+    const addHabitat = (id: number, h: DexHabitat) => habitats.set(id, [...(habitats.get(id) ?? []), h]);
+    for (const a of areas.data ?? []) {
+      const kind = a.kind === "event" ? "event" : "story";
+      const total = a.encounters.reduce((n, e) => n + Number(e.weight), 0);
+      const bySpecies = new Map<number, { weight: number; min: number; max: number }>();
+      for (const e of a.encounters) {
+        const cur = bySpecies.get(e.species_id);
+        bySpecies.set(e.species_id, {
+          weight: (cur?.weight ?? 0) + Number(e.weight),
+          min: Math.min(cur?.min ?? e.min_level, e.min_level),
+          max: Math.max(cur?.max ?? e.max_level, e.max_level),
+        });
+      }
+      for (const [id, e] of bySpecies) addHabitat(id, { area: a.name, kind, boss: false, minLevel: e.min, maxLevel: e.max, rate: total > 0 ? e.weight / total : 0 });
+      for (const b of a.bosses) addHabitat(b.species_id, { area: a.name, kind, boss: true, minLevel: b.level, maxLevel: b.level, rate: null });
+    }
 
     // 特別な組み合わせ: 合成したことがあれば親の名前、まだなら「？？？」（null）
     const speciesById = new Map((species.data ?? []).map((s) => [s.id, s]));
@@ -90,7 +117,11 @@ function DexContent() {
     const rankTable = toRankTable((ranks.data ?? []) as RankData[]);
     const elementName = new Map((elements.data ?? []).map((e) => [e.id, e.name]));
     const entries: DexEntry[] = (species.data ?? []).map((s): DexEntry => {
-      if (!owned.has(s.id)) return { id: s.id, status: seen.has(s.id) ? "seen" : "unknown", name: s.name, recipes: recipesOf(s.id) };
+      // 出没エリアは、出会ったことのある種族だけ見せる
+      if (!owned.has(s.id))
+        return seen.has(s.id)
+          ? { id: s.id, status: "seen", name: s.name, recipes: recipesOf(s.id), habitats: habitats.get(s.id) ?? [] }
+          : { id: s.id, status: "unknown", name: s.name, recipes: recipesOf(s.id), habitats: [] };
       const elementBase = speciesElementResist(s, matchups.data ?? [], (elementOverrides.data ?? []) as { species_id: number; element_id: number; level: string }[]);
       const level = (list: { level: string }[] | null | undefined, match: (x: never) => boolean) =>
         ((list ?? []).find((x) => match(x as never))?.level ?? "normal") as ResistanceLevelCode;
@@ -99,6 +130,7 @@ function DexContent() {
         status: "owned",
         name: s.name,
         recipes: recipesOf(s.id),
+        habitats: habitats.get(s.id) ?? [],
         rank: s.rank,
         element: s.element_id === null ? "無属性" : (elementName.get(s.element_id) ?? "？"),
         size: sizeOf(s),

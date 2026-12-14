@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import type { Stats } from "@/lib/game/growth";
 import type { PassiveNames } from "@/lib/game/equipment";
@@ -14,13 +14,16 @@ export type DexRecipeParent = { name: string | null; rank: string | null; elemen
 export type DexRecipe =
   | { kind: "pair"; parents: [DexRecipeParent, DexRecipeParent] }
   | { kind: "quad"; parents: [[DexRecipeParent, DexRecipeParent], [DexRecipeParent, DexRecipeParent]] };
+/** 出没エリア。rate は通常の戦闘でその種族が選ばれる割合（0〜1。ボスは null） */
+export type DexHabitat = { area: string; kind: "story" | "event"; boss: boolean; minLevel: number; maxLevel: number; rate: number | null };
 export type DexEntry =
-  | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[] }
+  | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[]; habitats: DexHabitat[] }
   | {
       id: number;
       status: "owned";
       name: string;
       recipes: DexRecipe[];
+      habitats: DexHabitat[];
       rank: string | null;
       element: string;
       size: number;
@@ -92,15 +95,87 @@ function RecipeList({ recipes }: { recipes: DexRecipe[] }) {
 }
 const no = (id: number) => `No.${String(id).padStart(3, "0")}`;
 
+/** 出没エリア（出会ったことのある種族だけ） */
+function HabitatList({ habitats }: { habitats: DexHabitat[] }) {
+  return (
+    <section>
+      <h3 className="mb-1 font-bold">
+        出没エリア <span className="text-xs font-normal opacity-60">（出やすさは、通常の戦闘で出てくる 1 体がこのモンスターになる割合）</span>
+      </h3>
+      {habitats.length === 0 ? (
+        <p className="text-sm opacity-60">今の探索エリアには出てきません</p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5 text-sm">
+          {habitats.map((h, i) => (
+            <li key={i} className="rounded-lg border border-black/10 px-2.5 py-1 dark:border-white/15">
+              <span className={`mr-1.5 rounded px-1 text-xs ${h.kind === "event" ? "bg-amber-500 text-white" : "bg-emerald-600 text-white"}`}>
+                {h.kind === "event" ? "イベント" : "ストーリー"}
+              </span>
+              <span className="font-semibold">{h.area}</span>
+              <span className="ml-1.5 text-xs opacity-75">
+                {h.boss ? `ボス Lv${h.minLevel}` : `Lv${h.minLevel}${h.maxLevel !== h.minLevel ? `〜${h.maxLevel}` : ""} ・ 出やすさ ${Number(((h.rate ?? 0) * 100).toPrecision(2))}%`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type SortKey = "id" | "hp" | "mp" | "atk" | "def" | "int" | "spd" | "total";
+const SORTS: [SortKey, string][] = [
+  ["id", "番号順"],
+  ...STAT_ORDER.map((k): [SortKey, string] => [k, `${STAT_LABELS[k]}が高い順`]),
+  ["total", "合計が高い順"],
+];
+const statTotal = (s: Stats) => STAT_ORDER.reduce((n, k) => n + s[k], 0);
+
 /** プレイヤー用の図鑑 */
 export function DexBook({ entries, names }: { entries: DexEntry[]; names: PassiveNames }) {
   const firstOwned = entries.find((e) => e.status === "owned");
   const [selected, setSelected] = useState<number | null>(firstOwned?.id ?? null);
   const [filter, setFilter] = useState<"all" | "owned" | "seen">("all");
+  const [query, setQuery] = useState("");
+  const [rank, setRank] = useState("");
+  const [element, setElement] = useState("");
+  const [sort, setSort] = useState<SortKey>("id");
   const owned = entries.filter((e) => e.status === "owned").length;
   const seen = entries.filter((e) => e.status !== "unknown").length;
   const current = entries.find((e) => e.id === selected);
-  const shown = entries.filter((e) => filter === "all" || (filter === "owned" ? e.status === "owned" : e.status !== "unknown"));
+  // 検索の対象: 名前・出没エリア（出会った種族）、特技の名前・説明・パッシブの効果（入手した種族）
+  const searchText = useMemo(
+    () =>
+      new Map(
+        entries.map((e) => [
+          e.id,
+          e.status === "unknown"
+            ? ""
+            : [
+                e.name,
+                ...e.habitats.map((h) => h.area),
+                ...(e.status === "owned"
+                  ? e.skills.flatMap((k) => [k.name, k.description ?? "", ...k.passives.map((p) => describePassive(p, names))])
+                  : []),
+              ]
+                .join("\n")
+                .toLowerCase(),
+        ]),
+      ),
+    [entries, names],
+  );
+  const rankOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" && e.rank ? [e.rank] : [])))];
+  const elementOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" ? [e.element] : [])))];
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const narrowed = Boolean(words.length || rank || element);
+  const statOf = (e: DexEntry) => (e.status !== "owned" || sort === "id" ? null : sort === "total" ? statTotal(e.stats) : e.stats[sort]);
+  const shown = entries
+    .filter((e) => filter === "all" || (filter === "owned" ? e.status === "owned" : e.status !== "unknown"))
+    .filter((e) => words.every((w) => searchText.get(e.id)?.includes(w)))
+    .filter((e) => !rank || (e.status === "owned" && e.rank === rank))
+    .filter((e) => !element || (e.status === "owned" && e.element === element))
+    // ステータスで並べるときは、入手した種族を高い順に（ステータスのわからない種族は、うしろに番号順）
+    .sort((a, b) => (statOf(b) ?? -1) - (statOf(a) ?? -1) || a.id - b.id);
 
   return (
     <div className="flex h-full min-h-0 gap-4">
@@ -123,6 +198,39 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
             </button>
           ))}
         </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="名前・特技・パッシブ・エリアで検索"
+          className="rounded border border-black/15 bg-white px-2 py-1 text-sm dark:border-white/20 dark:bg-neutral-900"
+        />
+        <div className="flex gap-1 text-xs">
+          <select value={rank} onChange={(e) => setRank(e.target.value)} className="min-w-0 flex-1 rounded border border-black/15 bg-white px-1 py-1 dark:border-white/20 dark:bg-neutral-900">
+            <option value="">ランク</option>
+            {rankOptions.map((r) => (
+              <option key={r} value={r}>
+                ランク {r}
+              </option>
+            ))}
+          </select>
+          <select value={element} onChange={(e) => setElement(e.target.value)} className="min-w-0 flex-1 rounded border border-black/15 bg-white px-1 py-1 dark:border-white/20 dark:bg-neutral-900">
+            <option value="">属性</option>
+            {elementOptions.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="min-w-0 flex-1 rounded border border-black/15 bg-white px-1 py-1 dark:border-white/20 dark:bg-neutral-900">
+            {SORTS.map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+        {narrowed && <p className="text-xs opacity-70">{shown.length} 種が見つかりました{(rank || element) && "（ランク・属性・特技は入手した種族だけ）"}</p>}
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
           {shown.map((e) => (
             <li key={e.id}>
@@ -139,6 +247,7 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-black/10 text-xs dark:bg-white/10">?</span>
                 )}
                 <span className={`flex-1 truncate ${e.status === "unknown" ? "opacity-50" : ""}`}>{e.status === "unknown" ? "？？？" : e.name}</span>
+                {statOf(e) !== null && <span className="text-xs tabular-nums opacity-80">{statOf(e)}</span>}
                 {e.status === "owned" && <span className="text-xs opacity-70">★</span>}
               </button>
             </li>
@@ -159,7 +268,8 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
             <p className="text-sm opacity-70">
               {current.status === "seen" ? "出会ったことがあります。仲間にすると、くわしいことがわかります。" : "まだ出会ったことがありません。"}
             </p>
-            <div className="w-full max-w-xl text-left">
+            <div className="w-full max-w-xl space-y-4 text-left">
+              {current.status === "seen" && <HabitatList habitats={current.habitats} />}
               <RecipeList recipes={current.recipes} />
             </div>
           </div>
@@ -176,6 +286,8 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
               </div>
             </section>
             {current.description && <p className="text-sm">{current.description}</p>}
+
+            <HabitatList habitats={current.habitats} />
 
             <RecipeList recipes={current.recipes} />
 
