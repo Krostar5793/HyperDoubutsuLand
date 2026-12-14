@@ -21,6 +21,7 @@ export const WIDGETS = {
   black_market_counter: "闇市",
   forge_workshop: "鍛冶工房",
   dex: "図鑑",
+  house: "マイハウス",
   account: "アカウント",
   battle_enemies: "戦闘: 敵",
   battle_log: "戦闘: ログ",
@@ -59,6 +60,7 @@ export const SCREENS = {
   black_market: { name: "闇市", path: "/black-market", kind: "page", widgets: ["status_bar", "black_market_counter"] },
   forge: { name: "鍛冶工房", path: "/forge", kind: "page", widgets: ["status_bar", "forge_workshop"] },
   dex: { name: "図鑑", path: "/dex", kind: "page", widgets: ["status_bar", "dex"] },
+  house: { name: "マイハウス", path: "/house", kind: "page", widgets: ["status_bar", "house"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
   account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
@@ -152,6 +154,7 @@ const NAV: { label: string; to: string }[] = [
   { label: "ショップ", to: "/shop" },
   { label: "闇市", to: "/black-market" },
   { label: "鍛冶工房", to: "/forge" },
+  { label: "マイハウス", to: "/house" },
   { label: "図鑑", to: "/dex" },
   { label: "ヘルプ", to: "/help" },
 ];
@@ -264,9 +267,9 @@ export function defaultLayout(key: ScreenKey): ScreenLayout {
         id: `nav-${i}`,
         type: "button",
         x: 16,
-        y: 80 + i * 57,
+        y: 80 + i * 52,
         width: 176,
-        height: 49,
+        height: 45,
         z_index: 5,
         props: {
           text: n.label,

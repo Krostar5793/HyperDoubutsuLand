@@ -1,0 +1,89 @@
+/**
+ * マイハウス（料理・農園）の DB 関数の結合テスト（ローカルの Supabase が必要）
+ *   TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY / TEST_SUPABASE_ANON_KEY を付けて実行する。なければスキップする
+ */
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Database } from "@/lib/supabase/database.types";
+
+const url = process.env.TEST_SUPABASE_URL;
+const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
+const anon = process.env.TEST_SUPABASE_ANON_KEY;
+const run = url && key && anon && /127\.0\.0\.1|localhost/.test(url) ? describe : describe.skip;
+
+run("マイハウス（結合テスト）", () => {
+  let db: SupabaseClient<Database>;
+  let player: SupabaseClient<Database>;
+  let userId = "";
+  const ids: Record<string, number> = {};
+
+  const ok = <T,>(res: { data: T; error: { message: string } | null }) => {
+    if (res.error) throw new Error(res.error.message);
+    return res.data;
+  };
+  const qty = async (item: number) =>
+    (await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item).maybeSingle()).data?.quantity ?? 0;
+
+  beforeAll(async () => {
+    db = createClient<Database>(url!, key!, { auth: { persistSession: false } });
+    const email = `house-${Date.now()}@example.com`;
+    const { data, error } = await db.auth.admin.createUser({ email, password: "password123", email_confirm: true });
+    if (error) throw error;
+    userId = data.user.id;
+    player = createClient<Database>(url!, anon!, { auth: { persistSession: false } });
+    const signIn = await player.auth.signInWithPassword({ email, password: "password123" });
+    if (signIn.error) throw signIn.error;
+
+    const add = async (name: string, row: Partial<Database["public"]["Tables"]["Items"]["Insert"]> = {}) =>
+      (ids[name] = ok(await db.from("Items").insert({ name, ...row }).select("id").single())!.id);
+    await add("テストにんじん");
+    await add("テストシチュー", { effect_type: "dish" });
+    await add("テストにんじんのタネ", { effect_type: "seed", seed_grow_minutes: 60, seed_min_quantity: 2, seed_max_quantity: 3 });
+    ok(await db.from("Items").update({ seed_crop_item_id: ids["テストにんじん"] }).eq("id", ids["テストにんじんのタネ"]));
+    await add("テスト農園チケット", { effect_type: "farm_expand", effect_value: 2, usable_in_field: true });
+    ok(await db.from("Dish_Ingredients").insert({ dish_item_id: ids["テストシチュー"], item_id: ids["テストにんじん"], quantity: 2 }));
+  });
+
+  it("料理: 材料を消費して作る。足りなければ作れない。料理だけセットできる", async () => {
+    const stew = ids["テストシチュー"];
+    const carrot = ids["テストにんじん"];
+    expect((await player.rpc("cook_dish", { p_item_id: stew, p_count: 1 })).error?.message).toContain("アイテムが足りません");
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: carrot, p_quantity: 5 }));
+    expect(ok(await player.rpc("cook_dish", { p_item_id: stew, p_count: 2 }))).toBe(2);
+    expect(await qty(carrot)).toBe(1);
+    expect(await qty(stew)).toBe(2);
+    // 材料のない料理・料理でないアイテムは作れない
+    expect((await player.rpc("cook_dish", { p_item_id: carrot, p_count: 1 })).error?.message).toContain("料理ではありません");
+
+    ok(await player.rpc("set_dish", { p_item_id: stew }));
+    expect((await player.rpc("set_dish", { p_item_id: carrot })).error?.message).toContain("料理ではありません");
+    expect(ok(await player.from("profiles").select("dish_item_id").eq("id", userId).single())!.dish_item_id).toBe(stew);
+    ok(await player.rpc("set_dish", { p_item_id: null as never }));
+  });
+
+  it("農園: タネ 1 個で区画を 1 つ使い、育ったら範囲の個数を収穫する。チケットで区画が増える", async () => {
+    const seed = ids["テストにんじんのタネ"];
+    const carrot = ids["テストにんじん"];
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: seed, p_quantity: 3 }));
+    ok(await player.rpc("plant_seed", { p_slot: 1, p_seed_item_id: seed }));
+    expect(await qty(seed)).toBe(2);
+    expect((await player.rpc("plant_seed", { p_slot: 1, p_seed_item_id: seed })).error?.message).toContain("もう植えてあります");
+    // はじめは 3 区画
+    expect((await player.rpc("plant_seed", { p_slot: 4, p_seed_item_id: seed })).error?.message).toContain("まだ使えません");
+    expect((await player.rpc("plant_seed", { p_slot: 2, p_seed_item_id: carrot })).error?.message).toContain("タネではありません");
+
+    expect((await player.rpc("harvest_plot", { p_slot: 1 })).error?.message).toContain("まだ育っていません");
+    ok(await db.from("Player_Farm_Plots").update({ ready_at: new Date(Date.now() - 1000).toISOString() }).eq("owner_id", userId).eq("slot", 1));
+    const before = await qty(carrot);
+    const got = ok(await player.rpc("harvest_plot", { p_slot: 1 }))!;
+    expect(got).toBeGreaterThanOrEqual(2);
+    expect(got).toBeLessThanOrEqual(3);
+    expect(await qty(carrot)).toBe(before + got);
+    expect((await player.rpc("harvest_plot", { p_slot: 1 })).error?.message).toContain("何も植えていません");
+
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: ids["テスト農園チケット"], p_quantity: 1 }));
+    ok(await player.rpc("use_field_item", { p_item_id: ids["テスト農園チケット"] }));
+    expect(ok(await player.from("profiles").select("farm_slots").eq("id", userId).single())!.farm_slots).toBe(5);
+    ok(await player.rpc("plant_seed", { p_slot: 5, p_seed_item_id: seed }));
+  });
+});

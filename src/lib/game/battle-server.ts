@@ -26,6 +26,8 @@ import { ARENA_LEVEL, statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
 import { resolveRecruit } from "./recruit";
+import { dishRecruitMultiplier, loadExpeditionDish, type Dish } from "./dish";
+import type { PassiveRow } from "./passives";
 import type { ResistanceLevelCode, ResistanceLevel } from "./resistance";
 import { speciesElementResist, toResistanceTable } from "./resistance";
 
@@ -186,6 +188,8 @@ type Unit = {
   skillIds?: number[];
   hp?: number;
   mp?: number;
+  /** パッシブ特技・装備のほかにかかる効果（探索に持っていった料理） */
+  extraPassives?: PassiveRow[];
 };
 
 /** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
@@ -239,22 +243,24 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
     // パッシブ特技の効果（ステータス・耐性・特技の強化・経験値・複数回行動）を反映する
     const k = unitSkills.get(u.key);
     if (!k) return f;
+    // 料理の効果も、パッシブ特技・装備の効果と同じように扱う
+    const passives = [...k.passives, ...(u.extraPassives ?? [])];
     return {
       ...f,
       skillIds: k.active,
-      stats: applyPassiveStats(f.stats, k.passives),
-      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist", allElementIds),
-      statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist", allTypeIds),
-      skillMods: skillModsOf(k.passives),
-      expRate: expRateOf(k.passives),
-      multiAction: multiActionOf(k.passives),
-      evasion: evasionOf(k.passives),
-      actionSpeed: actionSpeedOf(k.passives),
-      damageTaken: damageTakenRateOf(k.passives),
-      endure: endureStatusOf(k.passives),
-      statusTriggers: statusTriggersOf(k.passives),
-      counters: countersOf(k.passives),
+      stats: applyPassiveStats(f.stats, passives),
+      elementResist: applyPassiveResist(f.elementResist, passives, "element_resist", allElementIds),
+      statusResist: applyPassiveResist(f.statusResist, passives, "status_resist", allStatusIds),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
+      skillMods: skillModsOf(passives),
+      expRate: expRateOf(passives),
+      multiAction: multiActionOf(passives),
+      evasion: evasionOf(passives),
+      actionSpeed: actionSpeedOf(passives),
+      damageTaken: damageTakenRateOf(passives),
+      endure: endureStatusOf(passives),
+      statusTriggers: statusTriggersOf(passives),
+      counters: countersOf(passives),
       passiveSkillIds: k.passive,
     };
   });
@@ -313,13 +319,14 @@ async function assembleBattle(
   });
 }
 
-/** 探索で出会った敵と、今のパーティ（枠 1〜8）で戦闘の状態を作る */
+/** 探索で出会った敵と、今のパーティ（枠 1〜8）で戦闘の状態を作る。dish: 探索に持っていった料理（味方全員にかかる） */
 export async function buildBattle(
   supabase: Admin,
   userId: string,
   enemies: Enemy[],
   boss: boolean,
   carried: Record<string, { hp: number; mp: number }>,
+  dish: Dish | null = null,
 ): Promise<BattleState> {
   const party = rows(
     await supabase
@@ -343,6 +350,7 @@ export async function buildBattle(
       monster: m,
       hp: carried[m.id]?.hp,
       mp: carried[m.id]?.mp,
+      extraPassives: dish?.effects,
     })),
     ...enemies.map((e, i): Unit => ({
       key: e.id,
@@ -371,6 +379,9 @@ export async function buildBattle(
       .map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() })),
   );
   if (lines.length) state.lines = lines;
+  // 料理の「仲間になりやすい」: 戦闘のはじめから、ボス以外の敵に倍率をかけておく（アイテムの倍率と掛け合わせ）
+  const recruitRate = dishRecruitMultiplier(dish);
+  if (recruitRate > 1 && !boss) for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
   return state;
 }
 
@@ -564,7 +575,10 @@ export async function submitBattleTurn(
       } as never,
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
-      p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId) : 1,
+      p_currency_multiplier:
+        next.result === "won" && next.boss
+          ? await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects)
+          : 1,
     }),
   ) as Record<string, unknown>;
 

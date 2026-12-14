@@ -10,13 +10,21 @@ import { ItemEditor, type EditorItem } from "./ItemEditor";
 export default function ItemsAdminPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons] = await Promise.all([
+    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }] = await Promise.all([
       supabase.from("Items").select("*").order("id"),
       supabase.from("Area_Loot").select("item_id, source, Areas(name)").not("item_id", "is", null),
       supabase.from("Ranks").select("code, sort_order, fusion_item_id, fusion_item_quantity").order("sort_order"),
       // 所持数の集計は全プレイヤーぶん（RLS では自分のぶんしか読めないので、管理者用の DB 関数で集計する）
       supabase.rpc("item_holder_stats"),
       loadStatusIcons(supabase).catch(() => ({})),
+      // 料理の効果・材料と、効果の編集に使う名前
+      supabase.from("Dish_Effects").select("*").order("sort_order"),
+      supabase.from("Dish_Ingredients").select("*"),
+      supabase.from("Skills").select("id, name, category").order("id"),
+      supabase.from("Elements").select("id, name").order("id"),
+      supabase.from("Status_Effects").select("id, name, effect_type, has_resist").order("id"),
+      supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
+      supabase.from("Skill_Types").select("id, name").order("sort_order"),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -36,6 +44,30 @@ export default function ItemsAdminPage() {
         usable_in_battle: i.usable_in_battle,
         usable_in_field: i.usable_in_field,
         usable_in_explore: i.usable_in_explore,
+        dish_recruit_percent: Number(i.dish_recruit_percent ?? 0),
+        seed_crop_item_id: i.seed_crop_item_id,
+        seed_grow_minutes: i.seed_grow_minutes,
+        seed_min_quantity: i.seed_min_quantity,
+        seed_max_quantity: i.seed_max_quantity,
+        dishEffects: (dishEffects ?? [])
+          .filter((x) => x.item_id === i.id)
+          .map((x) => ({
+            effect_type: x.effect_type,
+            stat: x.stat,
+            mode: x.mode,
+            value: x.value === null ? null : Number(x.value),
+            element_id: x.element_id,
+            status_effect_id: x.status_effect_id,
+            level: x.level,
+            target_skill_id: x.target_skill_id,
+            target_element_id: x.target_element_id,
+            target_category: x.target_category,
+            min_count: x.min_count,
+            max_count: x.max_count,
+            skill_type_id: x.skill_type_id,
+            chance: x.chance === null ? null : Number(x.chance),
+          })),
+        ingredients: (ingredients ?? []).filter((x) => x.dish_item_id === i.id).map((x) => ({ item_id: x.item_id, quantity: x.quantity })),
         fusionRanks: (ranks ?? [])
           .filter((r) => r.fusion_item_id === i.id)
           .map((r) => ({ code: r.code, quantity: r.fusion_item_quantity })),
@@ -59,6 +91,13 @@ export default function ItemsAdminPage() {
         <ItemEditor
           items={list}
           ranks={(ranks ?? []).map((r) => ({ code: r.code, itemId: r.fusion_item_id }))}
+          refs={{
+            skills: (skills ?? []).filter((k) => k.category !== "passive").map((k) => ({ id: k.id, name: k.name ?? `#${k.id}` })),
+            elements: elements ?? [],
+            statusEffects: statusEffects ?? [],
+            levels: levels ?? [],
+            skillTypes: skillTypes ?? [],
+          }}
         />
       </div>
     );

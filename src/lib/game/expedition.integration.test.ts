@@ -284,6 +284,44 @@ run("探索と戦闘（結合テスト）", () => {
     ok(await db.from("Monster_Skills").delete().eq("monster_id", heroId));
   });
 
+  it("料理: セットした料理を探索を始めるときに 1 個消費し、その探索の戦闘の味方全員・仲間になる確率に効く", async () => {
+    const { buildBattle } = await import("./battle-server");
+    const { loadDish } = await import("./dish");
+    const before = await buildBattle(db, userId, [{ id: "e1", species_id: slime, level: 1, isBoss: false }], false, {});
+    const heroBefore = before.fighters.find((f) => f.monsterId === heroId)!;
+
+    const dish = (await db.from("Items").insert({ name: "テストカレー", effect_type: "dish", dish_recruit_percent: 50 }).select("id").single()).data!.id;
+    ok(await db.from("Dish_Effects").insert({ item_id: dish, effect_type: "stat", stat: "atk", mode: "percent", value: 50 }, { defaultToNull: false }));
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: dish, p_quantity: 1 }));
+    ok(await db.from("profiles").update({ dish_item_id: dish }).eq("id", userId));
+
+    // 1 個あるので持っていく（消費する）
+    const first = await startExpedition(db, userId, areaId);
+    const exp1 = (await db.from("Expeditions").select("dish_item_id").eq("id", first.expeditionId).single()).data!;
+    expect(exp1.dish_item_id).toBe(dish);
+    const left = (await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", dish).single()).data!;
+    expect(left.quantity).toBe(0);
+
+    // 戦闘: 味方の攻撃 +50%、ボス以外の敵は仲間になる確率 1.5 倍
+    const withDish = await buildBattle(db, userId, [{ id: "e1", species_id: slime, level: 1, isBoss: false }], false, {}, await loadDish(db, dish));
+    expect(withDish.fighters.find((f) => f.monsterId === heroId)!.stats.atk).toBe(Math.floor(heroBefore.stats.atk * 1.5));
+    expect(withDish.itemBoosts.e1).toEqual([1.5]);
+    // 3 マス目で戦闘になる（探索の中の戦闘にも、持っていった料理が効く）
+    await advanceExpedition(db, userId, first.expeditionId, { random: () => 0 });
+    await advanceExpedition(db, userId, first.expeditionId, { random: () => 0 });
+    const r3 = await advanceExpedition(db, userId, first.expeditionId, { random: () => 0 });
+    const b = (await db.from("Battles").select("state").eq("id", r3.battleId!).single()).data!;
+    expect(Object.values((b.state as { itemBoosts: Record<string, number[]> }).itemBoosts)).toEqual([[1.5]]);
+    await fleeFromBattle(db, userId, r3.battleId!);
+
+    // もう持っていないので、料理なしで出発する（セットはそのまま）
+    const second = await startExpedition(db, userId, areaId);
+    expect((await db.from("Expeditions").select("dish_item_id").eq("id", second.expeditionId).single()).data!.dish_item_id).toBeNull();
+    await retreatExpedition(db, userId, second.expeditionId);
+    expect((await db.from("profiles").select("dish_item_id").eq("id", userId).single()).data!.dish_item_id).toBe(dish);
+    ok(await db.from("profiles").update({ dish_item_id: null }).eq("id", userId));
+  });
+
   it("同じターンを 2 回送ると拒否される（二重送信対策）", async () => {
     const { expeditionId } = await startExpedition(db, userId, areaId);
     await advanceExpedition(db, userId, expeditionId, { random: () => 0 });

@@ -4,7 +4,7 @@ import type { DownStat, ItemEffect } from "./battle";
  * アイテムの効果（DB の Items の行 → ゲームで使う形）。画面とサーバーの両方で使う
  */
 
-export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost";
+export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost" | "dish" | "seed" | "farm_expand";
 
 export type ItemRow = {
   effect_type: string;
@@ -14,7 +14,21 @@ export type ItemRow = {
   effect_stat: string | null;
   effect_stages: number | null;
   effect_turns: number | null;
+  /** 料理: 仲間になる確率 +% */
+  dish_recruit_percent?: number | string | null;
+  /** タネ: 育つ時間（分）と、収穫できる個数の範囲 */
+  seed_grow_minutes?: number | null;
+  seed_min_quantity?: number | null;
+  seed_max_quantity?: number | null;
 };
+
+/** 育つ時間の表示（90 → 1 時間 30 分） */
+export function formatMinutes(min: number): string {
+  const d = Math.floor(min / 1440);
+  const h = Math.floor((min % 1440) / 60);
+  const m = min % 60;
+  return [d && `${d} 日`, h && `${h} 時間`, m && `${m} 分`].filter(Boolean).join(" ") || "0 分";
+}
 
 /** 戦闘で使うときの効果（戦闘で使えない効果なら null） */
 export function battleItemEffect(row: ItemRow): ItemEffect | null {
@@ -63,6 +77,17 @@ export function describeItemEffect(row: ItemRow): string {
       return `${who}のステータスダウンを治す`;
     case "exp_boost":
       return `この探索の間、戦闘で得る経験値が ${v} 倍になる`;
+    case "dish": {
+      const recruit = Number(row.dish_recruit_percent ?? 0);
+      return `料理。編成画面でセットすると探索に持っていける（探索 1 回で 1 個）${recruit > 0 ? `。仲間になる確率 +${recruit}%` : ""}`;
+    }
+    case "seed": {
+      const min = row.seed_min_quantity ?? 1;
+      const max = Math.max(min, row.seed_max_quantity ?? min);
+      return `マイハウスの農園に植えるタネ。${row.seed_grow_minutes ? formatMinutes(row.seed_grow_minutes) : "？"}で育ち、${min === max ? min : `${min}〜${max}`} 個収穫できる`;
+    }
+    case "farm_expand":
+      return `マイハウスの農園の区画を ${v} 増やす`;
     default:
       return "効果なし";
   }

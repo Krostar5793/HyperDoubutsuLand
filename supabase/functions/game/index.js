@@ -243,15 +243,15 @@ function scaleEquipmentEffect(row, plus, growth) {
   const value = num(row.value) * (1 + plus * growth / 100);
   return { ...row, value: Math.round(value * 100) / 100 };
 }
-async function partyPericaRate(supabase, userId) {
+async function partyPericaRate(supabase, userId, extra = []) {
   const { data: party, error } = await supabase.from("Player_Monsters").select("id, species_id, party_slot").eq("owner_id", userId).not("party_slot", "is", null);
   if (error) throw new Error(error.message);
-  if (!party?.length) return 1;
+  if (!party?.length) return pericaRateOf(extra);
   const units = await loadUnitSkills(
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
   );
-  return pericaRateOf([...units.values()].flatMap((u) => u.passives));
+  return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
 }
 
 // src/lib/game/resistance.ts
@@ -1895,6 +1895,32 @@ function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
   };
 }
 
+// src/lib/game/dish.ts
+var EFFECT_COLUMNS = "effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance";
+async function loadDish(supabase, itemId) {
+  if (!itemId) return null;
+  const [item, effects] = await Promise.all([
+    supabase.from("Items").select("id, name, effect_type, dish_recruit_percent").eq("id", itemId).maybeSingle(),
+    supabase.from("Dish_Effects").select(EFFECT_COLUMNS).eq("item_id", itemId).order("sort_order")
+  ]);
+  if (item.error) throw new Error(item.error.message);
+  if (effects.error) throw new Error(effects.error.message);
+  if (!item.data || item.data.effect_type !== "dish") return null;
+  return {
+    id: item.data.id,
+    name: item.data.name,
+    effects: (effects.data ?? []).map((e) => ({ ...e, skill_id: 0 })),
+    recruitPercent: Number(item.data.dish_recruit_percent ?? 0)
+  };
+}
+async function loadExpeditionDish(supabase, expeditionId) {
+  if (!expeditionId) return null;
+  const { data, error } = await supabase.from("Expeditions").select("dish_item_id").eq("id", expeditionId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return loadDish(supabase, data?.dish_item_id);
+}
+var dishRecruitMultiplier = (dish) => dish && dish.recruitPercent > 0 ? 1 + dish.recruitPercent / 100 : 1;
+
 // src/lib/game/battle-server.ts
 var NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 async function loadSpeciesData(supabase, speciesIds) {
@@ -2040,22 +2066,23 @@ async function buildFighters(supabase, units) {
     };
     const k = unitSkills.get(u.key);
     if (!k) return f;
+    const passives = [...k.passives, ...u.extraPassives ?? []];
     return {
       ...f,
       skillIds: k.active,
-      stats: applyPassiveStats(f.stats, k.passives),
-      elementResist: applyPassiveResist(f.elementResist, k.passives, "element_resist", allElementIds),
-      statusResist: applyPassiveResist(f.statusResist, k.passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, k.passives, "type_resist", allTypeIds),
-      skillMods: skillModsOf(k.passives),
-      expRate: expRateOf(k.passives),
-      multiAction: multiActionOf(k.passives),
-      evasion: evasionOf(k.passives),
-      actionSpeed: actionSpeedOf(k.passives),
-      damageTaken: damageTakenRateOf(k.passives),
-      endure: endureStatusOf(k.passives),
-      statusTriggers: statusTriggersOf(k.passives),
-      counters: countersOf(k.passives),
+      stats: applyPassiveStats(f.stats, passives),
+      elementResist: applyPassiveResist(f.elementResist, passives, "element_resist", allElementIds),
+      statusResist: applyPassiveResist(f.statusResist, passives, "status_resist", allStatusIds),
+      typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
+      skillMods: skillModsOf(passives),
+      expRate: expRateOf(passives),
+      multiAction: multiActionOf(passives),
+      evasion: evasionOf(passives),
+      actionSpeed: actionSpeedOf(passives),
+      damageTaken: damageTakenRateOf(passives),
+      endure: endureStatusOf(passives),
+      statusTriggers: statusTriggersOf(passives),
+      counters: countersOf(passives),
       passiveSkillIds: k.passive
     };
   });
@@ -2097,7 +2124,7 @@ async function assembleBattle(supabase, allies, foes, opts) {
     manualReplace: opts.manualReplace
   });
 }
-async function buildBattle(supabase, userId, enemies, boss, carried) {
+async function buildBattle(supabase, userId, enemies, boss, carried, dish = null) {
   const party = rows(
     await supabase.from("Player_Monsters").select("*").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
   );
@@ -2113,7 +2140,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
       level: m.level,
       monster: m,
       hp: carried[m.id]?.hp,
-      mp: carried[m.id]?.mp
+      mp: carried[m.id]?.mp,
+      extraPassives: dish?.effects
     })),
     ...enemies.map((e, i) => ({
       key: e.id,
@@ -2136,6 +2164,10 @@ async function buildBattle(supabase, userId, enemies, boss, carried) {
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
   );
   if (lines.length) state.lines = lines;
+  const recruitRate = dishRecruitMultiplier(dish);
+  if (recruitRate > 1 && !boss) {
+    for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
+  }
   return state;
 }
 async function arenaFighters(supabase, ownerId, slots, side) {
@@ -2267,7 +2299,7 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
       },
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
-      p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId) : 1
+      p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1
     })
   );
   return { state: next, finished: true, details: { ...details, exp, recruit } };
@@ -2467,14 +2499,12 @@ async function startExpedition(supabase, userId, areaId) {
   if (active) return { expeditionId: active.id, resumed: true };
   const area = await loadAreaConfig(supabase, areaId);
   if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
-  const row = one(
-    await supabase.from("Expeditions").insert({ owner_id: userId, area_id: areaId }).select("id").single()
-  );
-  return { expeditionId: row.id, resumed: false };
+  const id = check(await supabase.rpc("create_expedition", { p_owner_id: userId, p_area_id: areaId }));
+  return { expeditionId: id, resumed: false };
 }
 async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
   const exp = one(
-    await supabase.from("Expeditions").select("id, owner_id, area_id, status, position, battle_id, party_state").eq("id", expeditionId).single()
+    await supabase.from("Expeditions").select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id").eq("id", expeditionId).single()
   );
   if (exp.owner_id !== userId) throw new Error("探索が見つかりません");
   if (exp.status !== "exploring") throw new Error("この探索はすでに終わっています");
@@ -2493,13 +2523,15 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
       };
     }
   }
+  const dish = plan.encounter || plan.loot.length ? await loadDish(supabase, exp.dish_item_id) : null;
   if (plan.encounter) {
     const state = await buildBattle(
       supabase,
       userId,
       plan.encounter.enemies,
       plan.encounter.boss,
-      exp.party_state
+      exp.party_state,
+      dish
     );
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
@@ -2512,7 +2544,7 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
     return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId };
   }
   const hasCurrency = plan.loot.some((l) => "currency_code" in l);
-  const rate = hasCurrency ? await partyPericaRate(supabase, userId) : 1;
+  const rate = hasCurrency ? await partyPericaRate(supabase, userId, dish?.effects) : 1;
   const loot = plan.loot.map(
     (l) => "currency_code" in l && l.currency_code === "perica" ? { ...l, quantity: Math.max(1, Math.floor(l.quantity * rate)) } : l
   );

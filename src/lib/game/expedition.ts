@@ -5,6 +5,7 @@ import { buildBattle } from "./battle-server";
 import { check, one, rows } from "./db";
 import { planStep, type AreaBossLine, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
 import { partyPericaRate } from "./passives";
+import { loadDish } from "./dish";
 
 /**
  * 探索の進行（サーバー専用）。引数の supabase は管理者クライアント（createAdminClient）を渡す。
@@ -48,10 +49,9 @@ export async function startExpedition(supabase: Admin, userId: string, areaId: n
 
   const area = await loadAreaConfig(supabase, areaId); // エリアが探索できるか確認
   if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
-  const row = one(
-    await supabase.from("Expeditions").insert({ owner_id: userId, area_id: areaId }).select("id").single(),
-  );
-  return { expeditionId: row.id as string, resumed: false };
+  // セットした料理があれば 1 個消費して持っていく（create_expedition）
+  const id = check(await supabase.rpc("create_expedition", { p_owner_id: userId, p_area_id: areaId })) as string;
+  return { expeditionId: id, resumed: false };
 }
 
 export type AdvanceResult = {
@@ -74,7 +74,7 @@ export async function advanceExpedition(
   const exp = one(
     await supabase
       .from("Expeditions")
-      .select("id, owner_id, area_id, status, position, battle_id, party_state")
+      .select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id")
       .eq("id", expeditionId)
       .single(),
   );
@@ -99,6 +99,9 @@ export async function advanceExpedition(
     }
   }
 
+  // 探索に持っていった料理（戦闘の味方全員と、拾ったペリーカに効く）
+  const dish = plan.encounter || plan.loot.length ? await loadDish(supabase, exp.dish_item_id) : null;
+
   if (plan.encounter) {
     const state = await buildBattle(
       supabase,
@@ -106,6 +109,7 @@ export async function advanceExpedition(
       plan.encounter.enemies,
       plan.encounter.boss,
       exp.party_state as Record<string, { hp: number; mp: number }>,
+      dish,
     );
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
@@ -120,7 +124,7 @@ export async function advanceExpedition(
 
   // 拾ったペリーカ（落とし物・宝箱の中身）に、パッシブ特技のペリーカの倍率をかける
   const hasCurrency = plan.loot.some((l) => "currency_code" in l);
-  const rate = hasCurrency ? await partyPericaRate(supabase, userId) : 1;
+  const rate = hasCurrency ? await partyPericaRate(supabase, userId, dish?.effects) : 1;
   const loot = plan.loot.map((l) =>
     "currency_code" in l && l.currency_code === "perica" ? { ...l, quantity: Math.max(1, Math.floor(l.quantity * rate)) } : l,
   );

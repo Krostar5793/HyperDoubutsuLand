@@ -22,7 +22,16 @@ export type ItemPayload = {
   usable_in_battle: boolean;
   usable_in_field: boolean;
   usable_in_explore: boolean;
+  /** 料理: 仲間になる確率 +% */
+  dish_recruit_percent: number;
+  /** タネ: 育つアイテム・育つ時間（分）・収穫できる個数の範囲 */
+  seed_crop_item_id: number | null;
+  seed_grow_minutes: number | null;
+  seed_min_quantity: number | null;
+  seed_max_quantity: number | null;
 };
+
+export type IngredientPayload = { item_id: number; quantity: number };
 
 export type FusionRankPayload = { code: string; quantity: number };
 
@@ -30,6 +39,8 @@ function message(error: { message: string }) {
   if (error.message.includes("Items_effect_value_required")) return "効果のあるアイテムは、効果の値を 0 より大きくしてください";
   if (error.message.includes("Items_percent_max")) return "割合で回復するときは 100% までにしてください";
   if (error.message.includes("Items_stat_up_required")) return "ステータスアップは、ステータス・段階・ターン数を入れてください";
+  if (error.message.includes("Items_seed_quantity")) return "収穫できる個数は、最小 ≦ 最大にしてください";
+  if (error.message.includes("Dish_Effects_params") || error.message.includes("Dish_Effects")) return "料理の効果の設定が足りません（値・対象などを確かめてください）";
   return error.message;
 }
 
@@ -38,6 +49,8 @@ export async function saveItemAction(
   id: number | null,
   item: ItemPayload,
   fusionRanks: FusionRankPayload[],
+  /** 料理の効果と材料（料理のときだけ） */
+  dish?: { effects: unknown[]; ingredients: IngredientPayload[] },
 ): Promise<{ error?: string; id?: number }> {
   const supabase = createClient();
   if (!item.name.trim()) return { error: "名前を入れてください" };
@@ -47,6 +60,7 @@ export async function saveItemAction(
     p_id: id as number,
     p_item: item as unknown as Json,
     p_fusion_ranks: fusionRanks as unknown as Json,
+    ...(dish ? { p_dish_effects: dish.effects as unknown as Json, p_ingredients: dish.ingredients as unknown as Json } : {}),
   });
   if (error) return { error: message(error) };
   notifyChanged();

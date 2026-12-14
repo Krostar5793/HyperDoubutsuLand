@@ -80,6 +80,7 @@ export function ExpeditionRunner({
   tutorial,
   expeditionId,
   areaName,
+  dishName = null,
   areaKind,
   clearAmount,
   totalSquares,
@@ -91,6 +92,8 @@ export function ExpeditionRunner({
 }: {
   expeditionId: string;
   areaName: string;
+  /** 探索に持ってきた料理（なければ null） */
+  dishName?: string | null;
   /** エリアの種類（終わったら、その種類のエリア一覧に戻る。チュートリアルは null） */
   areaKind?: "story" | "event" | null;
   clearAmount: number;
@@ -364,7 +367,10 @@ export function ExpeditionRunner({
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between gap-3">
-        <h1 className="text-2xl font-bold">{areaName}</h1>
+        <h1 className="text-2xl font-bold">
+          {areaName}
+          {dishName && <span className="ml-3 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900 dark:text-amber-100">料理: {dishName}</span>}
+        </h1>
         <span className="text-sm tabular-nums opacity-70">{atBoss ? t("log.boss_square") : t("explore.progress", { position, total: totalSquares })}</span>
       </div>
 

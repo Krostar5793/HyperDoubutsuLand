@@ -2,13 +2,18 @@
 
 import { useState, useTransition } from "react";
 import { describeItemEffect } from "@/lib/game/items";
+import { describePassive } from "@/lib/game/passives";
+import { PassiveEffectsEditor, type PassivePayload } from "../skills/PassiveEffectsEditor";
 import { publicImageUrl } from "@/lib/game/storage";
 import { createClient } from "@/lib/supabase/client";
-import { deleteItemAction, saveItemAction, type FusionRankPayload, type ItemEffectType, type ItemPayload } from "./actions";
+import { deleteItemAction, saveItemAction, type FusionRankPayload, type IngredientPayload, type ItemEffectType, type ItemPayload } from "./actions";
 
 export type EditorItem = ItemPayload & {
   id: number | null;
   fusionRanks: FusionRankPayload[];
+  /** 料理: 味方全員にかかる効果と、作るのに使う材料 */
+  dishEffects: PassivePayload[];
+  ingredients: IngredientPayload[];
   /** 手に入るエリア（「エリア名（宝箱）」など） */
   foundIn: string[];
   /** 持っているプレイヤーの数と、全員の合計 */
@@ -91,6 +96,26 @@ const EFFECTS: Record<
     explore: true,
     defaultValue: 1.5,
   },
+  dish: {
+    label: "料理",
+    help: "マイハウスで材料から作る。編成画面でセットすると、探索を始めるときに 1 個消費して、その探索の間ずっと味方全員に効く。",
+    battle: false,
+    field: false,
+  },
+  seed: {
+    label: "タネ",
+    help: "マイハウスの農園に植える。決めた時間がたつと、育つアイテムを決めた範囲の個数（ランダム）収穫できる。1 個で区画を 1 つ使う。",
+    battle: false,
+    field: false,
+  },
+  farm_expand: {
+    label: "農園の拡張チケット",
+    help: "フィールド（アイテム画面）で使う。マイハウスの農園の区画を ○ 増やす（50 区画まで）。",
+    valueLabel: "増やす区画の数",
+    battle: false,
+    field: true,
+    defaultValue: 1,
+  },
 };
 
 const STAT_OPTIONS = [
@@ -115,6 +140,13 @@ const NEW_ITEM: EditorItem = {
   usable_in_battle: false,
   usable_in_field: false,
   usable_in_explore: false,
+  dish_recruit_percent: 0,
+  seed_crop_item_id: null,
+  seed_grow_minutes: null,
+  seed_min_quantity: null,
+  seed_max_quantity: null,
+  dishEffects: [],
+  ingredients: [],
   fusionRanks: [],
   foundIn: [],
   holders: 0,
@@ -152,7 +184,17 @@ function ItemIcon({ path, name, size }: { path: string | null; name: string; siz
   return <img src={url} alt={name} className="shrink-0 rounded object-contain" style={{ width: size, height: size }} />;
 }
 
-export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { code: string; itemId: number | null }[] }) {
+type Named = { id: number; name: string };
+/** 料理の効果の編集に使う名前 */
+export type EffectRefs = {
+  skills: Named[];
+  elements: Named[];
+  statusEffects: (Named & { effect_type?: string })[];
+  levels: { code: string; name: string }[];
+  skillTypes: Named[];
+};
+
+export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks: { code: string; itemId: number | null }[]; refs: EffectRefs }) {
   const [draft, setDraft] = useState<EditorItem | null>(items[0] ?? null);
   const [filter, setFilter] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -161,6 +203,13 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
 
   const set = <K extends keyof EditorItem>(key: K, value: EditorItem[K]) => setDraft((d) => (d ? { ...d, [key]: value } : d));
   const itemName = (id: number | null) => items.find((i) => i.id === id)?.name ?? `#${id}`;
+  const names = {
+    elements: Object.fromEntries(refs.elements.map((e) => [e.id, e.name])),
+    statusEffects: Object.fromEntries(refs.statusEffects.map((e) => [e.id, e.name])),
+    skills: Object.fromEntries(refs.skills.map((e) => [e.id, e.name])),
+    levels: Object.fromEntries(refs.levels.map((l) => [l.code, l.name])),
+    skillTypes: Object.fromEntries(refs.skillTypes.map((t) => [t.id, t.name])),
+  };
 
   const open = (i: EditorItem) => {
     setDraft(i);
@@ -177,6 +226,9 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
             effect_stat: type === "stat_up" ? (d.effect_stat ?? "atk") : null,
             effect_stages: type === "stat_up" ? (d.effect_stages ?? 1) : null,
             effect_turns: type === "stat_up" ? (d.effect_turns ?? 3) : null,
+            seed_grow_minutes: type === "seed" ? (d.seed_grow_minutes ?? 60) : d.seed_grow_minutes,
+            seed_min_quantity: type === "seed" ? (d.seed_min_quantity ?? 1) : d.seed_min_quantity,
+            seed_max_quantity: type === "seed" ? (d.seed_max_quantity ?? 3) : d.seed_max_quantity,
             usable_in_battle: EFFECTS[type].battle,
             usable_in_field: EFFECTS[type].field,
             usable_in_explore: !!EFFECTS[type].explore,
@@ -221,9 +273,17 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
       usable_in_battle: draft.usable_in_battle,
       usable_in_field: draft.usable_in_field,
       usable_in_explore: draft.usable_in_explore,
+      dish_recruit_percent: draft.dish_recruit_percent,
+      seed_crop_item_id: draft.seed_crop_item_id,
+      seed_grow_minutes: draft.seed_grow_minutes,
+      seed_min_quantity: draft.seed_min_quantity,
+      seed_max_quantity: draft.seed_max_quantity,
     };
+    if (draft.effect_type === "seed" && (!draft.seed_crop_item_id || !draft.seed_grow_minutes))
+      return setMessage({ text: "タネは、育つアイテムと育つ時間を決めてください", error: true });
+    const dish = draft.effect_type === "dish" ? { effects: draft.dishEffects, ingredients: draft.ingredients } : undefined;
     startTransition(async () => {
-      const res = await saveItemAction(id, payload, fusionRanks);
+      const res = await saveItemAction(id, payload, fusionRanks, dish);
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
@@ -450,6 +510,97 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
               </p>
             </section>
 
+            {draft.effect_type === "dish" && (
+              <section className="space-y-3 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+                <h3 className="font-semibold">料理の設定</h3>
+                <label className="flex items-center gap-2">
+                  <span className="text-xs opacity-70">敵が仲間になる確率</span>
+                  <span>+</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    step="any"
+                    value={draft.dish_recruit_percent}
+                    onChange={(e) => set("dish_recruit_percent", Math.max(0, Number(e.target.value) || 0))}
+                    className={`${box} w-24`}
+                  />
+                  <span className="text-xs opacity-70">%（50 なら 1.5 倍。ボスには効かない。0 なら変わらない）</span>
+                </label>
+                <PassiveEffectsEditor
+                  value={draft.dishEffects}
+                  onChange={(v) => set("dishEffects", v)}
+                  skills={refs.skills}
+                  elements={refs.elements}
+                  statusEffects={refs.statusEffects}
+                  levels={refs.levels}
+                  skillTypes={refs.skillTypes}
+                  title="味方全員にかかる効果"
+                  note="（探索の間ずっと、パーティの全員に効く。パッシブ特技と同じ効果が使える）"
+                />
+                {draft.dishEffects.length > 0 && (
+                  <p className="text-xs opacity-70">→ {draft.dishEffects.map((p) => describePassive({ ...p, skill_id: 0 }, names)).join(" / ")}</p>
+                )}
+                <IngredientsEditor value={draft.ingredients} onChange={(v) => set("ingredients", v)} items={items.filter((i) => i.id !== null && i.id !== draft.id)} />
+              </section>
+            )}
+
+            {draft.effect_type === "seed" && (
+              <section className="space-y-2 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+                <h3 className="font-semibold">タネの設定</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">育つアイテム（収穫できるもの）</span>
+                    <select
+                      value={draft.seed_crop_item_id ?? ""}
+                      onChange={(e) => set("seed_crop_item_id", e.target.value === "" ? null : Number(e.target.value))}
+                      className={input}
+                    >
+                      <option value="">（選ぶ）</option>
+                      {items
+                        .filter((i) => i.id !== null && i.id !== draft.id)
+                        .map((i) => (
+                          <option key={i.id} value={i.id!}>
+                            {i.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">育つ時間（分。1 日 = 1440）</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={525600}
+                      value={draft.seed_grow_minutes ?? ""}
+                      onChange={(e) => set("seed_grow_minutes", e.target.value === "" ? null : Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
+                      className={input}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">収穫できる個数（最小）</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={draft.seed_min_quantity ?? 1}
+                      onChange={(e) => set("seed_min_quantity", Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
+                      className={input}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">収穫できる個数（最大）</span>
+                    <input
+                      type="number"
+                      min={1}
+                      value={draft.seed_max_quantity ?? 1}
+                      onChange={(e) => set("seed_max_quantity", Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
+                      className={input}
+                    />
+                  </label>
+                </div>
+              </section>
+            )}
+
             {/* 合成 */}
             <section className="space-y-2 text-sm">
               <h3 className="font-semibold">
@@ -527,6 +678,59 @@ export function ItemEditor({ items, ranks }: { items: EditorItem[]; ranks: { cod
           </div>
         )}
       </main>
+    </div>
+  );
+}
+
+/** 料理の材料（1 個作るのに使うアイテムと個数） */
+function IngredientsEditor({
+  value,
+  onChange,
+  items,
+}: {
+  value: IngredientPayload[];
+  onChange: (v: IngredientPayload[]) => void;
+  items: { id: number | null; name: string }[];
+}) {
+  const unused = items.filter((i) => !value.some((v) => v.item_id === i.id));
+  return (
+    <div className="space-y-1">
+      <h4 className="text-xs font-semibold">
+        材料 <span className="font-normal opacity-60">（1 個作るのに使うもの。材料がない料理はマイハウスで作れません）</span>
+      </h4>
+      <ul className="space-y-1">
+        {value.map((v, i) => (
+          <li key={v.item_id} className="flex items-center gap-2">
+            <span className="flex-1">{items.find((x) => x.id === v.item_id)?.name ?? `#${v.item_id}`}</span>
+            <input
+              type="number"
+              min={1}
+              max={999}
+              value={v.quantity}
+              onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, quantity: Math.min(999, Math.max(1, Math.trunc(Number(e.target.value) || 1))) } : x)))}
+              className={`${box} w-20`}
+            />
+            <span className="text-xs">個</span>
+            <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="text-xs text-red-600 underline">
+              外す
+            </button>
+          </li>
+        ))}
+      </ul>
+      {unused.length > 0 && (
+        <select
+          value=""
+          onChange={(e) => e.target.value && onChange([...value, { item_id: Number(e.target.value), quantity: 1 }])}
+          className={box}
+        >
+          <option value="">＋ 材料を足す</option>
+          {unused.map((i) => (
+            <option key={i.id} value={i.id!}>
+              {i.name}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

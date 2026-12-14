@@ -475,6 +475,88 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Dish_Effects": {
+                  Row: {
+                    "chance": number | null,"effect_type": string,"element_id": number | null,"id": number,"item_id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chance"?: number | null,"effect_type": string,"element_id"?: number | null,"id"?: never,"item_id": number,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Update: {
+                    "chance"?: number | null,"effect_type"?: string,"element_id"?: number | null,"id"?: never,"item_id"?: number,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Dish_Effects_element_id_fkey"
+      columns: ["element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Effects_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Effects_level_fkey"
+      columns: ["level"]
+isOneToOne: false
+      referencedRelation: "Resistance_Levels"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Dish_Effects_skill_type_id_fkey"
+      columns: ["skill_type_id"]
+isOneToOne: false
+      referencedRelation: "Skill_Types"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Effects_status_effect_id_fkey"
+      columns: ["status_effect_id"]
+isOneToOne: false
+      referencedRelation: "Status_Effects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Effects_target_element_id_fkey"
+      columns: ["target_element_id"]
+isOneToOne: false
+      referencedRelation: "Elements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Effects_target_skill_id_fkey"
+      columns: ["target_skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Dish_Ingredients": {
+                  Row: {
+                    "dish_item_id": number,"item_id": number,"quantity": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "dish_item_id": number,"item_id": number,"quantity"?: number
+                  }
+                  Update: {
+                    "dish_item_id"?: number,"item_id"?: number,"quantity"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Dish_Ingredients_dish_item_id_fkey"
+      columns: ["dish_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Dish_Ingredients_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Element_Matchups": {
                   Row: {
                     "attack_element_id": number,"defense_element_id": number,"level": string
@@ -651,14 +733,14 @@ isOneToOne: false
                   ]
                 },"Expeditions": {
                   Row: {
-                    "area_id": number,"battle_id": string | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"started_at": string,"status": string
+                    "area_id": number,"battle_id": string | null,"dish_item_id": number | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"started_at": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"battle_id"?: string | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id": number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
                   }
                   Update: {
-                    "area_id"?: number,"battle_id"?: string | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id"?: number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -672,6 +754,12 @@ isOneToOne: false
       columns: ["battle_id"]
 isOneToOne: false
       referencedRelation: "Battles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Expeditions_dish_item_id_fkey"
+      columns: ["dish_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
       referencedColumns: ["id"]
     }
                   ]
@@ -781,17 +869,23 @@ isOneToOne: false
                   ]
                 },"Items": {
                   Row: {
-                    "description": string | null,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Update: {
-                    "description"?: string | null,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "Items_seed_crop_item_id_fkey"
+      columns: ["seed_crop_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Monster_Skills": {
                   Row: {
@@ -931,6 +1025,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Farm_Plots": {
+                  Row: {
+                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at": string,"ready_at": string,"seed_item_id": number | null,"slot": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "crop_item_id": number,"max_quantity": number,"min_quantity": number,"owner_id": string,"planted_at"?: string,"ready_at": string,"seed_item_id"?: number | null,"slot": number
+                  }
+                  Update: {
+                    "crop_item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"owner_id"?: string,"planted_at"?: string,"ready_at"?: string,"seed_item_id"?: number | null,"slot"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Farm_Plots_crop_item_id_fkey"
+      columns: ["crop_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Farm_Plots_seed_item_id_fkey"
+      columns: ["seed_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Fusion_Quad_Recipes": {
                   Row: {
                     "created_at": string,"owner_id": string,"recipe_id": number
@@ -1033,17 +1153,23 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "box_capacity": number,"created_at": string,"display_name": string,"id": string,"is_admin": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
+                    "box_capacity": number,"created_at": string,"dish_item_id": number | null,"display_name": string,"farm_slots": number,"id": string,"is_admin": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "box_capacity"?: number,"created_at"?: string,"display_name": string,"id": string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name": string,"farm_slots"?: number,"id": string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "box_capacity"?: number,"created_at"?: string,"display_name"?: string,"id"?: string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name"?: string,"farm_slots"?: number,"id"?: string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "profiles_dish_item_id_fkey"
+      columns: ["dish_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Ranks": {
                   Row: {
@@ -1627,6 +1753,12 @@ isOneToOne: false
 "consume_item":
 { Args: { "p_item_id": number,"p_owner_id": string,"p_quantity"?: number }; Returns: number
                            },
+"cook_dish":
+{ Args: { "p_count"?: number,"p_item_id": number }; Returns: number
+                           },
+"create_expedition":
+{ Args: { "p_area_id": number,"p_owner_id": string }; Returns: string
+                           },
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
@@ -1702,6 +1834,9 @@ isOneToOne: false
               "in_storage": boolean,"monster_id": string
             }[]
                            },
+"harvest_plot":
+{ Args: { "p_slot": number }; Returns: number
+                           },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -1729,6 +1864,9 @@ isOneToOne: false
                            },
 "party_size_limit":
 { Args: Record<PropertyKey, never>; Returns: number
+                           },
+"plant_seed":
+{ Args: { "p_seed_item_id": number,"p_slot": number }; Returns: string
                            },
 "rank_exp_rate":
 { Args: { "p_rank": string }; Returns: number
@@ -1773,7 +1911,7 @@ isOneToOne: false
 { Args: { "p_texts": Json }; Returns: undefined
                            },
 "save_item":
-{ Args: { "p_fusion_ranks": Json,"p_id": number,"p_item": Json }; Returns: number
+{ Args: { "p_dish_effects"?: Json,"p_fusion_ranks": Json,"p_id": number,"p_ingredients"?: Json,"p_item": Json }; Returns: number
                            },
 "save_rank_growth_rates":
 { Args: { "p_rates": Json }; Returns: undefined
@@ -1816,6 +1954,9 @@ isOneToOne: false
                            },
 "set_arena_slot":
 { Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined
+                           },
+"set_dish":
+{ Args: { "p_item_id": number }; Returns: undefined
                            },
 "set_manual_replace":
 { Args: { "p_manual": boolean }; Returns: undefined

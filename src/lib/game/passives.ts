@@ -476,20 +476,20 @@ export function scaleEquipmentEffect<T extends PassiveRow>(row: T, plus: number,
   return { ...row, value: Math.round(value * 100) / 100 };
 }
 
-/** 今のパーティ（バトル・スタンバイ）のペリーカの倍率 */
-export async function partyPericaRate(supabase: Client, userId: string) {
+/** 今のパーティ（バトル・スタンバイ）のペリーカの倍率。extra: パーティ全体にかかる効果（探索に持っていった料理） */
+export async function partyPericaRate(supabase: Client, userId: string, extra: PassiveRow[] = []) {
   const { data: party, error } = await supabase
     .from("Player_Monsters")
     .select("id, species_id, party_slot")
     .eq("owner_id", userId)
     .not("party_slot", "is", null);
   if (error) throw new Error(error.message);
-  if (!party?.length) return 1;
+  if (!party?.length) return pericaRateOf(extra);
   const units = await loadUnitSkills(
     supabase,
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
   );
-  return pericaRateOf([...units.values()].flatMap((u) => u.passives));
+  return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
 }
 
 /** パッシブ特技の効果の種類（表示名） */
