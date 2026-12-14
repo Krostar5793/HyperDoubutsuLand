@@ -2249,6 +2249,10 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
     );
     return { state: next, finished: false, details: {} };
   }
+  return finishExpeditionBattle(supabase, userId, battle, next, itemId, random);
+}
+async function finishExpeditionBattle(supabase, userId, battle, next, itemId, random) {
+  const battleId = battle.id;
   const enemies = next.fighters.filter((f) => f.side === "enemy");
   let recruit = null;
   let exp = [];
@@ -2286,7 +2290,7 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
       p_expected_turn: battle.turn,
       p_state: next,
       p_item_id: itemId,
-      p_result: next.result,
+      p_result: next.result ?? void 0,
       p_exp: exp,
       p_party_state: partyState(next),
       p_recruit: recruit,
@@ -2303,6 +2307,20 @@ async function submitBattleTurn(supabase, userId, battleId, commands, random = M
     })
   );
   return { state: next, finished: true, details: { ...details, exp, recruit } };
+}
+async function winExpeditionBattle(supabase, userId, battleId, random = Math.random) {
+  const battle = one(
+    await supabase.from("Battles").select("id, owner_id, status, turn, state, expedition_id").eq("id", battleId).single()
+  );
+  if (battle.owner_id !== userId) throw new Error("戦闘が見つかりません");
+  if (battle.status !== "active") throw new Error("この戦闘はすでに終わっています");
+  const state = battle.state;
+  const next = {
+    ...state,
+    result: "won",
+    fighters: state.fighters.map((f) => f.side === "enemy" ? { ...f, hp: 0, fainted: true } : f)
+  };
+  return finishExpeditionBattle(supabase, userId, battle, next, null, random);
 }
 async function fleeFromBattle(supabase, userId, battleId) {
   const battle = one(
@@ -2585,6 +2603,68 @@ async function retreatExpedition(supabase, userId, expeditionId) {
       p_finish: "retreated"
     })
   );
+}
+async function skipExpedition(supabase, userId, areaId, options = {}) {
+  const random = options.random ?? Math.random;
+  const active = check(
+    await supabase.from("Expeditions").select("id, area_id, skipped, battle_id").eq("owner_id", userId).eq("status", "exploring").maybeSingle()
+  );
+  if (active && (!active.skipped || active.area_id !== areaId)) {
+    throw new Error("探索中です。いまの探索を終えてからスキップしてください");
+  }
+  let expeditionId;
+  if (active) {
+    expeditionId = active.id;
+  } else {
+    const area = await loadAreaConfig(supabase, areaId);
+    if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
+    const { count } = await supabase.from("Player_Monsters").select("id", { count: "exact", head: true }).eq("owner_id", userId).gte("party_slot", 1).lte("party_slot", 4);
+    if (!count) throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
+    expeditionId = check(await supabase.rpc("create_skip_expedition", { p_owner_id: userId, p_area_id: areaId }));
+  }
+  const prev = one(await supabase.from("Expeditions").select("skip_result").eq("id", expeditionId).single()).skip_result;
+  const result = prev ?? { battles: 0, exp: [], recruited: [], loot: [], clear: null };
+  const save = async () => check(await supabase.from("Expeditions").update({ skip_result: result }).eq("id", expeditionId));
+  const win = async (battleId) => {
+    const r = await winExpeditionBattle(supabase, userId, battleId, random);
+    const d = r.details;
+    result.battles++;
+    for (const e of d.exp ?? []) {
+      const levels = d.levels_gained?.[e.monster_id] ?? 0;
+      const row = result.exp.find((x) => x.monster_id === e.monster_id);
+      if (row) {
+        row.amount += e.amount;
+        row.levels += levels;
+      } else {
+        const name = r.state.fighters.find((f) => f.monsterId === e.monster_id)?.name ?? "？";
+        result.exp.push({ monster_id: e.monster_id, name, amount: e.amount, levels });
+      }
+    }
+    if (d.recruit) result.recruited.push({ ...d.recruit, in_storage: !!d.recruited_in_storage });
+    if (d.clear_currency_code) result.clear = { currency_code: d.clear_currency_code, amount: Number(d.clear_amount ?? 0) };
+    await save();
+    return r.state.boss;
+  };
+  if (active?.battle_id) await win(active.battle_id);
+  for (let guard = 0; guard < 1e3; guard++) {
+    const exp = one(await supabase.from("Expeditions").select("status").eq("id", expeditionId).single());
+    if (exp.status !== "exploring") break;
+    const step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    if (step.battleId) await win(step.battleId);
+  }
+  const loot = rows(
+    await supabase.from("Expedition_Loot").select("item_id, currency_code, quantity").eq("expedition_id", expeditionId)
+  );
+  const sum = /* @__PURE__ */ new Map();
+  for (const l of loot) {
+    const key = l.item_id != null ? `i${l.item_id}` : `c${l.currency_code}`;
+    const cur = sum.get(key);
+    if (cur) cur.quantity += Number(l.quantity);
+    else sum.set(key, l.item_id != null ? { item_id: l.item_id, quantity: Number(l.quantity) } : { currency_code: l.currency_code, quantity: Number(l.quantity) });
+  }
+  result.loot = [...sum.values()];
+  await save();
+  return { expeditionId, result };
 }
 
 // src/lib/game/explore-items.ts
@@ -3408,6 +3488,8 @@ var int = (v, name) => {
 };
 async function handleGameAction(admin, userId, action, args, options = {}) {
   switch (action) {
+    case "skip_expedition":
+      return skipExpedition(admin, userId, int(args.areaId, "areaId"));
     case "start_expedition": {
       const { count, error } = await admin.from("Player_Monsters").select("id", { count: "exact", head: true }).eq("owner_id", userId).gte("party_slot", 1).lte("party_slot", 4);
       if (error) throw new Error(error.message);

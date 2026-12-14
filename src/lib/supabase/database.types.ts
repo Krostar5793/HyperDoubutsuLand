@@ -733,14 +733,14 @@ isOneToOne: false
                   ]
                 },"Expeditions": {
                   Row: {
-                    "area_id": number,"battle_id": string | null,"dish_item_id": number | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"started_at": string,"status": string
+                    "area_id": number,"battle_id": string | null,"dish_item_id": number | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"skip_result": Json | null,"skipped": boolean,"started_at": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id": number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
                   }
                   Update: {
-                    "area_id"?: number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"started_at"?: string,"status"?: string
+                    "area_id"?: number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -1744,6 +1744,9 @@ isOneToOne: false
 "black_market_today":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"cleared_area_ids":
+{ Args: Record<PropertyKey, never>; Returns: number[]
+                           },
 "commit_battle_turn":
 { Args: { "p_battle_id": string,"p_boss"?: boolean,"p_currency_multiplier"?: number,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
                            },
@@ -1757,6 +1760,9 @@ isOneToOne: false
 { Args: { "p_count"?: number,"p_item_id": number }; Returns: number
                            },
 "create_expedition":
+{ Args: { "p_area_id": number,"p_owner_id": string }; Returns: string
+                           },
+"create_skip_expedition":
 { Args: { "p_area_id": number,"p_owner_id": string }; Returns: string
                            },
 "delete_area":

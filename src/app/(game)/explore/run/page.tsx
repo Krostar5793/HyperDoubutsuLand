@@ -9,7 +9,9 @@ import { loadAreaScenes, loadPlayerName, loadTriggerScenes, SCENE_TRIGGERS } fro
 import { loadGuides, starterOptionsForView } from "@/lib/game/tutorial-data";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
+import type { SkipResult } from "@/lib/game/expedition";
 import { ExpeditionRunner } from "./ExpeditionRunner";
+import { SkipResultView } from "./SkipResultView";
 import { loadRunItems } from "./items";
 
 function ExpeditionPageContent() {
@@ -20,13 +22,35 @@ function ExpeditionPageContent() {
     async (supabase) => {
       const { data: exp, error } = await supabase
         .from("Expeditions")
-        .select("id, status, position, log, battle_id, area:Areas(id, name, kind, clear_amount, is_tutorial), dish:Items(name)")
+        .select("id, status, position, log, battle_id, skipped, skip_result, area:Areas(id, name, kind, clear_amount, is_tutorial), dish:Items(name)")
         .eq("id", id)
         .eq("owner_id", user.id)
         .maybeSingle();
       if (error) throw new Error(error.message);
       if (!exp || !exp.area) throw new Error("探索が見つかりません");
       const area = exp.area;
+
+      // 探索スキップ: リザルト画面だけ（もう一度スキップする用に、チケットの枚数も）
+      if (exp.skipped) {
+        const [{ data: species }, { data: items }, { data: currencies }, { data: tickets }] = await Promise.all([
+          supabase.from("Monster_Species").select("id, name"),
+          supabase.from("Items").select("id, name"),
+          supabase.from("Currencies").select("code, short_name"),
+          supabase.from("Player_Items").select("quantity, item:Items!inner(effect_type)").eq("owner_id", user.id).eq("item.effect_type", "explore_skip"),
+        ]);
+        return {
+          skip: {
+            names: {
+              species: Object.fromEntries((species ?? []).map((s) => [s.id, s.name])),
+              items: Object.fromEntries((items ?? []).map((i) => [i.id, i.name])),
+              currencies: Object.fromEntries((currencies ?? []).map((c) => [c.code, c.short_name])),
+            },
+            tickets: (tickets ?? []).reduce((sum, t) => sum + t.quantity, 0),
+          },
+          exp,
+          area,
+        } as const;
+      }
 
       // 画面に表示する名前（種族・アイテム・通貨）
       const [{ count: totalSquares }, { data: species }, { data: items }, { data: currencies }, { data: battle }, runItems] =
@@ -52,6 +76,7 @@ function ExpeditionPageContent() {
         loadPlayerName(supabase, user.id),
       ]);
       return {
+        skip: null,
         exp, area, totalSquares, species, items, currencies, battle, runItems, guides, starterOptions, battleLayout, guideLayout,
         scenes: { tutorial: tutorialScenes, area: areaScenes, player },
       };
@@ -61,7 +86,19 @@ function ExpeditionPageContent() {
 
   return (
     <Loaded state={state}>
-      {(d) => (
+      {(d) =>
+        d.skip ? (
+          <SkipResultView
+            expeditionId={d.exp.id}
+            areaId={d.area.id}
+            areaName={d.area.name}
+            areaKind={d.area.kind === "event" ? "event" : "story"}
+            status={d.exp.status}
+            result={d.exp.skip_result as unknown as SkipResult | null}
+            names={d.skip.names}
+            tickets={d.skip.tickets}
+          />
+        ) : (
         <ExpeditionRunner
           key={d.exp.id}
           layouts={{ battle: d.battleLayout, guide: d.guideLayout }}
@@ -86,7 +123,8 @@ function ExpeditionPageContent() {
             currencies: Object.fromEntries((d.currencies ?? []).map((c) => [c.code, c.short_name])),
           }}
         />
-      )}
+        )
+      }
     </Loaded>
   );
 }

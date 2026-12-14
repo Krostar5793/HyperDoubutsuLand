@@ -116,6 +116,12 @@ const EFFECTS: Record<
     field: true,
     defaultValue: 1,
   },
+  explore_skip: {
+    label: "探索スキップチケット",
+    help: "探索の画面で、クリアしたことのあるエリアの「スキップ」に使う。1 枚で探索 1 回を最後まで一気に進め、戦闘はパーティに関係なくすべて勝ちになる。",
+    battle: false,
+    field: false,
+  },
 };
 
 const STAT_OPTIONS = [

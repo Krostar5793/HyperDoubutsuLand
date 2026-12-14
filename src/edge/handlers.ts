@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Command } from "@/lib/game/battle";
 import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
-import { advanceExpedition, retreatExpedition, startExpedition } from "@/lib/game/expedition";
+import { advanceExpedition, retreatExpedition, skipExpedition, startExpedition } from "@/lib/game/expedition";
 import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
 import { performFusion, previewFusion, searchFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
@@ -34,6 +34,7 @@ type Admin = SupabaseClient<Database>;
 
 export type GameActions = {
   start_expedition: { areaId: number };
+  skip_expedition: { areaId: number };
   advance: { expeditionId: string };
   retreat: { expeditionId: string };
   battle_turn: { battleId: string; commands: Command[] };
@@ -86,6 +87,8 @@ export async function handleGameAction(
   options: HandlerOptions = {},
 ): Promise<unknown> {
   switch (action as GameAction) {
+    case "skip_expedition":
+      return skipExpedition(admin, userId, int(args.areaId, "areaId"));
     case "start_expedition": {
       // バトルメンバー（枠 1〜4）が 1 体もいなければ出発できない
       const { count, error } = await admin

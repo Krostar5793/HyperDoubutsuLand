@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf } from "./battle";
 import { fleeFromBattle, submitBattleTurn } from "./battle-server";
-import { advanceExpedition, retreatExpedition, startExpedition } from "./expedition";
+import { advanceExpedition, retreatExpedition, skipExpedition, startExpedition } from "./expedition";
 
 const url = process.env.TEST_SUPABASE_URL;
 const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
@@ -331,5 +331,41 @@ run("探索と戦闘（結合テスト）", () => {
     const args = { p_battle_id: r.battleId!, p_expected_turn: b.turn, p_state: b.state };
     expect((await db.rpc("commit_battle_turn", args)).error).toBeNull();
     expect((await db.rpc("commit_battle_turn", args)).error?.message).toContain("状態が変わっています");
+  });
+  it("探索スキップ: クリア済みのエリアだけ、チケット 1 枚で最後まで進む（戦闘はパーティに関係なく勝ち）", async () => {
+    // 前のテストの探索（戦闘中）を片付ける
+    ok(await db.from("Expeditions").update({ status: "abandoned", battle_id: null }).eq("owner_id", userId).eq("status", "exploring"));
+    // 勇者を弱くして、ふつうなら必ず負けるようにする
+    ok(await db.from("Monster_Species").update({ hp: 1, atk: 0, def: 0 }).eq("name", "テスト勇者"));
+    const always = () => 0;
+
+    await expect(skipExpedition(db, userId, areaId, { random: always })).rejects.toThrow("チケットを持っていません");
+    const other = (await db.from("Areas").insert({ name: "テストの未踏の地" }).select("id").single()).data!.id;
+    await expect(skipExpedition(db, userId, other, { random: always })).rejects.toThrow("クリアしたことのあるエリア");
+
+    const ticket = (await db.from("Items").insert({ name: "テストスキップチケット", effect_type: "explore_skip" }).select("id").single()).data!.id;
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: ticket, p_quantity: 1 }));
+    const before = (await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item).maybeSingle()).data?.quantity ?? 0;
+    const hero = (await db.from("Player_Monsters").select("level, exp").eq("id", heroId).single()).data!;
+
+    const { expeditionId, result } = await skipExpedition(db, userId, areaId, { random: always });
+    const exp = (await db.from("Expeditions").select("status, skipped, skip_result").eq("id", expeditionId).single()).data!;
+    expect(exp).toMatchObject({ status: "cleared", skipped: true });
+    expect(exp.skip_result).toEqual(result);
+    expect(result.battles).toBe(2);
+    expect(result.recruited).toEqual([{ species_id: slime, level: 3, in_storage: expect.any(Boolean) }]);
+    expect(result.loot).toEqual([{ item_id: item, quantity: 2 }]);
+    expect(result.clear).toEqual({ currency_code: "perica", amount: 500 });
+    expect(result.exp).toEqual([expect.objectContaining({ monster_id: heroId, name: expect.any(String) })]);
+    expect(result.exp[0].amount).toBeGreaterThan(0);
+    // チケットは 1 枚使った。拾ったもの・経験値は受け取り、宝箱は未開封で残る（リザルト画面で開ける）
+    expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", ticket).maybeSingle()).data?.quantity ?? 0).toBe(0);
+    expect((await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", item).single()).data!.quantity).toBe(before + 2);
+    const after = (await db.from("Player_Monsters").select("level, exp").eq("id", heroId).single()).data!;
+    expect(after.level > hero.level || after.exp > hero.exp).toBe(true);
+    expect((await db.from("Treasure_Chests").select("status").eq("expedition_id", expeditionId)).data).toEqual([{ status: "unopened" }]);
+
+    // チケットがなくなったので、もうスキップできない
+    await expect(skipExpedition(db, userId, areaId, { random: always })).rejects.toThrow("チケットを持っていません");
   });
 });

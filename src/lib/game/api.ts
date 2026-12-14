@@ -1,6 +1,6 @@
 import type { ArenaListEntry, ArenaPartyMember } from "@/lib/game/arena-server";
 import type { TurnResult } from "@/lib/game/battle-server";
-import type { AdvanceResult } from "@/lib/game/expedition";
+import type { AdvanceResult, SkipResult } from "@/lib/game/expedition";
 import type { ExploreParty } from "@/lib/game/explore-items";
 import type { FusionPreview, FusionSearch } from "@/lib/game/fusion-server";
 import type { GameAction, GameActions } from "@/edge/handlers";
@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type Results = {
   start_expedition: { expeditionId: string; resumed: boolean };
+  skip_expedition: { expeditionId: string; result: SkipResult };
   advance: AdvanceResult;
   retreat: Record<string, never>;
   battle_turn: TurnResult;

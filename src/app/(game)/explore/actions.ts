@@ -17,6 +17,13 @@ export async function startExpeditionAction(areaId: number): Promise<{ expeditio
   return res.error ? { error: res.error } : { expeditionId: res.result!.expeditionId };
 }
 
+/** 探索スキップ（クリア済みのエリアをチケット 1 枚で一気に終わらせる）。成功したら探索の ID を返す */
+export async function skipExpeditionAction(areaId: number): Promise<{ expeditionId?: string; error?: string }> {
+  const res = await tryGame("skip_expedition", { areaId });
+  notifyChanged();
+  return res.error ? { error: res.error } : { expeditionId: res.result!.expeditionId };
+}
+
 export async function advanceAction(expeditionId: string): Promise<{ result?: AdvanceResult; error?: string }> {
   const res = await tryGame("advance", { expeditionId });
   if (res.result?.finish) notifyChanged();

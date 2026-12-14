@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
-import { buildBattle } from "./battle-server";
+import { buildBattle, winExpeditionBattle } from "./battle-server";
 import { check, one, rows } from "./db";
 import { planStep, type AreaBossLine, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
 import { partyPericaRate } from "./passives";
@@ -169,4 +169,111 @@ export async function retreatExpedition(supabase: Admin, userId: string, expedit
       p_finish: "retreated",
     }),
   );
+}
+
+/** 探索スキップのリザルト（Expeditions.skip_result。リザルト画面で表示する） */
+export type SkipResult = {
+  /** 勝った戦闘の数（ボスを含む） */
+  battles: number;
+  /** モンスターごとの獲得経験値と、上がったレベルの合計 */
+  exp: { monster_id: string; name: string; amount: number; levels: number }[];
+  /** 仲間になったモンスター（in_storage: 預かり所に送られた） */
+  recruited: { species_id: number; level: number; in_storage: boolean }[];
+  /** 拾ったもの（宝箱の中身は除く。宝箱はリザルト画面で開ける） */
+  loot: ({ item_id: number; quantity: number } | { currency_code: string; quantity: number })[];
+  /** クリア報酬 */
+  clear: { currency_code: string; amount: number } | null;
+};
+
+/**
+ * 探索スキップ: クリアしたことのあるエリアを、探索スキップチケット 1 枚で最後まで一気に進める。
+ * マスの出来事・拾うもの・宝箱・仲間になる判定はふつうの探索と同じで、戦闘はパーティに関係なくすべて勝ちにする。
+ * 途中で失敗したときは、もう一度呼ぶと（チケットを使わずに）続きから進める
+ */
+export async function skipExpedition(
+  supabase: Admin,
+  userId: string,
+  areaId: number,
+  options: { random?: () => number } = {},
+): Promise<{ expeditionId: string; result: SkipResult }> {
+  const random = options.random ?? Math.random;
+  const active = check(
+    await supabase.from("Expeditions").select("id, area_id, skipped, battle_id").eq("owner_id", userId).eq("status", "exploring").maybeSingle(),
+  );
+  if (active && (!active.skipped || active.area_id !== areaId)) {
+    throw new Error("探索中です。いまの探索を終えてからスキップしてください");
+  }
+  let expeditionId: string;
+  if (active) {
+    expeditionId = active.id;
+  } else {
+    const area = await loadAreaConfig(supabase, areaId); // エリアが探索できるか確認
+    if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
+    // チケットを使う前に、バトルメンバーがいるか確かめる（経験値はパーティのモンスターに入る）
+    const { count } = await supabase
+      .from("Player_Monsters")
+      .select("id", { count: "exact", head: true })
+      .eq("owner_id", userId)
+      .gte("party_slot", 1)
+      .lte("party_slot", 4);
+    if (!count) throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
+    expeditionId = check(await supabase.rpc("create_skip_expedition", { p_owner_id: userId, p_area_id: areaId })) as string;
+  }
+
+  // 途中から続けるときは、それまでの結果を引き継ぐ
+  const prev = one(await supabase.from("Expeditions").select("skip_result").eq("id", expeditionId).single()).skip_result as SkipResult | null;
+  const result: SkipResult = prev ?? { battles: 0, exp: [], recruited: [], loot: [], clear: null };
+  const save = async () => check(await supabase.from("Expeditions").update({ skip_result: result as never }).eq("id", expeditionId));
+
+  const win = async (battleId: string) => {
+    const r = await winExpeditionBattle(supabase, userId, battleId, random);
+    const d = r.details as {
+      exp?: { monster_id: string; amount: number }[];
+      levels_gained?: Record<string, number>;
+      recruit?: { species_id: number; level: number } | null;
+      recruited_in_storage?: boolean;
+      clear_currency_code?: string;
+      clear_amount?: number;
+    };
+    result.battles++;
+    for (const e of d.exp ?? []) {
+      const levels = d.levels_gained?.[e.monster_id] ?? 0;
+      const row = result.exp.find((x) => x.monster_id === e.monster_id);
+      if (row) {
+        row.amount += e.amount;
+        row.levels += levels;
+      } else {
+        const name = r.state.fighters.find((f) => f.monsterId === e.monster_id)?.name ?? "？";
+        result.exp.push({ monster_id: e.monster_id, name, amount: e.amount, levels });
+      }
+    }
+    if (d.recruit) result.recruited.push({ ...d.recruit, in_storage: !!d.recruited_in_storage });
+    if (d.clear_currency_code) result.clear = { currency_code: d.clear_currency_code, amount: Number(d.clear_amount ?? 0) };
+    await save();
+    return r.state.boss;
+  };
+
+  if (active?.battle_id) await win(active.battle_id);
+  // マスの数 + ボス。念のため上限を付ける
+  for (let guard = 0; guard < 1000; guard++) {
+    const exp = one(await supabase.from("Expeditions").select("status").eq("id", expeditionId).single());
+    if (exp.status !== "exploring") break;
+    const step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    if (step.battleId) await win(step.battleId);
+  }
+
+  // 拾ったもの（クリアで受け取ったもの）
+  const loot = rows(
+    await supabase.from("Expedition_Loot").select("item_id, currency_code, quantity").eq("expedition_id", expeditionId),
+  );
+  const sum = new Map<string, SkipResult["loot"][number]>();
+  for (const l of loot) {
+    const key = l.item_id != null ? `i${l.item_id}` : `c${l.currency_code}`;
+    const cur = sum.get(key);
+    if (cur) cur.quantity += Number(l.quantity);
+    else sum.set(key, l.item_id != null ? { item_id: l.item_id, quantity: Number(l.quantity) } : { currency_code: l.currency_code!, quantity: Number(l.quantity) });
+  }
+  result.loot = [...sum.values()];
+  await save();
+  return { expeditionId, result };
 }

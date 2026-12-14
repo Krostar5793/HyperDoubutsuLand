@@ -518,7 +518,22 @@ export async function submitBattleTurn(
     return { state: next, finished: false, details: {} };
   }
 
-  // 戦闘の終わり: 経験値・仲間になる判定・HP の持ち越し
+  return finishExpeditionBattle(supabase, userId, battle, next, itemId, random);
+}
+
+/**
+ * 探索の戦闘の終わり（勝ち・負け）: 経験値・仲間になる判定・HP の持ち越し・ボスならクリア。
+ * submitBattleTurn と、探索スキップの「戦闘はすべて勝ち」（winExpeditionBattle）で使う
+ */
+async function finishExpeditionBattle(
+  supabase: Admin,
+  userId: string,
+  battle: { id: string; turn: number; expedition_id: string },
+  next: BattleState,
+  itemId: number | null,
+  random: () => number,
+): Promise<TurnResult> {
+  const battleId = battle.id;
   const enemies = next.fighters.filter((f) => f.side === "enemy");
   let recruit: { species_id: number; level: number } | null = null;
   let exp: { monster_id: string; amount: number }[] = [];
@@ -562,7 +577,7 @@ export async function submitBattleTurn(
       p_expected_turn: battle.turn,
       p_state: next as never,
       p_item_id: itemId as number,
-      p_result: next.result,
+      p_result: next.result ?? undefined,
       p_exp: exp as never,
       p_party_state: partyState(next) as never,
       p_recruit: recruit as never,
@@ -583,6 +598,30 @@ export async function submitBattleTurn(
   ) as Record<string, unknown>;
 
   return { state: next, finished: true, details: { ...details, exp, recruit } };
+}
+
+/**
+ * 探索スキップ用: 戦闘をパーティに関係なく勝ちにする（敵は全員倒れたことにする。味方の HP・MP はそのまま）。
+ * 経験値・仲間になる判定・ボスのクリア報酬は、ふつうに勝ったときと同じ
+ */
+export async function winExpeditionBattle(
+  supabase: Admin,
+  userId: string,
+  battleId: string,
+  random: () => number = Math.random,
+): Promise<TurnResult> {
+  const battle = one(
+    await supabase.from("Battles").select("id, owner_id, status, turn, state, expedition_id").eq("id", battleId).single(),
+  );
+  if (battle.owner_id !== userId) throw new Error("戦闘が見つかりません");
+  if (battle.status !== "active") throw new Error("この戦闘はすでに終わっています");
+  const state = battle.state as unknown as BattleState;
+  const next: BattleState = {
+    ...state,
+    result: "won",
+    fighters: state.fighters.map((f) => (f.side === "enemy" ? { ...f, hp: 0, fainted: true } : f)),
+  };
+  return finishExpeditionBattle(supabase, userId, battle, next, null, random);
 }
 
 /**

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { expeditionPath } from "./actions";
+import { SkipButton } from "./SkipButton";
 import { StartButton } from "./StartButton";
 
 type AreaKind = "story" | "event";
@@ -35,7 +36,7 @@ function ExplorePageContent() {
   const params = useSearchParams();
   const selected = params.get("kind") === "story" || params.get("kind") === "event" ? kindOf(params.get("kind")) : null;
   const state = useLoad(async (supabase) => {
-    const [{ data: areas, error }, { data: active }] = await Promise.all([
+    const [{ data: areas, error }, { data: active }, { data: cleared }, { data: tickets }] = await Promise.all([
       supabase
         .from("Areas")
         .select("id, name, description, kind, clear_amount, clear_currency_code, squares:Area_Squares(count)")
@@ -43,10 +44,18 @@ function ExplorePageContent() {
         .eq("is_tutorial", false)
         .order("sort_order")
         .order("id"),
-      supabase.from("Expeditions").select("id, area:Areas(name)").eq("owner_id", user.id).eq("status", "exploring").maybeSingle(),
+      supabase.from("Expeditions").select("id, area_id, skipped, area:Areas(name)").eq("owner_id", user.id).eq("status", "exploring").maybeSingle(),
+      // 探索スキップ: クリアしたことのあるエリアと、持っているチケットの枚数
+      supabase.rpc("cleared_area_ids"),
+      supabase.from("Player_Items").select("quantity, item:Items!inner(effect_type)").eq("owner_id", user.id).eq("item.effect_type", "explore_skip"),
     ]);
     if (error) throw new Error(error.message);
-    return { areas: areas ?? [], active };
+    return {
+      areas: areas ?? [],
+      active,
+      cleared: new Set((cleared ?? []).map(Number)),
+      tickets: (tickets ?? []).reduce((sum, t) => sum + t.quantity, 0),
+    };
   });
 
   return (
@@ -60,11 +69,16 @@ function ExplorePageContent() {
         )}
       </div>
       <Loaded state={state}>
-        {({ areas, active }) => {
+        {({ areas, active, cleared, tickets }) => {
           const list = selected ? areas.filter((a) => kindOf(a.kind) === selected) : [];
           return (
             <>
-              {active && (
+              {active?.skipped ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-violet-500 bg-violet-50 p-4 font-semibold text-violet-900 dark:bg-violet-950 dark:text-violet-100">
+                  <span>「{active.area?.name}」のスキップが途中で止まっています。</span>
+                  <SkipButton areaId={active.area_id} areaName={active.area?.name ?? ""} tickets={tickets} resume />
+                </div>
+              ) : active && (
                 <Link
                   href={expeditionPath(active.id)}
                   className="block rounded-xl border-2 border-emerald-500 bg-emerald-50 p-4 font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
@@ -108,7 +122,12 @@ function ExplorePageContent() {
                             {a.squares?.[0]?.count ?? 0} マス + ボス / クリア報酬 {a.clear_amount.toLocaleString()} P
                           </p>
                         </div>
-                        {!active && <StartButton areaId={a.id} />}
+                        {!active && (
+                          <div className="flex flex-col items-end gap-2">
+                            <StartButton areaId={a.id} />
+                            {cleared.has(a.id) && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}
+                          </div>
+                        )}
                       </div>
                     </li>
                   ))}

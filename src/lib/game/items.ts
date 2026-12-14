@@ -4,7 +4,7 @@ import type { DownStat, ItemEffect } from "./battle";
  * アイテムの効果（DB の Items の行 → ゲームで使う形）。画面とサーバーの両方で使う
  */
 
-export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost" | "dish" | "seed" | "farm_expand";
+export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost" | "dish" | "seed" | "farm_expand" | "explore_skip";
 
 export type ItemRow = {
   effect_type: string;
@@ -88,6 +88,8 @@ export function describeItemEffect(row: ItemRow): string {
     }
     case "farm_expand":
       return `マイハウスの農園の区画を ${v} 増やす`;
+    case "explore_skip":
+      return "クリアしたことのあるエリアを、探索の画面の「スキップ」で一気に終わらせる（1 回で 1 枚。戦闘はすべて勝ちになる）";
     default:
       return "効果なし";
   }
