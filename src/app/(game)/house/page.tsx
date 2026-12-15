@@ -11,7 +11,7 @@ function HouseContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase): Promise<HouseData> => {
     const [profile, items, effects, ingredients, owned, plots, names, settings, daycare, hatchery, monsters, species] = await Promise.all([
-      supabase.from("profiles").select("dish_item_id, farm_slots").eq("id", user.id).single(),
+      supabase.from("profiles").select("dish_item_id, farm_slots, farm_last_seeds").eq("id", user.id).single(),
       supabase.from("Items").select("id, name, description, image_path, effect_type, dish_recruit_percent, seed_crop_item_id, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_species_id, egg_level, egg_hatch_minutes").order("id"),
       supabase.from("Dish_Effects").select("*").order("sort_order"),
       supabase.from("Dish_Ingredients").select("dish_item_id, item_id, quantity"),
@@ -29,6 +29,9 @@ function HouseContent() {
     return {
       dishId: profile.data!.dish_item_id,
       farmSlots: profile.data!.farm_slots,
+      lastSeeds: Object.fromEntries(
+        Object.entries((profile.data!.farm_last_seeds ?? {}) as Record<string, unknown>).map(([k, v]) => [Number(k), Number(v)]),
+      ),
       names,
       items: Object.fromEntries(all.map((i) => [i.id, { name: i.name, imagePath: i.image_path }])),
       have: Object.fromEntries((owned.data ?? []).map((o) => [o.item_id, o.quantity])),

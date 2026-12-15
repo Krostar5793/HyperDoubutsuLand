@@ -24,6 +24,8 @@ export type HouseData = {
   /** 探索に持っていく料理（セット中） */
   dishId: number | null;
   farmSlots: number;
+  /** 区画ごとに最後に植えたタネ（区画番号 → タネの id） */
+  lastSeeds: Record<number, number>;
   names: PassiveNames;
   items: Record<number, { name: string; imagePath: string | null }>;
   /** 持っているアイテムの数（item id → 数） */
@@ -269,6 +271,29 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
     }
   };
 
+  // 空いている区画に植えるタネ: 選び直したもの → 前に植えたタネ（持っていれば） → 持っているタネの先頭
+  const seedFor = (slot: number) => {
+    const picked = choice[slot] ?? data.lastSeeds[slot];
+    return ownedSeeds.find((s) => s.id === picked)?.id ?? ownedSeeds[0]?.id;
+  };
+  // 前と同じタネをまとめて植える（空いていて、前に植えたタネを持っている区画。持っている数まで）
+  const replantable = (() => {
+    const left = new Map(ownedSeeds.map((s) => [s.id, data.have[s.id] ?? 0]));
+    const list: { slot: number; seedId: number }[] = [];
+    for (let slot = 1; slot <= data.farmSlots; slot++) {
+      const id = data.lastSeeds[slot];
+      if (plotOf.has(slot) || id === undefined || !(left.get(id) ?? 0)) continue;
+      left.set(id, left.get(id)! - 1);
+      list.push({ slot, seedId: id });
+    }
+    return list;
+  })();
+  const replantAll = async () => {
+    for (const r of replantable) {
+      await run(() => supabase.rpc("plant_seed", { p_slot: r.slot, p_seed_item_id: r.seedId }), () => `空いている区画に前と同じタネを植えました（${replantable.length} 区画）`);
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -276,11 +301,18 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
           区画 <span className="font-bold">{data.plots.length}</span> / {data.farmSlots} 使用中
         </span>
         <span className="text-xs opacity-60">（区画は「農園の拡張チケット」をアイテム画面で使うと増えます）</span>
-        {ready.length > 1 && (
-          <button disabled={busy} onClick={harvestAll} className={`${btn} ml-auto`}>
-            まとめて収穫（{ready.length}）
-          </button>
-        )}
+        <span className="ml-auto flex gap-2">
+          {replantable.length > 1 && (
+            <button disabled={busy} onClick={replantAll} className={subBtn}>
+              前と同じタネをまとめて植える（{replantable.length}）
+            </button>
+          )}
+          {ready.length > 1 && (
+            <button disabled={busy} onClick={harvestAll} className={btn}>
+              まとめて収穫（{ready.length}）
+            </button>
+          )}
+        </span>
       </div>
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: data.farmSlots }, (_, i) => i + 1).map((slot) => {
@@ -322,11 +354,19 @@ function Farm({ data, busy, run, supabase }: PanelProps) {
               </li>
             );
           }
-          const seedId = choice[slot] ?? ownedSeeds[0]?.id;
+          const seedId = seedFor(slot);
           const seed = data.seeds.find((s) => s.id === seedId);
           return (
             <li key={slot} className="space-y-2 rounded-xl border border-dashed border-black/20 p-3 dark:border-white/20">
-              <p className="text-xs opacity-60">区画 {slot}（空き）</p>
+              <p className="text-xs opacity-60">
+                区画 {slot}（空き）
+                {data.lastSeeds[slot] !== undefined && (
+                  <span className="ml-1">
+                    前回: {name(data.lastSeeds[slot])}
+                    {!(data.have[data.lastSeeds[slot]] ?? 0) && "（持っていません）"}
+                  </span>
+                )}
+              </p>
               {ownedSeeds.length === 0 ? (
                 <p className="text-sm opacity-60">植えられるタネを持っていません</p>
               ) : (
