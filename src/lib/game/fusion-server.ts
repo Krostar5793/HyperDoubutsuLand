@@ -62,7 +62,7 @@ async function loadRules(supabase: Admin) {
     supabase.from("Monster_Species").select(SPECIES_COLUMNS),
     supabase.from("Fusion_Recipes").select("id, parent_a_species_id, parent_b_species_id, child_species_id"),
     supabase.from("Fusion_Quad_Recipes").select("id, a1_species_id, a2_species_id, b1_species_id, b2_species_id, child_species_id"),
-    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items(name)"),
+    supabase.from("Ranks").select("code, fusion_rankup_level_sum, fusion_item_id, fusion_item_quantity, exp_rate, recruit_rate, growth_rate, item:Items!Ranks_fusion_item_id_fkey(name)"),
     supabase.from("Size_Rules").select("size, skill_slots"),
   ]);
   return { species: rows(species), recipes: rows(recipes), quad: rows(quad), ranks: rows(ranks), sizes: rows(sizes) };
