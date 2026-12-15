@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { saveHouseSettingsAction, type HouseSettingsPayload } from "./actions";
+import { ItemIcon, uploadItemImage } from "./ItemEditor";
 
-const FIELDS: { key: keyof HouseSettingsPayload; label: string; max: number }[] = [
+const FIELDS: { key: Exclude<keyof HouseSettingsPayload, "species_egg_image_path">; label: string; max: number }[] = [
   { key: "daycare_slots", label: "モンスターを預ける枠の数", max: 20 },
   { key: "daycare_minutes", label: "タマゴが生まれるまでの時間（分）", max: 525600 },
   { key: "hatchery_slots", label: "タマゴのふ化器の数", max: 20 },
@@ -15,6 +16,21 @@ export function HouseSettingsEditor({ initial }: { initial: HouseSettingsPayload
   const [v, setV] = useState(initial);
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const pickImage = async (file: File | undefined | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setMessage({ text: "画像ファイルを選んでください", error: true });
+    setUploading(true);
+    try {
+      const path = await uploadItemImage(file);
+      setV((x) => ({ ...x, species_egg_image_path: path }));
+      setMessage({ text: "画像をアップロードしました。保存すると反映されます" });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
+    } finally {
+      setUploading(false);
+    }
+  };
   return (
     <section className="mt-4 space-y-2 rounded-lg border border-black/10 bg-white p-3 text-sm dark:border-white/15 dark:bg-neutral-950">
       <h2 className="font-bold">マイハウスの預り所</h2>
@@ -36,13 +52,31 @@ export function HouseSettingsEditor({ initial }: { initial: HouseSettingsPayload
           </label>
         ))}
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <ItemIcon path={v.species_egg_image_path} name="タマゴ" size={48} />
+        <div className="space-y-1">
+          <p className="text-xs font-semibold">「○○のタマゴ」のデフォルト画像</p>
+          <p className="text-xs opacity-70">保存すると、画像がない・前のデフォルト画像のままの「○○のタマゴ」がすべてこの画像になります（個別に画像を付けたタマゴはそのまま）。これから作られるタマゴにも付きます。</p>
+          <div className="flex gap-3 text-xs">
+            <label className="cursor-pointer underline">
+              {uploading ? "アップロード中…" : v.species_egg_image_path ? "画像を変える" : "画像を選ぶ"}
+              <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={(e) => pickImage(e.target.files?.[0])} />
+            </label>
+            {v.species_egg_image_path && (
+              <button onClick={() => setV((x) => ({ ...x, species_egg_image_path: null }))} className="underline opacity-70">
+                画像を外す
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
       <div className="flex items-center gap-3">
         <button
-          disabled={pending}
+          disabled={pending || uploading}
           onClick={() =>
             start(async () => {
               const res = await saveHouseSettingsAction(v);
-              setMessage(res.error ? { text: res.error, error: true } : { text: "保存しました" });
+              setMessage(res.error ? { text: res.error, error: true } : { text: "保存しました（「○○のタマゴ」の画像はアイテム一覧を読み直すと反映されます）" });
             })
           }
           className="rounded-md bg-emerald-600 px-4 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"

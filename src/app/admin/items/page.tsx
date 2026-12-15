@@ -28,7 +28,7 @@ export default function ItemsAdminPage() {
       supabase.from("Skill_Types").select("id, name").order("sort_order"),
       // タマゴから生まれる候補（ランクごとの、通常合成で生まれるモンスター）
       supabase.from("Monster_Species").select("id, name, rank, fusion_selectable").order("id"),
-      supabase.from("House_Settings").select("daycare_slots, daycare_minutes, hatchery_slots, species_egg_minutes").eq("id", 1).maybeSingle(),
+      supabase.from("House_Settings").select("daycare_slots, daycare_minutes, hatchery_slots, species_egg_minutes, species_egg_image_path").eq("id", 1).maybeSingle(),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -97,7 +97,7 @@ export default function ItemsAdminPage() {
         </header>
         <div className="px-4 pt-4">
           <ChestIconEditor initial={icons} />
-          <HouseSettingsEditor initial={house ?? { daycare_slots: 2, daycare_minutes: 180, hatchery_slots: 3, species_egg_minutes: 60 }} />
+          <HouseSettingsEditor initial={house ?? { daycare_slots: 2, daycare_minutes: 180, hatchery_slots: 3, species_egg_minutes: 60, species_egg_image_path: null }} />
         </div>
         <ItemEditor
           items={list}

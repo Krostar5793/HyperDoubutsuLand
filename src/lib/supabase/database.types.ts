@@ -869,14 +869,14 @@ isOneToOne: false
                   ]
                 },"House_Settings": {
                   Row: {
-                    "daycare_minutes": number,"daycare_slots": number,"hatchery_slots": number,"id": number,"species_egg_minutes": number
+                    "daycare_minutes": number,"daycare_slots": number,"hatchery_slots": number,"id": number,"species_egg_image_path": string | null,"species_egg_minutes": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_minutes"?: number
+                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_image_path"?: string | null,"species_egg_minutes"?: number
                   }
                   Update: {
-                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_minutes"?: number
+                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_image_path"?: string | null,"species_egg_minutes"?: number
                   }
                   Relationships: [
                     
@@ -2013,7 +2013,7 @@ isOneToOne: false
 { Args: { "p_texts": Json }; Returns: undefined
                            },
 "save_house_settings":
-{ Args: { "p_daycare_minutes": number,"p_daycare_slots": number,"p_hatchery_slots": number,"p_species_egg_minutes": number }; Returns: undefined
+{ Args: { "p_daycare_minutes": number,"p_daycare_slots": number,"p_hatchery_slots": number,"p_species_egg_image_path"?: string,"p_species_egg_minutes": number }; Returns: undefined
                            },
 "save_item":
 { Args: { "p_dish_effects"?: Json,"p_fusion_ranks": Json,"p_id": number,"p_ingredients"?: Json,"p_item": Json }; Returns: number

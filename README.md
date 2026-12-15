@@ -447,7 +447,8 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - 枠の数と時間は全プレイヤー共通の設定です（`House_Settings`。`/admin/items` の「マイハウスの預り所」で変更。`save_house_settings`）。初期値は、預ける枠 2・タマゴまで 180 分、ふ化器 3・「○○のタマゴ」のふ化 60 分。
 - **モンスターを預かる**（`Player_Daycare`）: 控えにいる同じ種族の 2 体を預けると（`daycare_deposit`）、時間のあとに引き取るとき（`daycare_collect`）その種族の「○○のタマゴ」が 1 個もらえます。途中で引き取ることもできますが、タマゴはもらえません（`p_cancel = true`）。
   - 預けている間は `Player_Monsters.in_daycare = true` で、控えには出ますが暗くなって選べません。編成・対戦用パーティ・合成・リリースはできません（トリガー `guard_daycare_monster` / `guard_daycare_arena` が止める）。預けたときに対戦用パーティからは外れます。控えの数には入ったままです。
-  - 「○○のタマゴ」のアイテムは、種族ごとに最初に必要になったとき自動で作られます（`species_egg_item`。`egg_species_id` を持つ `egg`。ふ化の時間はそのときの設定。画像や時間はアイテムエディタで変えられます）。
+  - 「○○のタマゴ」のアイテムは、種族ごとに最初に必要になったとき自動で作られます（`species_egg_item`。`egg_species_id` を持つ `egg`。ふ化の時間と画像はそのときの設定。あとから個別にアイテムエディタで変えられます）。
+  - **デフォルト画像**（`House_Settings.species_egg_image_path`）: 預り所の設定で変えると、画像がない・前のデフォルト画像のままの「○○のタマゴ」もまとめてその画像になります（個別に付けた画像はそのまま）。
 - **タマゴのふ化**（`Player_Hatchery`）: 空いたふ化器にタマゴを 1 個置くと（`incubate_egg`）、`egg_hatch_minutes` 分のあとに引き取れます（`hatch_collect`。そのとき生まれるモンスターが決まる。ランクのタマゴは引き取るときに抽選）。置いたときにタマゴの名前・種族/ランク・レベルを記録するので、あとから設定を変えても置いてあるタマゴは変わりません。
 
 ### 戦闘（`src/lib/game/battle.ts` / `battle-server.ts`）

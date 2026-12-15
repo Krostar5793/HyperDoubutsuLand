@@ -85,13 +85,14 @@ export async function deleteItemAction(id: number): Promise<{ error?: string }> 
 }
 
 /** マイハウスの預り所の設定（枠の数・時間） */
-export type HouseSettingsPayload = { daycare_slots: number; daycare_minutes: number; hatchery_slots: number; species_egg_minutes: number };
+export type HouseSettingsPayload = { daycare_slots: number; daycare_minutes: number; hatchery_slots: number; species_egg_minutes: number; species_egg_image_path: string | null };
 export async function saveHouseSettingsAction(v: HouseSettingsPayload): Promise<{ error?: string }> {
   const { error } = await createClient().rpc("save_house_settings", {
     p_daycare_slots: v.daycare_slots,
     p_daycare_minutes: v.daycare_minutes,
     p_hatchery_slots: v.hatchery_slots,
     p_species_egg_minutes: v.species_egg_minutes,
+    p_species_egg_image_path: (v.species_egg_image_path ?? undefined) as string,
   });
   return error ? { error: error.message } : {};
 }

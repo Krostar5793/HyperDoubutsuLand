@@ -175,7 +175,7 @@ const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white
 const input = `w-full ${box}`;
 
 /** 画像を Images バケットの items/ フォルダにアップロードして、パスを返す */
-async function uploadItemImage(file: File): Promise<string> {
+export async function uploadItemImage(file: File): Promise<string> {
   const ext = file.name.split(".").pop()?.toLowerCase() || "png";
   const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const { error } = await createClient().storage.from("Images").upload(path, file, {
@@ -187,7 +187,7 @@ async function uploadItemImage(file: File): Promise<string> {
   return path;
 }
 
-function ItemIcon({ path, name, size }: { path: string | null; name: string; size: number }) {
+export function ItemIcon({ path, name, size }: { path: string | null; name: string; size: number }) {
   const url = publicImageUrl(path);
   if (!url)
     return (
