@@ -31,6 +31,8 @@ export type ItemPayload = {
   seed_max_quantity: number | null;
   seed_return_min: number;
   seed_return_max: number;
+  egg_rank: string | null;
+  egg_level: number;
 };
 
 export type IngredientPayload = { item_id: number; quantity: number };

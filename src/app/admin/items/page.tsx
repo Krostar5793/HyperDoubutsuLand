@@ -10,7 +10,7 @@ import { ItemEditor, type EditorItem } from "./ItemEditor";
 export default function ItemsAdminPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }] = await Promise.all([
+    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }, { data: species }] = await Promise.all([
       supabase.from("Items").select("*").order("id"),
       supabase.from("Area_Loot").select("item_id, source, Areas(name)").not("item_id", "is", null),
       supabase.from("Ranks").select("code, sort_order, fusion_item_id, fusion_item_quantity").order("sort_order"),
@@ -25,6 +25,8 @@ export default function ItemsAdminPage() {
       supabase.from("Status_Effects").select("id, name, effect_type, has_resist").order("id"),
       supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
       supabase.from("Skill_Types").select("id, name").order("sort_order"),
+      // タマゴから生まれる候補（ランクごとの、通常合成で生まれるモンスター）
+      supabase.from("Monster_Species").select("name, rank").eq("fusion_selectable", true).order("id"),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -51,6 +53,8 @@ export default function ItemsAdminPage() {
         seed_max_quantity: i.seed_max_quantity,
         seed_return_min: i.seed_return_min,
         seed_return_max: i.seed_return_max,
+        egg_rank: i.egg_rank,
+        egg_level: i.egg_level,
         dishEffects: (dishEffects ?? [])
           .filter((x) => x.item_id === i.id)
           .map((x) => ({
@@ -99,6 +103,10 @@ export default function ItemsAdminPage() {
             statusEffects: statusEffects ?? [],
             levels: levels ?? [],
             skillTypes: skillTypes ?? [],
+            eggSpecies: (species ?? []).reduce<Record<string, string[]>>((m, s) => {
+              if (s.rank) (m[s.rank] ??= []).push(s.name);
+              return m;
+            }, {}),
           }}
         />
       </div>

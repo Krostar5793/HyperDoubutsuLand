@@ -869,17 +869,23 @@ isOneToOne: false
                   ]
                 },"Items": {
                   Row: {
-                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"seed_return_max": number,"seed_return_min": number,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"egg_level": number,"egg_rank": string | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"seed_return_max": number,"seed_return_min": number,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_level"?: number,"egg_rank"?: string | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Update: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_level"?: number,"egg_rank"?: string | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
                     {
+      foreignKeyName: "Items_egg_rank_fkey"
+      columns: ["egg_rank"]
+isOneToOne: false
+      referencedRelation: "Ranks"
+      referencedColumns: ["code"]
+    },{
       foreignKeyName: "Items_seed_crop_item_id_fkey"
       columns: ["seed_crop_item_id"]
 isOneToOne: false
@@ -1842,6 +1848,9 @@ isOneToOne: false
                            },
 "harvest_plot":
 { Args: { "p_slot": number }; Returns: Json
+                           },
+"hatch_egg":
+{ Args: { "p_item_id": number }; Returns: Json
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean

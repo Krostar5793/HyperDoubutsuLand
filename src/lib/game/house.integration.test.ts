@@ -92,4 +92,36 @@ run("マイハウス（結合テスト）", () => {
     expect(ok(await player.from("profiles").select("farm_slots").eq("id", userId).single())!.farm_slots).toBe(5);
     ok(await player.rpc("plant_seed", { p_slot: 5, p_seed_item_id: seed }));
   });
+  it("タマゴ: 孵化すると、ランクの通常合成で生まれるモンスターから 1 匹が決めたレベルで生まれる", async () => {
+    // 必ず候補がいるように、このテスト用の種族を足す（合成で選べないものは生まれない）
+    const sp = ok(
+      await db
+        .from("Monster_Species")
+        .insert([
+          { name: "テストたまごドラゴン", rank: "D", fusion_selectable: true, hp: 100, mp: 10, atk: 50, def: 50, int: 50, spd: 50 },
+          { name: "テスト合成不可ドラゴン", rank: "D", fusion_selectable: false, hp: 100, mp: 10, atk: 50, def: 50, int: 50, spd: 50 },
+        ])
+        .select("id, name"),
+    )!;
+    const egg = ok(await db.from("Items").insert({ name: "テストタマゴ", effect_type: "egg", egg_rank: "D", egg_level: 5 }).select("id").single())!.id;
+    const blank = ok(await db.from("Items").insert({ name: "テスト空タマゴ", effect_type: "egg" }).select("id").single())!.id;
+    expect((await player.rpc("hatch_egg", { p_item_id: egg })).error?.message).toContain("アイテムが足りません");
+    expect((await player.rpc("hatch_egg", { p_item_id: ids["テストにんじん"] })).error?.message).toContain("タマゴではありません");
+    expect((await player.rpc("hatch_egg", { p_item_id: blank })).error?.message).toContain("ランクが決まっていません");
+
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: egg, p_quantity: 20 }));
+    const born = new Set<number>();
+    for (let i = 0; i < 20; i++) {
+      const r = ok(await player.rpc("hatch_egg", { p_item_id: egg })) as { species_id: number; level: number; monster_id: string };
+      expect(r.level).toBe(5);
+      born.add(r.species_id);
+    }
+    expect(await qty(egg)).toBe(0);
+    const species = ok(await db.from("Monster_Species").select("id, rank, fusion_selectable").in("id", [...born]))!;
+    expect(species.every((s) => s.rank === "D" && s.fusion_selectable)).toBe(true);
+    expect(born.has(sp.find((s) => s.name === "テスト合成不可ドラゴン")!.id)).toBe(false);
+    const mine = ok(await db.from("Player_Monsters").select("level, source").eq("owner_id", userId).eq("source", "egg"))!;
+    expect(mine).toHaveLength(20);
+    expect(mine.every((m) => m.level === 5)).toBe(true);
+  });
 });

@@ -417,6 +417,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 | `dish` | 料理（下の「マイハウス」）。編成画面・マイハウスでセットすると、探索を始めるときに 1 個使い、その探索の間ずっと効く | — | `dish_recruit_percent`（仲間になる確率 +%）、効果は `Dish_Effects`、材料は `Dish_Ingredients` |
 | `seed` | タネ（下の「マイハウス」）。農園に植える | — | `seed_crop_item_id`（育つアイテム）、`seed_grow_minutes`（育つ時間・分）、`seed_min_quantity`〜`seed_max_quantity`（収穫できる個数）、`seed_return_min`〜`seed_return_max`（収穫で戻るタネの数。初期値 0〜2） |
 | `farm_expand` | 農園の区画を増やす（50 区画まで） | アイテム画面（探索していないとき） | `effect_value` = 増やす数 |
+| `egg` | モンスターのタマゴ。孵化させると、`egg_rank` のランクの「通常合成で生まれるモンスター」（`Monster_Species.fusion_selectable = true`）から 1 匹が等確率で生まれる（Lv `egg_level`。ボックスがいっぱいなら預かり所。入手経路 `source = egg`） | アイテム画面の「孵化する」（DB 関数 `hatch_egg`） | `egg_rank`・`egg_level` |
 | `explore_skip` | 探索スキップチケット（クリア済みのエリアを一気に終わらせる） | 探索のエリア一覧の「スキップ」 | 値なし |
 
 - 使える場所の列（`usable_in_battle` / `usable_in_explore` / `usable_in_field`）は、アイテムエディタが効果の種類から自動で決めます。

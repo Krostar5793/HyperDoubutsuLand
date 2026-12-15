@@ -116,6 +116,12 @@ const EFFECTS: Record<
     field: true,
     defaultValue: 1,
   },
+  egg: {
+    label: "モンスターのタマゴ",
+    help: "アイテム画面で「孵化する」と、決めたランクの「通常合成で生まれるモンスター」（図鑑の「合成で選べる」がオン）の中から 1 匹が等確率で生まれる。ボックスがいっぱいなら預かり所へ。",
+    battle: false,
+    field: false,
+  },
   explore_skip: {
     label: "探索スキップチケット",
     help: "探索の画面で、クリアしたことのあるエリアの「スキップ」に使う。1 枚で探索 1 回を最後まで一気に進め、戦闘はパーティに関係なくすべて勝ちになる。",
@@ -153,6 +159,8 @@ const NEW_ITEM: EditorItem = {
   seed_max_quantity: null,
   seed_return_min: 0,
   seed_return_max: 2,
+  egg_rank: null,
+  egg_level: 1,
   dishEffects: [],
   ingredients: [],
   fusionRanks: [],
@@ -200,6 +208,8 @@ export type EffectRefs = {
   statusEffects: (Named & { effect_type?: string })[];
   levels: { code: string; name: string }[];
   skillTypes: Named[];
+  /** タマゴから生まれる候補: ランク → 通常合成で生まれるモンスターの名前 */
+  eggSpecies: Record<string, string[]>;
 };
 
 export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks: { code: string; itemId: number | null }[]; refs: EffectRefs }) {
@@ -237,6 +247,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
             seed_grow_minutes: type === "seed" ? (d.seed_grow_minutes ?? 60) : d.seed_grow_minutes,
             seed_min_quantity: type === "seed" ? (d.seed_min_quantity ?? 1) : d.seed_min_quantity,
             seed_max_quantity: type === "seed" ? (d.seed_max_quantity ?? 3) : d.seed_max_quantity,
+            egg_rank: type === "egg" ? (d.egg_rank ?? ranks[ranks.length - 1]?.code ?? null) : d.egg_rank,
             usable_in_battle: EFFECTS[type].battle,
             usable_in_field: EFFECTS[type].field,
             usable_in_explore: !!EFFECTS[type].explore,
@@ -288,7 +299,11 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
       seed_max_quantity: draft.seed_max_quantity,
       seed_return_min: draft.seed_return_min,
       seed_return_max: draft.seed_return_max,
+      egg_rank: draft.egg_rank,
+      egg_level: draft.egg_level,
     };
+    if (draft.effect_type === "egg" && !draft.egg_rank)
+      return setMessage({ text: "タマゴは、生まれるモンスターのランクを決めてください", error: true });
     if (draft.effect_type === "seed" && (!draft.seed_crop_item_id || !draft.seed_grow_minutes))
       return setMessage({ text: "タネは、育つアイテムと育つ時間を決めてください", error: true });
     const dish = draft.effect_type === "dish" ? { effects: draft.dishEffects, ingredients: draft.ingredients } : undefined;
@@ -630,6 +645,43 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                     />
                   </label>
                 </div>
+              </section>
+            )}
+
+            {draft.effect_type === "egg" && (
+              <section className="space-y-2 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+                <h3 className="font-semibold">タマゴの設定</h3>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">生まれるモンスターのランク</span>
+                    <select value={draft.egg_rank ?? ""} onChange={(e) => set("egg_rank", e.target.value || null)} className={input}>
+                      <option value="">（選ぶ）</option>
+                      {ranks.map((r) => (
+                        <option key={r.code} value={r.code}>
+                          ランク {r.code}（{refs.eggSpecies[r.code]?.length ?? 0} 種）
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs opacity-70">生まれたときのレベル</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={draft.egg_level}
+                      onChange={(e) => set("egg_level", Math.min(99, Math.max(1, Math.trunc(Number(e.target.value) || 1))))}
+                      className={input}
+                    />
+                  </label>
+                </div>
+                {draft.egg_rank && (
+                  <p className="text-xs opacity-70">
+                    {refs.eggSpecies[draft.egg_rank]?.length
+                      ? `生まれる候補（等確率）: ${refs.eggSpecies[draft.egg_rank].join("、")}`
+                      : "このランクには通常合成で生まれるモンスターがいません（孵化できません）"}
+                  </p>
+                )}
               </section>
             )}
 

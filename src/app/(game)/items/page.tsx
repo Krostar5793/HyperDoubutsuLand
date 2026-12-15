@@ -7,6 +7,7 @@ import { GameScreen } from "@/components/stage/GameScreen";
 import { describeItemEffect } from "@/lib/game/items";
 import { publicImageUrl } from "@/lib/game/storage";
 import { Loaded, useLoad, useSession } from "@/lib/session";
+import { HatchButton } from "./HatchButton";
 import { UseItemButton } from "./UseItemButton";
 import { OwnedEquipments } from "./OwnedEquipments";
 
@@ -30,7 +31,7 @@ function ItemsPageContent() {
       supabase
         .from("Player_Items")
         .select(
-          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max)",
+          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_level)",
         )
         .eq("owner_id", user.id)
         .gt("quantity", 0)
@@ -94,6 +95,7 @@ function ItemsPageContent() {
                           )}
                         </div>
                         {o.item.usable_in_field && <UseItemButton itemId={o.item.id} name={o.item.name} />}
+                        {o.item.effect_type === "egg" && <HatchButton itemId={o.item.id} />}
                       </li>
                     ) : null,
                   )}
