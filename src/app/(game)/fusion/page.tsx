@@ -23,7 +23,7 @@ function FusionContent() {
     const [{ data: monsters, error }, { data: elements }, passiveNames] = await Promise.all([
       supabase
         .from("Player_Monsters")
-        .select("id, nickname, level, party_slot, in_storage, species:Monster_Species(id, name, rank, image_path, element_id)")
+        .select("id, nickname, level, party_slot, in_storage, in_daycare, species:Monster_Species(id, name, rank, image_path, element_id)")
         .eq("owner_id", user.id)
         .order("level", { ascending: false }),
       supabase.from("Elements").select("id, name"),
@@ -40,7 +40,7 @@ function FusionContent() {
       element: m.species?.element_id ? (elementName.get(m.species.element_id) ?? null) : null,
       imagePath: m.species?.image_path ?? null,
       level: m.level,
-      place: m.in_storage ? "預り所" : m.party_slot === null ? "控え" : m.party_slot <= 4 ? "バトル" : "スタンバイ",
+      place: m.in_daycare ? "預り所" : m.in_storage ? "保管庫" : m.party_slot === null ? "控え" : m.party_slot <= 4 ? "バトル" : "スタンバイ",
     }));
     return { list, elementNames: Object.fromEntries(elementName), passiveNames };
   });

@@ -170,7 +170,7 @@ export function ArenaShop() {
     const { error } = await supabase.rpc("arena_shop_buy", { p_shop_item_id: l.id, p_quantity: n });
     setBusy(false);
     if (error) return setMessage({ text: error.message.includes("足りません") ? `${l.costName} が足りません` : error.message, error: true });
-    setMessage({ text: l.kind === "monster" ? `${l.name} が仲間になった！（${n} 体。控えがいっぱいなら預り所へ）` : `${l.name} ×${n} と交換しました` });
+    setMessage({ text: l.kind === "monster" ? `${l.name} が仲間になった！（${n} 体。控えがいっぱいなら保管庫へ）` : `${l.name} ×${n} と交換しました` });
     notifyChanged();
     load();
   };

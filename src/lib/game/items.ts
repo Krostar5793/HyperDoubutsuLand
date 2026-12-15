@@ -22,9 +22,12 @@ export type ItemRow = {
   seed_max_quantity?: number | null;
   seed_return_min?: number | null;
   seed_return_max?: number | null;
-  /** タマゴ: 生まれるモンスターのランクとレベル */
+  /** タマゴ: 生まれるモンスターのランク（またはその種族）・レベル・ふ化にかかる時間（分） */
   egg_rank?: string | null;
   egg_level?: number | null;
+  egg_species_id?: number | null;
+  egg_species?: { name: string } | null;
+  egg_hatch_minutes?: number | null;
 };
 
 /** 育つ時間の表示（90 → 1 時間 30 分） */
@@ -96,10 +99,13 @@ export function describeItemEffect(row: ItemRow): string {
     }
     case "farm_expand":
       return `マイハウスの農園の区画を ${v} 増やす`;
-    case "egg":
+    case "egg": {
+      const time = formatMinutes(row.egg_hatch_minutes ?? 60);
+      if (row.egg_species_id) return `マイハウスの預り所に置くと、${time}でふ化して ${row.egg_species?.name ?? "決まった種族のモンスター"} が生まれる（Lv${row.egg_level ?? 1}）`;
       return row.egg_rank
-        ? `孵化させると、ランク ${row.egg_rank} の通常合成で生まれるモンスターの中から 1 匹が生まれる（Lv${row.egg_level ?? 1}）`
-        : "モンスターのタマゴ（生まれるランクが未設定）";
+        ? `マイハウスの預り所に置くと、${time}でふ化して、ランク ${row.egg_rank} の通常合成で生まれるモンスターの中から 1 匹が生まれる（Lv${row.egg_level ?? 1}）`
+        : "モンスターのタマゴ（生まれるモンスターが未設定）";
+    }
     case "explore_skip":
       return "クリアしたことのあるエリアを、探索の画面の「スキップ」で一気に終わらせる（1 回で 1 枚。戦闘はすべて勝ちになる）";
     default:

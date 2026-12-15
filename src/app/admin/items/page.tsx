@@ -4,13 +4,14 @@ import { AdminNav } from "@/components/admin/AdminNav";
 import { Loaded, useLoad } from "@/lib/session";
 import { loadStatusIcons } from "@/lib/ui/status-icons";
 import { ChestIconEditor } from "./ChestIconEditor";
+import { HouseSettingsEditor } from "./HouseSettingsEditor";
 import { ItemEditor, type EditorItem } from "./ItemEditor";
 
 /** アイテムエディタ（管理者のみ）: アイテムの作成・編集・削除 */
 export default function ItemsAdminPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }, { data: species }] = await Promise.all([
+    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }, { data: species }, { data: house }] = await Promise.all([
       supabase.from("Items").select("*").order("id"),
       supabase.from("Area_Loot").select("item_id, source, Areas(name)").not("item_id", "is", null),
       supabase.from("Ranks").select("code, sort_order, fusion_item_id, fusion_item_quantity").order("sort_order"),
@@ -26,7 +27,8 @@ export default function ItemsAdminPage() {
       supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
       supabase.from("Skill_Types").select("id, name").order("sort_order"),
       // タマゴから生まれる候補（ランクごとの、通常合成で生まれるモンスター）
-      supabase.from("Monster_Species").select("name, rank").eq("fusion_selectable", true).order("id"),
+      supabase.from("Monster_Species").select("id, name, rank, fusion_selectable").order("id"),
+      supabase.from("House_Settings").select("daycare_slots, daycare_minutes, hatchery_slots, species_egg_minutes").eq("id", 1).maybeSingle(),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -55,6 +57,8 @@ export default function ItemsAdminPage() {
         seed_return_max: i.seed_return_max,
         egg_rank: i.egg_rank,
         egg_level: i.egg_level,
+        egg_species_id: i.egg_species_id,
+        egg_hatch_minutes: i.egg_hatch_minutes,
         dishEffects: (dishEffects ?? [])
           .filter((x) => x.item_id === i.id)
           .map((x) => ({
@@ -93,6 +97,7 @@ export default function ItemsAdminPage() {
         </header>
         <div className="px-4 pt-4">
           <ChestIconEditor initial={icons} />
+          <HouseSettingsEditor initial={house ?? { daycare_slots: 2, daycare_minutes: 180, hatchery_slots: 3, species_egg_minutes: 60 }} />
         </div>
         <ItemEditor
           items={list}
@@ -104,9 +109,10 @@ export default function ItemsAdminPage() {
             levels: levels ?? [],
             skillTypes: skillTypes ?? [],
             eggSpecies: (species ?? []).reduce<Record<string, string[]>>((m, s) => {
-              if (s.rank) (m[s.rank] ??= []).push(s.name);
+              if (s.rank && s.fusion_selectable) (m[s.rank] ??= []).push(s.name);
               return m;
             }, {}),
+            species: (species ?? []).map((s) => ({ id: s.id, name: s.name })),
           }}
         />
       </div>

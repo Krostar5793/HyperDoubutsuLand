@@ -19,6 +19,8 @@ export type BoardMonster = {
   level: number;
   slot: number | null;
   inStorage: boolean;
+  /** マイハウスの預り所に預けている（控えには出すが、暗くして選べない） */
+  inDaycare?: boolean;
   /** サイズ（バトル・スタンバイはそれぞれサイズの合計 PARTY_SIZE_LIMIT まで） */
   size: number;
   /** 図鑑番号（並べ替え用） */
@@ -69,7 +71,7 @@ export function MonsterBoard({
   onChanged?: () => void;
   /**
    * 闘技場の対戦用パーティを編成する（slot は対戦用パーティの枠）。setLayout で並びを保存する。
-   * 控えの欄は「登録していないモンスター」（探索の編成のモンスターも含む）になり、預り所は出さない
+   * 控えの欄は「登録していないモンスター」（探索の編成のモンスターも含む）になり、保管庫は出さない
    */
   arena?: { setLayout: (slots: LayoutSlot[]) => Promise<{ error?: string }> };
 }) {
@@ -273,11 +275,13 @@ export function MonsterBoard({
             {box.map((m) => (
               <li key={m.id}>
                 <button
-                  disabled={pending}
+                  disabled={pending || m.inDaycare}
                   onClick={() => setSelected(selected === m.id ? null : m.id)}
-                  className={`block rounded-xl text-left ${m.id === selected ? "ring-2 ring-emerald-500" : ""}`}
+                  className={`relative block rounded-xl text-left ${m.id === selected ? "ring-2 ring-emerald-500" : ""} ${m.inDaycare ? "cursor-not-allowed" : ""}`}
+                  title={m.inDaycare ? "マイハウスの預り所に預けています" : undefined}
                 >
-                  {card(m)}
+                  {m.inDaycare ? <span className="block opacity-40 grayscale">{card(m)}</span> : card(m)}
+                  {m.inDaycare && <span className="absolute left-1 top-1 rounded bg-amber-600 px-1.5 py-0.5 text-xs font-bold text-white shadow">預り所</span>}
                 </button>
               </li>
             ))}
@@ -287,8 +291,8 @@ export function MonsterBoard({
 
       {storage.length > 0 && (
         <section>
-          <h2 className="mb-1 font-bold">預り所 <span className="text-sm font-normal opacity-70">{storage.length} 体</span></h2>
-          <p className="mb-2 text-xs opacity-70">控えに空きを作ると引き取れます。預り所のモンスターは編成できません。</p>
+          <h2 className="mb-1 font-bold">保管庫 <span className="text-sm font-normal opacity-70">{storage.length} 体</span></h2>
+          <p className="mb-2 text-xs opacity-70">控えに空きを作ると引き取れます。保管庫のモンスターは編成できません。</p>
           <ul className="flex flex-wrap gap-3">
             {storage.map((m) => (
               <li key={m.id} className="flex flex-col gap-1">

@@ -7,6 +7,7 @@ import { describePassive, type PassiveRow } from "@/lib/game/passives";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
+import { Daycare } from "./Daycare";
 
 export type HouseDish = {
   id: number;
@@ -30,10 +31,19 @@ export type HouseData = {
   dishes: HouseDish[];
   seeds: HouseSeed[];
   plots: HousePlot[];
+  daycareSlots: number;
+  daycareMinutes: number;
+  hatcherySlots: number;
+  species: Record<number, { name: string; rank: string | null; imagePath: string | null }>;
+  /** 持っているモンスター（inBox: 控えにいる） */
+  monsters: { id: string; nickname: string | null; level: number; speciesId: number; inBox: boolean; inDaycare: boolean }[];
+  daycare: { slot: number; speciesId: number | null; monsters: string[]; startedAt: string; readyAt: string }[];
+  eggs: { id: number; name: string; imagePath: string | null; speciesId: number | null; rank: string | null; level: number; minutes: number }[];
+  hatchery: { slot: number; eggId: number | null; eggName: string; speciesId: number | null; rank: string | null; level: number; startedAt: string; readyAt: string }[];
 };
 
-const btn = "rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40";
-const subBtn = "rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-300 dark:hover:bg-emerald-950";
+export const btn = "rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40";
+export const subBtn = "rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-300 dark:hover:bg-emerald-950";
 
 /** アイテムの画像（なければ名前の 1 文字目） */
 export function ItemThumb({ path, name, size = 40 }: { path: string | null; name: string; size?: number }) {
@@ -57,7 +67,7 @@ export function describeDish(dish: Pick<HouseDish, "recruitPercent" | "effects">
 }
 
 /** 残り時間（秒まで） */
-function remaining(ms: number) {
+export function remaining(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
@@ -70,7 +80,7 @@ function remaining(ms: number) {
 }
 
 export function MyHouse({ data }: { data: HouseData }) {
-  const [tab, setTab] = useState<"cook" | "farm">("cook");
+  const [tab, setTab] = useState<"cook" | "farm" | "daycare">("cook");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const supabase = createClient();
@@ -95,6 +105,7 @@ export function MyHouse({ data }: { data: HouseData }) {
             [
               ["cook", "料理"],
               ["farm", "農園"],
+              ["daycare", "預り所"],
             ] as const
           ).map(([k, v]) => (
             <button
@@ -119,13 +130,19 @@ export function MyHouse({ data }: { data: HouseData }) {
           {message.text}
         </p>
       )}
-      {tab === "cook" ? <Kitchen data={data} busy={busy} run={run} supabase={supabase} /> : <Farm data={data} busy={busy} run={run} supabase={supabase} />}
+      {tab === "cook" ? (
+        <Kitchen data={data} busy={busy} run={run} supabase={supabase} />
+      ) : tab === "farm" ? (
+        <Farm data={data} busy={busy} run={run} supabase={supabase} />
+      ) : (
+        <Daycare data={data} busy={busy} run={run} supabase={supabase} />
+      )}
     </div>
   );
 }
 
-type Run = <T>(fn: () => PromiseLike<{ data: T; error: { message: string } | null }>, ok: (d: T) => string) => Promise<void>;
-type PanelProps = { data: HouseData; busy: boolean; run: Run; supabase: ReturnType<typeof createClient> };
+export type Run = <T>(fn: () => PromiseLike<{ data: T; error: { message: string } | null }>, ok: (d: T) => string) => Promise<void>;
+export type PanelProps = { data: HouseData; busy: boolean; run: Run; supabase: ReturnType<typeof createClient> };
 
 /** 料理: 材料から作る。作った料理は、ここか編成画面でセットすると探索に持っていける */
 function Kitchen({ data, busy, run, supabase }: PanelProps) {

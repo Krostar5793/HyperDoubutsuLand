@@ -105,7 +105,7 @@ export function ArenaSettingsEditor({
 
       <section className="space-y-3 rounded-xl bg-white p-4 dark:bg-neutral-950">
         <h2 className="text-base font-bold">闘技場ショップ</h2>
-        <p className="text-xs opacity-70">交換で渡すアイテム（ふつうは勝利報酬のアイテム）と個数で、アイテム・装備・モンスターをもらえます。在庫は無限です。モンスターは指定したレベルで仲間になります（控えがいっぱいなら預り所へ。1 回に 10 体まで）。</p>
+        <p className="text-xs opacity-70">交換で渡すアイテム（ふつうは勝利報酬のアイテム）と個数で、アイテム・装備・モンスターをもらえます。在庫は無限です。モンスターは指定したレベルで仲間になります（控えがいっぱいなら保管庫へ。1 回に 10 体まで）。</p>
         {rows.length === 0 && <p className="opacity-60">まだ品がありません</p>}
         <ul className="space-y-1">
           {rows.map((r, i) => (

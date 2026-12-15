@@ -10,7 +10,7 @@ export async function loadArenaBoard(): Promise<BoardMonster[]> {
   const [{ data: monsters, error }, { data: party, error: partyError }] = await Promise.all([
     supabase
       .from("Player_Monsters")
-      .select("id, nickname, level, in_storage, species_id, species:Monster_Species(name, rank, image_path, size)")
+      .select("id, nickname, level, in_storage, in_daycare, species_id, species:Monster_Species(name, rank, image_path, size)")
       .eq("owner_id", userId)
       .order("obtained_at"),
     supabase.from("Arena_Party").select("slot, monster_id").eq("owner_id", userId),
@@ -27,6 +27,7 @@ export async function loadArenaBoard(): Promise<BoardMonster[]> {
     level: m.level,
     slot: slotOf.get(m.id) ?? null,
     inStorage: m.in_storage,
+    inDaycare: m.in_daycare,
     size: sizeOf(m.species ?? {}),
     speciesId: m.species_id,
   }));

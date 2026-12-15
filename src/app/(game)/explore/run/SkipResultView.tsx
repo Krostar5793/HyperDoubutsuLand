@@ -114,7 +114,7 @@ export function SkipResultView({
             {r.recruited.map((m, i) => (
               <li key={i} className="rounded-lg bg-pink-50 px-3 py-2 font-medium text-pink-900 dark:bg-pink-950 dark:text-pink-100">
                 {names.species[m.species_id] ?? "モンスター"} Lv{m.level}
-                {m.in_storage && <span className="ml-2 text-xs opacity-70">（預かり所に送りました）</span>}
+                {m.in_storage && <span className="ml-2 text-xs opacity-70">（保管庫に送りました）</span>}
               </li>
             ))}
           </ul>

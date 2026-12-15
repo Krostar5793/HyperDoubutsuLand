@@ -92,8 +92,7 @@ run("マイハウス（結合テスト）", () => {
     expect(ok(await player.from("profiles").select("farm_slots").eq("id", userId).single())!.farm_slots).toBe(5);
     ok(await player.rpc("plant_seed", { p_slot: 5, p_seed_item_id: seed }));
   });
-  it("タマゴ: 孵化すると、ランクの通常合成で生まれるモンスターから 1 匹が決めたレベルで生まれる", async () => {
-    // 必ず候補がいるように、このテスト用の種族を足す（合成で選べないものは生まれない）
+  it("預り所（ふ化）: ランクのタマゴを置くと、時間のあとにランクの通常合成で生まれるモンスターが決めたレベルで生まれる", async () => {
     const sp = ok(
       await db
         .from("Monster_Species")
@@ -103,16 +102,26 @@ run("マイハウス（結合テスト）", () => {
         ])
         .select("id, name"),
     )!;
-    const egg = ok(await db.from("Items").insert({ name: "テストタマゴ", effect_type: "egg", egg_rank: "D", egg_level: 5 }).select("id").single())!.id;
+    const egg = ok(await db.from("Items").insert({ name: "テストタマゴ", effect_type: "egg", egg_rank: "D", egg_level: 5, egg_hatch_minutes: 30 }).select("id").single())!.id;
     const blank = ok(await db.from("Items").insert({ name: "テスト空タマゴ", effect_type: "egg" }).select("id").single())!.id;
-    expect((await player.rpc("hatch_egg", { p_item_id: egg })).error?.message).toContain("アイテムが足りません");
-    expect((await player.rpc("hatch_egg", { p_item_id: ids["テストにんじん"] })).error?.message).toContain("タマゴではありません");
-    expect((await player.rpc("hatch_egg", { p_item_id: blank })).error?.message).toContain("ランクが決まっていません");
+    expect((await player.rpc("incubate_egg", { p_slot: 1, p_item_id: egg })).error?.message).toContain("アイテムが足りません");
+    expect((await player.rpc("incubate_egg", { p_slot: 1, p_item_id: ids["テストにんじん"] })).error?.message).toContain("タマゴではありません");
+    expect((await player.rpc("incubate_egg", { p_slot: 1, p_item_id: blank })).error?.message).toContain("決まっていません");
 
-    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: egg, p_quantity: 20 }));
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: egg, p_quantity: 10 }));
+    expect((await player.rpc("incubate_egg", { p_slot: 4, p_item_id: egg })).error?.message).toContain("使えません");
     const born = new Set<number>();
-    for (let i = 0; i < 20; i++) {
-      const r = ok(await player.rpc("hatch_egg", { p_item_id: egg })) as { species_id: number; level: number; monster_id: string };
+    for (let i = 0; i < 10; i++) {
+      ok(await player.rpc("incubate_egg", { p_slot: 1, p_item_id: egg }));
+      if (i === 0) {
+        expect((await player.rpc("incubate_egg", { p_slot: 1, p_item_id: egg })).error?.message).toContain("もうタマゴを置いています");
+        expect((await player.rpc("hatch_collect", { p_slot: 1 })).error?.message).toContain("まだふ化していません");
+        const plot = ok(await player.from("Player_Hatchery").select("egg_name, started_at, ready_at").eq("slot", 1).single())!;
+        expect(plot.egg_name).toBe("テストタマゴ");
+        expect(new Date(plot.ready_at).getTime() - new Date(plot.started_at).getTime()).toBeCloseTo(30 * 60000, -3);
+      }
+      ok(await db.from("Player_Hatchery").update({ ready_at: new Date(Date.now() - 1000).toISOString() }).eq("owner_id", userId));
+      const r = ok(await player.rpc("hatch_collect", { p_slot: 1 })) as unknown as { species_id: number; level: number };
       expect(r.level).toBe(5);
       born.add(r.species_id);
     }
@@ -120,8 +129,55 @@ run("マイハウス（結合テスト）", () => {
     const species = ok(await db.from("Monster_Species").select("id, rank, fusion_selectable").in("id", [...born]))!;
     expect(species.every((s) => s.rank === "D" && s.fusion_selectable)).toBe(true);
     expect(born.has(sp.find((s) => s.name === "テスト合成不可ドラゴン")!.id)).toBe(false);
-    const mine = ok(await db.from("Player_Monsters").select("level, source").eq("owner_id", userId).eq("source", "egg"))!;
-    expect(mine).toHaveLength(20);
-    expect(mine.every((m) => m.level === 5)).toBe(true);
+    expect(ok(await db.from("Player_Monsters").select("level").eq("owner_id", userId).eq("source", "egg"))!).toHaveLength(10);
+  });
+
+  it("預り所（預かる）: 同じ種族の控えの 2 体を預けると、預けている間は編成・お別れできず、時間のあとにその種族のタマゴがもらえる", async () => {
+    const dragon = ok(await db.from("Monster_Species").select("id, name").eq("name", "テストたまごドラゴン").limit(1).single())!;
+    const other = ok(await db.from("Monster_Species").select("id").eq("name", "テスト合成不可ドラゴン").limit(1).single())!;
+    const grant = async (species: number) =>
+      (ok(await db.rpc("grant_monster", { p_owner_id: userId, p_species_id: species, p_level: 3, p_source: "test" })) as { monster_id: string }[])[0].monster_id;
+    ok(await db.from("Player_Monsters").delete().eq("owner_id", userId));
+    ok(await db.from("profiles").update({ box_capacity: 100 }).eq("id", userId));
+    const a = await grant(dragon.id);
+    const b = await grant(dragon.id);
+    const c = await grant(other.id);
+    const d = await grant(dragon.id);
+
+    expect((await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: c })).error?.message).toContain("同じ種族");
+    expect((await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: a })).error?.message).toContain("ちがうモンスター");
+    ok(await db.from("Player_Monsters").update({ party_slot: 1 }).eq("id", d));
+    expect((await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: d })).error?.message).toContain("控えにいるモンスターだけ");
+    expect((await player.rpc("daycare_deposit", { p_slot: 3, p_monster_a: a, p_monster_b: b })).error?.message).toContain("使えません");
+
+    ok(await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: b }));
+    expect(ok(await db.from("Player_Monsters").select("in_daycare").in("id", [a, b]))!.every((m) => m.in_daycare)).toBe(true);
+    // 預けている間: 編成・お別れ・闘技場の登録・二重に預けることはできない
+    expect((await player.rpc("set_party_layout", { p_slots: [{ monster_id: a, slot: 2 }] })).error?.message).toContain("預り所に預けているモンスター");
+    expect((await player.rpc("release_monster", { p_monster_id: a })).error?.message).toContain("預り所に預けているモンスター");
+    expect((await player.rpc("set_arena_slot", { p_monster_id: b, p_slot: 1 })).error?.message).toContain("預り所に預けているモンスター");
+    expect((await player.rpc("daycare_deposit", { p_slot: 2, p_monster_a: a, p_monster_b: b })).error?.message).toContain("すでに預けている");
+    expect((await player.rpc("daycare_collect", { p_slot: 1 })).error?.message).toContain("まだタマゴが生まれていません");
+
+    ok(await db.from("Player_Daycare").update({ ready_at: new Date(Date.now() - 1000).toISOString() }).eq("owner_id", userId));
+    const got = ok(await player.rpc("daycare_collect", { p_slot: 1 })) as unknown as { egg_item_id: number };
+    const eggItem = ok(await db.from("Items").select("name, effect_type, egg_species_id").eq("id", got.egg_item_id).single())!;
+    expect(eggItem).toEqual({ name: `${dragon.name}のタマゴ`, effect_type: "egg", egg_species_id: dragon.id });
+    expect(await qty(got.egg_item_id)).toBe(1);
+    expect(ok(await db.from("Player_Monsters").select("in_daycare").in("id", [a, b]))!.every((m) => !m.in_daycare)).toBe(true);
+
+    // 種族のタマゴは、その種族が生まれる（アイテムは種族ごとに 1 つを使い回す）
+    ok(await player.rpc("incubate_egg", { p_slot: 2, p_item_id: got.egg_item_id }));
+    ok(await db.from("Player_Hatchery").update({ ready_at: new Date(Date.now() - 1000).toISOString() }).eq("owner_id", userId));
+    expect((ok(await player.rpc("hatch_collect", { p_slot: 2 })) as unknown as { species_id: number }).species_id).toBe(dragon.id);
+
+    // 途中で引き取ると、タマゴはもらえない
+    ok(await player.rpc("daycare_deposit", { p_slot: 2, p_monster_a: a, p_monster_b: b }));
+    expect((ok(await player.rpc("daycare_collect", { p_slot: 2, p_cancel: true })) as unknown as { egg_item_id: number | null }).egg_item_id).toBeNull();
+    expect(await qty(got.egg_item_id)).toBe(0);
+    ok(await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: b }));
+    ok(await player.rpc("daycare_collect", { p_slot: 1, p_cancel: true }));
+    expect(ok(await db.from("Items").select("id").eq("egg_species_id", dragon.id))).toHaveLength(1);
+    ok(await player.rpc("release_monster", { p_monster_id: a }));
   });
 });

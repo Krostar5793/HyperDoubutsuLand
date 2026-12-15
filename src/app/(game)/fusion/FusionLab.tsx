@@ -154,7 +154,7 @@ export function FusionLab({
         setMessage({ text: res.error, error: true });
         return;
       }
-      setMessage({ text: `${chosen.name} が生まれた！${res.inStorage ? "（控えがいっぱいなので預り所へ）" : ""}` });
+      setMessage({ text: `${chosen.name} が生まれた！${res.inStorage ? "（控えがいっぱいなので保管庫へ）" : ""}` });
       setParents([]);
       setPreview(null);
       setChild(null);
@@ -207,10 +207,10 @@ export function FusionLab({
               return (
                 <li key={m.id}>
                   <button
-                    disabled={pending}
+                    disabled={pending || m.place === "預り所"}
                     onClick={() => toggleParent(m.id)}
-                    className={`block rounded-xl text-left ${on ? "ring-2 ring-emerald-500" : ""}`}
-                    title={`${m.element ? `${m.element}属性` : "属性なし"} / ${m.place}`}
+                    className={`block rounded-xl text-left ${on ? "ring-2 ring-emerald-500" : ""} ${m.place === "預り所" ? "cursor-not-allowed opacity-40 grayscale" : ""}`}
+                    title={m.place === "預り所" ? "マイハウスの預り所に預けているので合成できません" : `${m.element ? `${m.element}属性` : "属性なし"} / ${m.place}`}
                   >
                     <MonsterCardView
                       layout={cardLayout}

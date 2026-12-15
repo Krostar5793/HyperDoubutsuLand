@@ -177,7 +177,7 @@ export type SkipResult = {
   battles: number;
   /** モンスターごとの獲得経験値と、上がったレベルの合計 */
   exp: { monster_id: string; name: string; amount: number; levels: number }[];
-  /** 仲間になったモンスター（in_storage: 預かり所に送られた） */
+  /** 仲間になったモンスター（in_storage: 保管庫に送られた） */
   recruited: { species_id: number; level: number; in_storage: boolean }[];
   /** 拾ったもの（宝箱の中身は除く。宝箱はリザルト画面で開ける） */
   loot: ({ item_id: number; quantity: number } | { currency_code: string; quantity: number })[];

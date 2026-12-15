@@ -57,7 +57,7 @@ export function recruitProbability(
 
 export function resolveRecruit(
   candidates: RecruitCandidate[],
-  /** プレイヤーが今持っている種族（パーティ・控え・預り所を含む） */
+  /** プレイヤーが今持っている種族（パーティ・控え・保管庫を含む） */
   ownedSpeciesIds: ReadonlySet<number>,
   options: { ranks?: RankTable; random?: () => number } = {},
 ): RecruitResult {

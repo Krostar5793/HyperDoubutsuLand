@@ -87,7 +87,7 @@ export const TEXTS = {
   "battle.exp": { group: "戦闘の結果", label: "経験値（1 体ぶん）", default: "{name} +{exp} EXP", vars: { name: V.name, exp: V.exp } },
   "battle.level_up": { group: "戦闘の結果", label: "レベルが上がった（経験値のうしろに続く）", default: "（Lv が {levels} 上がった！）", vars: { levels: V.levels } },
   "battle.recruited": { group: "戦闘の結果", label: "仲間になった", default: "{monster} が仲間になった！", vars: { monster: V.monster } },
-  "battle.recruited_storage": { group: "戦闘の結果", label: "仲間になったが預り所へ（仲間になった文のうしろに続く）", default: "（控えがいっぱいなので預り所へ）" },
+  "battle.recruited_storage": { group: "戦闘の結果", label: "仲間になったが保管庫へ（仲間になった文のうしろに続く）", default: "（控えがいっぱいなので保管庫へ）" },
   "battle.continue": { group: "戦闘の結果", label: "探索を続けるボタン", default: "探索を続ける" },
   "battle.to_result": { group: "戦闘の結果", label: "結果を見るボタン", default: "結果を見る" },
 

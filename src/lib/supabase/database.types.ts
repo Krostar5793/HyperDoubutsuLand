@@ -867,16 +867,30 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"Items": {
+                },"House_Settings": {
                   Row: {
-                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"egg_level": number,"egg_rank": string | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"seed_return_max": number,"seed_return_min": number,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                    "daycare_minutes": number,"daycare_slots": number,"hatchery_slots": number,"id": number,"species_egg_minutes": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_level"?: number,"egg_rank"?: string | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_minutes"?: number
                   }
                   Update: {
-                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_level"?: number,"egg_rank"?: string | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                    "daycare_minutes"?: number,"daycare_slots"?: number,"hatchery_slots"?: number,"id"?: number,"species_egg_minutes"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"Items": {
+                  Row: {
+                    "description": string | null,"dish_recruit_percent": number,"effect_mode": string,"effect_stages": number | null,"effect_stat": string | null,"effect_target": string,"effect_turns": number | null,"effect_type": string,"effect_value": number | null,"egg_hatch_minutes": number,"egg_level": number,"egg_rank": string | null,"egg_species_id": number | null,"id": number,"image_path": string | null,"name": string,"seed_crop_item_id": number | null,"seed_grow_minutes": number | null,"seed_max_quantity": number | null,"seed_min_quantity": number | null,"seed_return_max": number,"seed_return_min": number,"sell_price": number | null,"usable_in_battle": boolean,"usable_in_explore": boolean,"usable_in_field": boolean
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_hatch_minutes"?: number,"egg_level"?: number,"egg_rank"?: string | null,"egg_species_id"?: number | null,"id"?: number,"image_path"?: string | null,"name": string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
+                  }
+                  Update: {
+                    "description"?: string | null,"dish_recruit_percent"?: number,"effect_mode"?: string,"effect_stages"?: number | null,"effect_stat"?: string | null,"effect_target"?: string,"effect_turns"?: number | null,"effect_type"?: string,"effect_value"?: number | null,"egg_hatch_minutes"?: number,"egg_level"?: number,"egg_rank"?: string | null,"egg_species_id"?: number | null,"id"?: number,"image_path"?: string | null,"name"?: string,"seed_crop_item_id"?: number | null,"seed_grow_minutes"?: number | null,"seed_max_quantity"?: number | null,"seed_min_quantity"?: number | null,"seed_return_max"?: number,"seed_return_min"?: number,"sell_price"?: number | null,"usable_in_battle"?: boolean,"usable_in_explore"?: boolean,"usable_in_field"?: boolean
                   }
                   Relationships: [
                     {
@@ -885,6 +899,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "Ranks"
       referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Items_egg_species_id_fkey"
+      columns: ["egg_species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "Items_seed_crop_item_id_fkey"
       columns: ["seed_crop_item_id"]
@@ -983,6 +1003,38 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "Currencies"
       referencedColumns: ["code"]
+    }
+                  ]
+                },"Player_Daycare": {
+                  Row: {
+                    "monster_a": string,"monster_b": string,"owner_id": string,"ready_at": string,"slot": number,"species_id": number | null,"started_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "monster_a": string,"monster_b": string,"owner_id": string,"ready_at": string,"slot": number,"species_id"?: number | null,"started_at"?: string
+                  }
+                  Update: {
+                    "monster_a"?: string,"monster_b"?: string,"owner_id"?: string,"ready_at"?: string,"slot"?: number,"species_id"?: number | null,"started_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Daycare_monster_a_fkey"
+      columns: ["monster_a"]
+isOneToOne: false
+      referencedRelation: "Player_Monsters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Daycare_monster_b_fkey"
+      columns: ["monster_b"]
+isOneToOne: false
+      referencedRelation: "Player_Monsters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Daycare_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
     }
                   ]
                 },"Player_Dex": {
@@ -1097,6 +1149,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Hatchery": {
+                  Row: {
+                    "egg_item_id": number | null,"egg_name": string,"egg_rank": string | null,"level": number,"owner_id": string,"ready_at": string,"slot": number,"species_id": number | null,"started_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "egg_item_id"?: number | null,"egg_name": string,"egg_rank"?: string | null,"level"?: number,"owner_id": string,"ready_at": string,"slot": number,"species_id"?: number | null,"started_at"?: string
+                  }
+                  Update: {
+                    "egg_item_id"?: number | null,"egg_name"?: string,"egg_rank"?: string | null,"level"?: number,"owner_id"?: string,"ready_at"?: string,"slot"?: number,"species_id"?: number | null,"started_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Hatchery_egg_item_id_fkey"
+      columns: ["egg_item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Hatchery_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Items": {
                   Row: {
                     "item_id": number,"owner_id": string,"quantity": number
@@ -1119,14 +1197,14 @@ isOneToOne: false
                   ]
                 },"Player_Monsters": {
                   Row: {
-                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_favor_skills": (number)[],"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"nickname": string | null,"obtained_at": string,"owner_id": string,"parent_a_species_id": number | null,"parent_b_species_id": number | null,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
+                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_favor_skills": (number)[],"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_daycare": boolean,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"nickname": string | null,"obtained_at": string,"owner_id": string,"parent_a_species_id": number | null,"parent_b_species_id": number | null,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Update: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Relationships: [
                     {
@@ -1771,6 +1849,12 @@ isOneToOne: false
 "create_skip_expedition":
 { Args: { "p_area_id": number,"p_owner_id": string }; Returns: string
                            },
+"daycare_collect":
+{ Args: { "p_cancel"?: boolean,"p_slot": number }; Returns: Json
+                           },
+"daycare_deposit":
+{ Args: { "p_monster_a": string,"p_monster_b": string,"p_slot": number }; Returns: string
+                           },
 "delete_area":
 { Args: { "p_area_id": number }; Returns: undefined
                            },
@@ -1849,8 +1933,11 @@ isOneToOne: false
 "harvest_plot":
 { Args: { "p_slot": number }; Returns: Json
                            },
-"hatch_egg":
-{ Args: { "p_item_id": number }; Returns: Json
+"hatch_collect":
+{ Args: { "p_slot": number }; Returns: Json
+                           },
+"incubate_egg":
+{ Args: { "p_item_id": number,"p_slot": number }; Returns: string
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -1924,6 +2011,9 @@ isOneToOne: false
                            },
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined
+                           },
+"save_house_settings":
+{ Args: { "p_daycare_minutes": number,"p_daycare_slots": number,"p_hatchery_slots": number,"p_species_egg_minutes": number }; Returns: undefined
                            },
 "save_item":
 { Args: { "p_dish_effects"?: Json,"p_fusion_ranks": Json,"p_id": number,"p_ingredients"?: Json,"p_item": Json }; Returns: number
@@ -2010,6 +2100,9 @@ isOneToOne: false
 { Args: { "p_item_id": number,"p_quantity": number }; Returns: number
                            },
 "skill_slots_for_species":
+{ Args: { "p_species_id": number }; Returns: number
+                           },
+"species_egg_item":
 { Args: { "p_species_id": number }; Returns: number
                            },
 "spend_currency":

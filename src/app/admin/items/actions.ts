@@ -31,8 +31,11 @@ export type ItemPayload = {
   seed_max_quantity: number | null;
   seed_return_min: number;
   seed_return_max: number;
+  /** タマゴ: 生まれるモンスター（種族を決めるか、ランクから抽選）・レベル・ふ化にかかる時間（分） */
   egg_rank: string | null;
   egg_level: number;
+  egg_species_id: number | null;
+  egg_hatch_minutes: number;
 };
 
 export type IngredientPayload = { item_id: number; quantity: number };
@@ -79,4 +82,16 @@ export async function deleteItemAction(id: number): Promise<{ error?: string }> 
   if (error) return { error: message(error) };
   notifyChanged();
   return {};
+}
+
+/** マイハウスの預り所の設定（枠の数・時間） */
+export type HouseSettingsPayload = { daycare_slots: number; daycare_minutes: number; hatchery_slots: number; species_egg_minutes: number };
+export async function saveHouseSettingsAction(v: HouseSettingsPayload): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("save_house_settings", {
+    p_daycare_slots: v.daycare_slots,
+    p_daycare_minutes: v.daycare_minutes,
+    p_hatchery_slots: v.hatchery_slots,
+    p_species_egg_minutes: v.species_egg_minutes,
+  });
+  return error ? { error: error.message } : {};
 }

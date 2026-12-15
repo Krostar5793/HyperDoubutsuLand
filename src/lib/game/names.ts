@@ -13,7 +13,7 @@ export const STAT_LABELS: Record<Stat, string> = {
 export const SKILL_STAT_LABELS: Record<Stat | "level", string> = { ...STAT_LABELS, level: "レベル" };
 
 export const SLOT_LABEL = (slot: number | null, inStorage = false) => {
-  if (inStorage) return "預り所";
+  if (inStorage) return "保管庫";
   if (slot === null) return "控え";
   return slot <= 4 ? `バトル ${slot}` : `スタンバイ ${slot - 4}`;
 };

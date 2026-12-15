@@ -128,7 +128,7 @@ export function ArenaLobby({
       const { data: skipped, error } = await supabase.rpc("load_arena_party", { p_id: p.id });
       if (error) throw new Error(error.message);
       setBoard(await loadArenaBoard());
-      return `「${p.name}」を呼び出しました${skipped ? `（いなくなった・預り所にいるモンスター ${skipped} 体は外しました）` : ""}`;
+      return `「${p.name}」を呼び出しました${skipped ? `（いなくなった・保管庫や預り所にいるモンスター ${skipped} 体は外しました）` : ""}`;
     });
   const rename = (p: SavedParty) =>
     savedRun(async () => {
