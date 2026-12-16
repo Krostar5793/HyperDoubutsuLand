@@ -4,7 +4,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { BuffPayload } from "../skills/BuffsEditor";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal";
 
 export type StatusEffectPayload = {
   name: string;
@@ -26,6 +26,8 @@ export type StatusEffectPayload = {
   trigger_buffs?: BuffPayload[];
   /** 耐性あり（false: ガッツのようなバフ寄りのもの。耐性の画面に出さず、耐性も効かない） */
   has_resist: boolean;
+  /** タイプ封印: 使えなくする特技のタイプ */
+  skill_type_id?: number | null;
 };
 
 export type StatusResistancePayload = { species_id: number; level: string };
@@ -34,7 +36,7 @@ export type StatusResistancePayload = { species_id: number; level: string };
 function message(error: { code?: string; message: string }) {
   if (error.code === "23505") return "同じ名前の状態異常がすでにあります";
   if (error.message.includes("no_absorb")) return "状態異常への耐性に「吸収」は設定できません";
-  if (error.message.includes("Status_Effects_params")) return "設定が足りないか、範囲の外の値があります（被ダメージ増減は 0 以外）";
+  if (error.message.includes("Status_Effects_params")) return "設定が足りないか、範囲の外の値があります（被ダメージ増減は 0 以外、タイプ封印はタイプを選ぶ）";
   return error.message;
 }
 

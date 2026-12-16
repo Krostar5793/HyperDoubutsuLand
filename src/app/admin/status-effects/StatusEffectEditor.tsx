@@ -33,6 +33,7 @@ const NEW_EFFECT: EditorStatusEffect = {
   trigger_status_ids: [],
   trigger_buffs: [],
   has_resist: true,
+  skill_type_id: null,
   resistances: {},
   usedBy: [],
 };
@@ -62,6 +63,17 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     help: "かかっている間、同じ側の仲間が受ける攻撃（攻撃の特技・「戦う」）をすべて代わりに受ける。全体攻撃なら当たる数だけ受ける。特技の「自分への効果」でかけて使う（「身代わりを無視する」攻撃は除く）",
     turns: true,
   },
+  resist_up: {
+    label: "耐性アップ",
+    help: "状態異常・属性・タイプへの耐性が上がる（耐性低下の逆。重ねると足し算で 4 段階まで。耐性低下とは差し引き。「無効」より上にはならない）。特技の追加効果で味方にかけて使う",
+    turns: true,
+    value: "上げる段階（1〜4）",
+  },
+  type_seal: {
+    label: "タイプ封印",
+    help: "選んだタイプの特技が使えなくなる（ほかのタイプの特技と「戦う」は使える）。特技の対象を「敵味方全体」にすると、場の全員にかけられる",
+    turns: true,
+  },
   damage_taken: {
     label: "被ダメージ増減",
     help: "かかっている間、受ける攻撃のダメージが増える・減る（+30 で 1.3 倍、−30 で 0.7 倍）。違う状態異常どうし・パッシブ特技・装備の「被ダメージ減少」とは掛け算。特技の追加効果（相手・味方）や「自分への効果」、パッシブ特技・装備の「攻撃で状態異常」「攻撃されたら状態異常」でかけられる",
@@ -77,7 +89,7 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     ...d,
     effect_type: t,
     // 生き残る状態はバフ寄りなので、はじめは耐性なし
-    has_resist: (t === "endure" || t === "substitute") && d.effect_type !== t ? false : d.has_resist,
+    has_resist: (t === "endure" || t === "substitute" || t === "resist_up") && d.effect_type !== t ? false : d.has_resist,
     turns_min: spec.turns ? (d.turns_min ?? (t === "substitute" ? 1 : 2)) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? (t === "substitute" ? 1 : 4)) : d.turns_max,
     value: spec.value ? (d.effect_type !== t && t === "damage_taken" ? 30 : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))) : d.value,
@@ -90,7 +102,12 @@ function summary(e: EditorStatusEffect) {
   if (e.effect_type === "stat_down") return `${STAT_LABELS[e.stat]}−${e.stages}`;
   const spec = TYPES[e.effect_type];
   const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : e.effect_type === "doom" ? ` ${e.value}` : "";
-  const rate = e.effect_type === "damage_taken" ? ` ${Number(e.value) > 0 ? "+" : ""}${e.value}%` : "";
+  const rate =
+    e.effect_type === "damage_taken"
+      ? ` ${Number(e.value) > 0 ? "+" : ""}${e.value}%`
+      : e.effect_type === "resist_up" || e.effect_type === "resist_down"
+        ? ` ${e.effect_type === "resist_up" ? "+" : "−"}${e.value}`
+        : "";
   return `${spec.label}${rate}${turns}`;
 }
 
@@ -127,10 +144,12 @@ export function StatusEffectEditor({
   effects,
   species,
   levels,
+  skillTypes,
 }: {
   effects: EditorStatusEffect[];
   species: Species[];
   levels: Level[];
+  skillTypes: { id: number; name: string }[];
 }) {
   const [draft, setDraft] = useState<EditorStatusEffect | null>(effects[0] ?? null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -160,7 +179,9 @@ export function StatusEffectEditor({
       trigger_status_ids: draft.effect_type === "endure" ? (draft.trigger_status_ids ?? []) : [],
       trigger_buffs: draft.effect_type === "endure" ? (draft.trigger_buffs ?? []) : [],
       has_resist: draft.has_resist,
+      skill_type_id: draft.effect_type === "type_seal" ? (draft.skill_type_id ?? null) : null,
     };
+    if (draft.effect_type === "type_seal" && !draft.skill_type_id) return setMessage({ text: "使えなくするタイプを選んでください", error: true });
     const resistances = !draft.has_resist ? [] : Object.entries(draft.resistances)
       .filter(([, level]) => level !== "normal")
       .map(([id, level]) => ({ species_id: Number(id), level }));
@@ -295,7 +316,7 @@ export function StatusEffectEditor({
                   value={draft.value}
                   onChange={(v) => set("value", v)}
                   min={draft.effect_type === "damage_taken" ? -100 : 1}
-                  max={draft.effect_type === "resist_down" ? 4 : draft.effect_type === "doom" ? 99 : draft.effect_type === "damage_taken" ? 1000 : 100}
+                  max={draft.effect_type === "resist_down" || draft.effect_type === "resist_up" ? 4 : draft.effect_type === "doom" ? 99 : draft.effect_type === "damage_taken" ? 1000 : 100}
                 />
               )}
               {TYPES[draft.effect_type].chance && (
@@ -303,11 +324,27 @@ export function StatusEffectEditor({
               )}
               {TYPES[draft.effect_type].turns && (
                 <p className="col-span-2 text-xs opacity-60">
-                  もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" ? "（段階は足し算）" : ""}。
-                  {draft.effect_type === "resist_down" || draft.effect_type === "endure" || draft.effect_type === "substitute" || draft.effect_type === "damage_taken"
+                  もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" || draft.effect_type === "resist_up" ? "（段階は足し算）" : ""}。
+                  {draft.effect_type === "resist_down" || draft.effect_type === "resist_up" || draft.effect_type === "endure" || draft.effect_type === "substitute" || draft.effect_type === "damage_taken"
                     ? `ターンの終わりに数えます。${draft.effect_type === "substitute" ? "1 ならかけたターンだけ続きます。" : ""}`
                     : "ターンは、かかったモンスター自身の番で数えます。"}
                 </p>
+              )}
+              {draft.effect_type === "type_seal" && (
+                <label className="space-y-1">
+                  <span className="font-semibold">使えなくするタイプ</span>
+                  <select value={draft.skill_type_id ?? ""} onChange={(e) => set("skill_type_id", e.target.value ? Number(e.target.value) : null)} className={input}>
+                    <option value="">（選ぶ）</option>
+                    {skillTypes.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {draft.effect_type === "resist_up" && (
+                <p className="col-span-2 text-xs opacity-60">味方を守るバフなので、「耐性あり」を外す（いつもかかる）のがおすすめです。</p>
               )}
               {draft.effect_type === "damage_taken" && (
                 <p className="col-span-2 text-xs opacity-60">

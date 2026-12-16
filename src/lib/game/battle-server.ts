@@ -270,7 +270,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
 function toStatusEffectDef(e: {
   id: number; name: string; effect_type: string; stat: string | null; stages: number;
   turns_min: number | null; turns_max: number | null; value: number | null; chance: number | null;
-  trigger_status_ids?: number[] | null; trigger_buffs?: unknown; has_resist?: boolean | null;
+  trigger_status_ids?: number[] | null; trigger_buffs?: unknown; has_resist?: boolean | null; skill_type_id?: number | null;
 }): StatusEffectDef {
   const noResist = e.has_resist === false ? { hasResist: false } : {};
   if (e.effect_type === "stat_down")
@@ -284,6 +284,7 @@ function toStatusEffectDef(e: {
     turnsMax: e.turns_max ?? undefined,
     value: e.value == null ? undefined : Number(e.value),
     chance: e.chance == null ? undefined : Number(e.chance),
+    ...(e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {}),
     ...(e.effect_type === "endure"
       ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs((e.trigger_buffs ?? []) as BuffRow[]) }
       : {}),
@@ -301,7 +302,7 @@ async function assembleBattle(
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle(),
   ]);

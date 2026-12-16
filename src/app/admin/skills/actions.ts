@@ -10,7 +10,7 @@ export type SkillPayload = {
   defense_stat: string;
   power: number;
   mp_cost: number;
-  target: "enemy" | "all_enemies" | "ally" | "all_allies" | "self";
+  target: "enemy" | "all_enemies" | "ally" | "all_allies" | "self" | "everyone";
   accuracy: number;
   element_id: number | null;
   slot_cost: number;

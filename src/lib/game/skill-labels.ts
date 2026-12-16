@@ -11,5 +11,6 @@ export const SKILL_TARGET_LABELS = {
   all_enemies: "敵全体",
   ally: "味方1体",
   all_allies: "味方全体",
+  everyone: "敵味方全体",
   self: "自分",
 } as const;

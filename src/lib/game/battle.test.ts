@@ -1631,3 +1631,76 @@ describe("被ダメージ増減（状態異常）", () => {
     expect(t2.fighters.find((f) => f.key === "e1")!.ailments?.["60"]).toBeUndefined();
   });
 });
+
+describe("耐性アップ・タイプ封印・敵味方全体", () => {
+  const defs: StatusEffectDef[] = [
+    ...effects,
+    { id: 23, name: "麻痺", effect_type: "paralysis", turnsMin: 1, turnsMax: 1 },
+    { id: 24, name: "耐性ダウン", effect_type: "resist_down", turnsMin: 3, turnsMax: 3, value: 1 },
+    { id: 26, name: "耐性アップ", effect_type: "resist_up", turnsMin: 3, turnsMax: 3, value: 2, hasResist: false },
+    { id: 27, name: "ほのお封じ", effect_type: "type_seal", turnsMin: 2, turnsMax: 2, skillTypeId: 5 },
+  ];
+  const paralyze: SkillDef = { ...weaken, id: 123, name: "しびれ", target: "enemy", effects: [{ status_effect_id: 23, chance: 100 }] };
+  const flame: SkillDef = { ...fire, id: 300, name: "かえん", mp_cost: 0, typeId: 5 };
+  const slash: SkillDef = { ...fire, id: 301, name: "きりさく", mp_cost: 0, element_id: null, attack_stat: "atk", defense_stat: "def", typeId: 6 };
+  const sealAll: SkillDef = { ...weaken, id: 302, name: "ほのおふうじ", target: "everyone", effects: [{ status_effect_id: 27, chance: 100 }] };
+  const guard: SkillDef = { ...weaken, id: 303, name: "まもりのうた", target: "all_allies", effects: [{ status_effect_id: 26, chance: 100 }] };
+  const skills = [fire, paralyze, flame, slash, sealAll, guard];
+  const make = (e: Partial<FighterInput> = {}, a: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }), skillIds: [300, 301, 302, 303], ...a }), ally(2, { stats: stats({ spd: 50 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1 }), skillIds: [300, 301], ...e })],
+      skills,
+      statusEffects: defs,
+      boss: false,
+    });
+  const get = (st: ReturnType<typeof make>, key: string) => st.fighters.find((f) => f.key === key)!;
+
+  it("耐性アップ: 味方全員の耐性が上がり（無効まで）、重ねると足し算で 4 段階まで。耐性低下とは差し引き", () => {
+    const t1 = runTurn(make(), [{ actor: "a1", type: "skill", skillId: 303 }, { actor: "a2", type: "defend" }], mid);
+    expect(get(t1, "a1").ailments?.["26"]?.stages).toBe(2);
+    expect(get(t1, "a2").ailments?.["26"]?.stages).toBe(2);
+    const t2 = runTurn(t1, [{ actor: "a1", type: "skill", skillId: 303 }, { actor: "a2", type: "defend" }], mid);
+    const t3 = runTurn(t2, [{ actor: "a1", type: "skill", skillId: 303 }, { actor: "a2", type: "defend" }], mid);
+    expect(get(t3, "a1").ailments?.["26"]?.stages).toBe(4);
+    // 敵にかけた場合: 麻痺が「普通」から 2 段階上がって「半減」以下になり、乱数 0.6 では効かない（普通なら効く）
+    const st = make({ skillIds: [] }, { skillIds: [123] });
+    get(st, "e1").ailments = { "26": { turns: 3, stages: 2, name: "耐性アップ" } };
+    const r = runTurn(st, [{ actor: "a1", type: "skill", skillId: 123, target: "e1" }, { actor: "a2", type: "defend" }], () => 0.6);
+    expect(r.log[r.log.length - 1].join()).not.toContain("麻痺 になった");
+    // 耐性ダウン 2 段階で差し引き 0 → 普通に効く
+    const st2 = make({ skillIds: [] }, { skillIds: [123] });
+    get(st2, "e1").ailments = { "26": { turns: 3, stages: 2, name: "耐性アップ" }, "24": { turns: 3, stages: 2, name: "耐性ダウン" } };
+    const r2 = runTurn(st2, [{ actor: "a1", type: "skill", skillId: 123, target: "e1" }, { actor: "a2", type: "defend" }], () => 0.6);
+    expect(r2.log[r2.log.length - 1].join()).toContain("麻痺 になった");
+  });
+
+  it("耐性アップ: 属性の弱点も 1 段階ぶん弱まる（ダメージが減る）", () => {
+    const dmg = (ailments?: Record<string, { turns: number; stages: number }>) => {
+      const st = make({ elementResist: { "1": "weak" }, skillIds: [] });
+      if (ailments) get(st, "e1").ailments = ailments;
+      const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 300, target: "e1" }, { actor: "a2", type: "defend" }], mid);
+      return 999 - get(t, "e1").hp;
+    };
+    expect(dmg({ "26": { turns: 3, stages: 1 } })).toBeLessThan(dmg());
+  });
+
+  it("タイプ封印: 敵味方全体にかかり、そのタイプの特技だけ使えない（ほかのタイプは使える）。自動の行動も選ばない", () => {
+    const t1 = runTurn(make(), [{ actor: "a1", type: "skill", skillId: 302 }, { actor: "a2", type: "defend" }], mid);
+    for (const k of ["a1", "a2", "e1"]) expect(get(t1, k).ailments?.["27"]).toBeDefined();
+    const t2 = runTurn(t1, [{ actor: "a1", type: "skill", skillId: 300, target: "e1" }, { actor: "a2", type: "defend" }], mid);
+    expect(t2.log[t2.log.length - 1].join()).toContain("ほのお封じされていて かえん が使えない");
+    const before = get(t1, "e1").hp;
+    const t3 = runTurn(t1, [{ actor: "a1", type: "skill", skillId: 301, target: "e1" }, { actor: "a2", type: "defend" }], mid);
+    expect(t3.log[t3.log.length - 1].join()).toContain("きりさく");
+    expect(get(t3, "e1").hp).toBeLessThan(before);
+    const auto = autoCommand(t1, { ...get(t1, "a1"), skillIds: [300, 301], tactic: "aggressive" });
+    expect(auto).toMatchObject({ type: "skill", skillId: 301 });
+  });
+
+  it("自動の行動: 味方にも悪い効果がかかる敵味方全体の特技より、ほかの行動を選ぶ", () => {
+    const st = make({ skillIds: [] });
+    const auto = autoCommand(st, { ...get(st, "a1"), skillIds: [302], tactic: "weaken" });
+    expect(auto?.type).toBe("fight");
+  });
+});

@@ -6,7 +6,7 @@ import { LineupPanel } from "@/components/battle/LineupPanel";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, typeSealOf, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -690,7 +690,8 @@ export function BattleView({
               {skills.map((sk) => (
                 <li key={sk.id}>
                   <button
-                    disabled={mpCostOf(current, sk) > current.mp}
+                    disabled={mpCostOf(current, sk) > current.mp || !!typeSealOf(cmdState, current, sk)}
+                    title={typeSealOf(cmdState, current, sk) ? `${typeSealOf(cmdState, current, sk)!.def.name}されていて使えない` : undefined}
                     onClick={() => {
                       if (sk.target === "enemy" || sk.target === "ally") {
                         setStep({
@@ -706,6 +707,7 @@ export function BattleView({
                   >
                     <span>
                       {sk.name}
+                      {typeSealOf(cmdState, current, sk) && <span className="ml-1 text-xs text-red-600">（{typeSealOf(cmdState, current, sk)!.def.name}）</span>}
                       {(() => {
                         // 複数回当たる特技は「×2〜4」のように出す
                         const h = hitRange(current, sk);
