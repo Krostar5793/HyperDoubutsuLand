@@ -189,8 +189,10 @@ function HatcherySection({ data, busy, run, supabase }: PanelProps) {
   const [choice, setChoice] = useState<Record<number, number>>({});
   const owned = data.eggs.filter((e) => (data.have[e.id] ?? 0) > 0);
   const slotOf = new Map(data.hatchery.map((h) => [h.slot, h]));
+  const [hatched, setHatched] = useState<{ speciesId: number; level: number; inStorage: boolean } | null>(null);
   const born = (d: unknown) => {
     const r = d as { species_id: number; level: number; in_storage: boolean };
+    setHatched({ speciesId: r.species_id, level: r.level, inStorage: r.in_storage });
     const where = r.in_storage ? "（控えがいっぱいなので保管庫に送りました）" : "";
     return `タマゴから ${data.species[r.species_id]?.name ?? "モンスター"}（Lv ${r.level}）が生まれました！${where}`;
   };
@@ -199,6 +201,7 @@ function HatcherySection({ data, busy, run, supabase }: PanelProps) {
 
   return (
     <section className="space-y-3">
+      {hatched && <HatchedPopup data={data} hatched={hatched} onClose={() => setHatched(null)} />}
       <div>
         <h2 className="text-lg font-bold">タマゴのふ化</h2>
         <p className="text-xs opacity-70">タマゴを置いておくと、時間がたつとふ化します。ふ化したら引き取ってください。</p>
@@ -266,5 +269,40 @@ function HatcherySection({ data, busy, run, supabase }: PanelProps) {
         })}
       </ul>
     </section>
+  );
+}
+
+/** ふ化したモンスターを、アイコンつきで知らせる */
+function HatchedPopup({
+  data,
+  hatched,
+  onClose,
+}: {
+  data: HouseData;
+  hatched: { speciesId: number; level: number; inStorage: boolean };
+  onClose: () => void;
+}) {
+  const sp = data.species[hatched.speciesId];
+  const name = sp?.name ?? "モンスター";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="ふ化しました">
+      <div
+        className="w-full max-w-xs space-y-3 rounded-2xl bg-white p-5 text-center shadow-xl dark:bg-neutral-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p className="text-sm font-bold text-amber-600 dark:text-amber-400">タマゴがふ化しました！</p>
+        <div className="flex justify-center">
+          <ItemThumb path={sp?.imagePath ?? null} name={name} size={96} />
+        </div>
+        <p className="text-lg font-bold">
+          {name}
+          <span className="ml-1 text-sm font-normal opacity-70">Lv {hatched.level}</span>
+        </p>
+        <p className="text-xs opacity-70">{hatched.inStorage ? "控えがいっぱいなので保管庫に送りました" : "控えに加わりました"}</p>
+        <button onClick={onClose} className={`${btn} w-full`} autoFocus>
+          OK
+        </button>
+      </div>
+    </div>
   );
 }
