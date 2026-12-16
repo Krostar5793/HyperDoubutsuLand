@@ -53,6 +53,16 @@ function countersOf(passives) {
     chance: p.chance == null ? 100 : Math.min(100, Math.max(0, num(p.chance)))
   }));
 }
+function breaksOf(passives) {
+  return passives.flatMap((p) => {
+    const stages = Math.max(0, Math.trunc(num(p.value)));
+    if (!stages) return [];
+    if (p.effect_type === "element_break") return [{ kind: "element", id: p.element_id, stages }];
+    if (p.effect_type === "status_break") return [{ kind: "status", id: p.status_effect_id, stages }];
+    if (p.effect_type === "type_break") return [{ kind: "type", id: p.skill_type_id ?? null, stages }];
+    return [];
+  });
+}
 function endureStatusOf(passives) {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
 }
@@ -475,15 +485,19 @@ function statusRateOf(actor, target, skill) {
   return statusBonusRate(skill, target) * statusDamageRate(actor.skillMods, skill, target.ailments);
 }
 var hasCurve = (skill) => (skill.statCurve?.length ?? 0) > 0;
-function typeFactor(s, target, skill) {
+function breakOf(actor, f, kind, id) {
+  if (!actor?.breaks?.length || actor.key === f.key || id === null || id === void 0) return 0;
+  return actor.breaks.filter((b) => b.kind === kind && (b.id === null || String(b.id) === String(id))).reduce((n, b) => n + b.stages, 0);
+}
+function typeFactor(s, target, skill, actor) {
   if (skill.typeId === null || skill.typeId === void 0) return 1;
-  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target));
+  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
-function typeLevelOf(s, target, skill) {
+function typeLevelOf(s, target, skill, actor) {
   if (skill.typeId === null || skill.typeId === void 0) return null;
-  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target));
+  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
 }
 var typeOverrides = (level) => level === "absorb" || level === "reflect";
 function ailmentsOf(s, f, kind) {
@@ -1219,7 +1233,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       log.push("会心の一撃！");
     }
     if (target.defending) base *= BATTLE.defendMultiplier;
-    const tf = typeFactor(s, target, skill);
+    const tf = typeFactor(s, target, skill, actor);
     if (tf === 0) {
       log.push(`${target.name} には効かない！`);
       log.fx({ kind: "resist", target: target.key });
@@ -1228,9 +1242,9 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     base = Math.max(1, Math.floor(base * tf));
     const el = skill.element_id === null ? null : String(skill.element_id);
     const level = (f) => {
-      const t = typeLevelOf(s, f, skill);
+      const t = typeLevelOf(s, f, skill, actor);
       if (typeOverrides(t)) return t;
-      return shiftResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistShiftOf(s, f));
+      return shiftResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistShiftOf(s, f) - breakOf(actor, f, "element", el));
     };
     let landed = false;
     const noWake = inducesSleep(s, actor, skill);
@@ -1263,12 +1277,12 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       applyStatusToSelf(target, def, log, random);
       continue;
     }
-    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill, actor);
     const statusLevel = (f) => {
-      const t = typeLevelOf(s, f, skill);
+      const t = typeLevelOf(s, f, skill, actor);
       if (t === "reflect") return "reflect";
       if (t === "absorb") return "immune";
-      return statusResistOf(s, f, def);
+      return statusResistOf(s, f, def, actor);
     };
     applyHit(s, actor, target, "status", chance / 100, statusLevel, log, random, (f, r) => {
       if (random() >= r.amount) {
@@ -1290,9 +1304,9 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   applyBuffs(s, target, skill, log, random);
 }
-function statusResistOf(s, f, def) {
+function statusResistOf(s, f, def, giver) {
   if (def.hasResist === false) return "normal";
-  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f));
+  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id));
 }
 var triggerMatches = (t, skill) => t.typeId === null || t.typeId === (skill.typeId ?? null);
 function inducesSleep(s, actor, skill) {
@@ -1332,7 +1346,7 @@ function counterPower(c, skill, random) {
 function inflictStatus(s, giver, recipient, t, log, random) {
   const def = s.statusEffects[t.statusId];
   if (!def) return;
-  const statusLevel = (f) => statusResistOf(s, f, def);
+  const statusLevel = (f) => statusResistOf(s, f, def, giver);
   applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
     if (f.fainted) return;
     if (random() >= r.amount) return;
@@ -1549,10 +1563,11 @@ function estimateDamage(s, actor, target, skill) {
   let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
-  const t = typeLevelOf(s, target, skill);
+  const t = typeLevelOf(s, target, skill, actor);
   if (typeOverrides(t)) return base * resistFactor(s, t);
-  const level = skill.element_id === null ? "normal" : target.elementResist[String(skill.element_id)] ?? "normal";
-  return base * resistFactor(s, level) * typeFactor(s, target, skill);
+  const el = skill.element_id === null ? null : String(skill.element_id);
+  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el));
+  return base * resistFactor(s, level) * typeFactor(s, target, skill, actor);
 }
 function skillValueParts(s, actor, target, skill) {
   const foe = target.side !== actor.side;
@@ -1579,8 +1594,8 @@ function skillValueParts(s, actor, target, skill) {
       const def = s.statusEffects[eff.status_effect_id];
       if (!def) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const typeLevel = typeLevelOf(s, target, skill);
-      const factor = typeLevel === "reflect" ? resistFactor(s, "reflect") : typeLevel === "absorb" ? 0 : resistFactor(s, statusResistOf(s, target, def)) * typeFactor(s, target, skill);
+      const typeLevel = typeLevelOf(s, target, skill, actor);
+      const factor = typeLevel === "reflect" ? resistFactor(s, "reflect") : typeLevel === "absorb" ? 0 : resistFactor(s, statusResistOf(s, target, def, actor)) * typeFactor(s, target, skill, actor);
       if (def.effect_type === "stat_down" && def.stat) {
         if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
         const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));
@@ -2126,6 +2141,7 @@ async function buildFighters(supabase, units) {
       damageTaken: damageTakenRateOf(passives),
       endure: endureStatusOf(passives),
       statusTriggers: statusTriggersOf(passives),
+      breaks: breaksOf(passives),
       counters: countersOf(passives),
       passiveSkillIds: k.passive
     };

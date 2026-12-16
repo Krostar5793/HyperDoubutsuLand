@@ -1704,3 +1704,45 @@ describe("耐性アップ・タイプ封印・敵味方全体", () => {
     expect(auto?.type).toBe("fight");
   });
 });
+
+describe("○○ブレイク（自分の特技で、相手の耐性を下げて判定）", () => {
+  const defs: StatusEffectDef[] = [...effects, { id: 23, name: "麻痺", effect_type: "paralysis", turnsMin: 1, turnsMax: 1 }];
+  const paralyze: SkillDef = { ...weaken, id: 123, name: "しびれ", target: "enemy", effects: [{ status_effect_id: 23, chance: 100 }] };
+  const blow: SkillDef = { ...fire, id: 12, name: "パンチ", attack_stat: "atk", defense_stat: "def", power: 100, element_id: null, typeId: 1, mp_cost: 0 };
+  const make = (e: Partial<FighterInput>, a: Partial<FighterInput>) =>
+    createBattle({
+      allies: [ally(1, { skillIds: [1, 12, 123], ...a })],
+      enemies: [enemy(1, { stats: stats({ hp: 999 }), ...e })],
+      skills: [fire, blow, paralyze],
+      statusEffects: defs,
+      boss: false,
+    });
+  const run = (e: Partial<FighterInput>, a: Partial<FighterInput>, skillId: number, rand = mid) =>
+    runTurn(make(e, a), [{ actor: "a1", type: "skill", skillId, target: "e1" }], rand);
+  const dmg = (e: Partial<FighterInput>, a: Partial<FighterInput>, skillId: number) => 999 - run(e, a, skillId).fighters.find((f) => f.key === "e1")!.hp;
+
+  it("属性ブレイク: 相手の属性耐性を段階ぶん低くして判定する（無効も貫ける）。ほかの属性には効かない", () => {
+    const base = dmg({ elementResist: { "1": "resist" } }, {}, 1);
+    expect(dmg({ elementResist: { "1": "resist" } }, { breaks: [{ kind: "element", id: 1, stages: 1 }] }, 1)).toBeGreaterThan(base);
+    expect(dmg({ elementResist: { "1": "resist" } }, { breaks: [{ kind: "element", id: 2, stages: 1 }] }, 1)).toBe(base);
+    expect(dmg({ elementResist: { "1": "immune" } }, {}, 1)).toBe(0);
+    expect(dmg({ elementResist: { "1": "immune" } }, { breaks: [{ kind: "element", id: null, stages: 3 }] }, 1)).toBeGreaterThan(0);
+  });
+
+  it("タイプブレイク: タイプ耐性を下げて判定する", () => {
+    expect(dmg({ typeResist: { "1": "resist" } }, {}, 12)).toBe(15);
+    expect(dmg({ typeResist: { "1": "resist" } }, { breaks: [{ kind: "type", id: 1, stages: 1 }] }, 12)).toBe(25);
+    expect(dmg({}, { breaks: [{ kind: "type", id: null, stages: 1 }] }, 12)).toBe(50); // 普通 → 弱点
+  });
+
+  it("状態異常ブレイク: 状態異常の耐性を下げて判定する（無効でも効くようになる）", () => {
+    const log = (a: Partial<FighterInput>) => run({ statusResist: { "23": "immune" } }, a, 123, () => 0.1).log[0].join();
+    expect(log({})).not.toContain("麻痺 になった");
+    expect(log({ breaks: [{ kind: "status", id: 23, stages: 3 }] })).toContain("麻痺 になった");
+  });
+
+  it("相手の耐性そのものは変わらない", () => {
+    const t = run({ elementResist: { "1": "resist" } }, { breaks: [{ kind: "element", id: 1, stages: 2 }] }, 1);
+    expect(t.fighters.find((f) => f.key === "e1")!.elementResist).toEqual({ "1": "resist" });
+  });
+});

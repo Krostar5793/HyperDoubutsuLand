@@ -45,6 +45,12 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
       return { ...EMPTY, effect_type: type, stat: null, value: 1, element_id: elements[0]?.id ?? null };
     case "type_resist_step":
       return { ...EMPTY, effect_type: type, stat: null, value: 1, skill_type_id: skillTypes[0]?.id ?? null };
+    case "status_break":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, status_effect_id: resistable(statusEffects)[0]?.id ?? null };
+    case "element_break":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, element_id: elements[0]?.id ?? null };
+    case "type_break":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, skill_type_id: skillTypes[0]?.id ?? null };
     case "skill_mp":
       return { ...EMPTY, effect_type: type, stat: null, mode: "percent", value: 25 };
     case "evasion":
@@ -297,9 +303,10 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-60">にする（種族の耐性より優先。ダメージと追加効果の付与率に効く。吸収・反射は、属性・状態異常の耐性より優先して等倍で吸収・反射する）</span>
               </>
             )}
-            {(p.effect_type === "status_resist_step" || p.effect_type === "element_resist_step" || p.effect_type === "type_resist_step") && (
+            {(p.effect_type === "status_resist_step" || p.effect_type === "element_resist_step" || p.effect_type === "type_resist_step" ||
+              p.effect_type === "status_break" || p.effect_type === "element_break" || p.effect_type === "type_break") && (
               <>
-                {p.effect_type === "status_resist_step" ? (
+                {p.effect_type === "status_resist_step" || p.effect_type === "status_break" ? (
                   <select
                     value={p.status_effect_id ?? ""}
                     onChange={(e) => update(i, { ...p, status_effect_id: e.target.value === "" ? null : Number(e.target.value) })}
@@ -310,7 +317,7 @@ export function PassiveEffectsEditor({
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
-                ) : p.effect_type === "element_resist_step" ? (
+                ) : p.effect_type === "element_resist_step" || p.effect_type === "element_break" ? (
                   <select
                     value={p.element_id ?? ""}
                     onChange={(e) => update(i, { ...p, element_id: e.target.value === "" ? null : Number(e.target.value) })}
@@ -333,19 +340,30 @@ export function PassiveEffectsEditor({
                     ))}
                   </select>
                 )}
-                <span className="text-xs opacity-70">の耐性を</span>
+                <span className="text-xs opacity-70">{p.effect_type.endsWith("_break") ? "について、相手の耐性を" : "の耐性を"}</span>
                 <input
                   type="number"
                   step={1}
+                  min={p.effect_type.endsWith("_break") ? 1 : undefined}
+                  max={p.effect_type.endsWith("_break") ? 6 : undefined}
                   value={Number(p.value ?? 0)}
-                  onChange={(e) => update(i, { ...p, value: Math.trunc(num(e.target.value)) })}
+                  onChange={(e) =>
+                    update(i, { ...p, value: p.effect_type.endsWith("_break") ? Math.min(6, Math.max(1, Math.trunc(num(e.target.value)))) : Math.trunc(num(e.target.value)) })
+                  }
                   className={`${box} w-20`}
                 />
-                <span className="text-xs opacity-70">段階</span>
+                <span className="text-xs opacity-70">{p.effect_type.endsWith("_break") ? "段階低くして判定する" : "段階"}</span>
+                {p.effect_type.endsWith("_break") ? (
+                  <span className="w-full text-xs opacity-60">
+                    この特技を持つモンスターが、特技（「戦う」・追加効果・「攻撃で状態異常」なども）で相手に判定するときだけ、相手の耐性を下げて扱う（相手の耐性そのものは変わらない）。
+                    弱点 → 普通 → 耐性 → 適応 → 無効 の順に下がり、反射・吸収も無効から数えて下がる。耐性低下とは足し算。自分自身には効かない
+                  </span>
+                ) : (
                 <span className="w-full text-xs opacity-60">
                   マイナスで下がる。弱点 → 普通 → 耐性 → 適応 → 無効 の順に動き、無効より上にはならない（超えたぶんは下がる段階を打ち消す。例: 無効+1 に −2 → 適応）。
                   「指定」の耐性があればそこから動かす{p.effect_type === "element_resist_step" ? "（吸収・反射は無効と同じ高さとして数える）" : ""}
                 </span>
+                )}
               </>
             )}
 

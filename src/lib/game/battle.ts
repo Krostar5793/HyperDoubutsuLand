@@ -169,16 +169,35 @@ export type SelfEffects = {
 };
 
 /**
+ * ○○ブレイク（パッシブ特技・装備）: 自分の特技・攻撃で相手に判定するとき、相手の耐性を stages 段階低くして判定する。
+ * kind ごとに id（属性・状態異常・特技のタイプの id。null ならその種類すべて）。いくつも当てはまれば足し算
+ */
+export type ResistBreak = { kind: "element" | "status" | "type"; id: number | null; stages: number };
+
+/** actor のブレイクで、f のその耐性を下げる段階（自分自身には効かない） */
+export function breakOf(
+  actor: Pick<Fighter, "key" | "breaks"> | undefined,
+  f: Pick<Fighter, "key">,
+  kind: ResistBreak["kind"],
+  id: number | string | null | undefined,
+): number {
+  if (!actor?.breaks?.length || actor.key === f.key || id === null || id === undefined) return 0;
+  return actor.breaks.filter((b) => b.kind === kind && (b.id === null || String(b.id) === String(id))).reduce((n, b) => n + b.stages, 0);
+}
+
+/**
  * 特技のタイプへの耐性の倍率（ダメージと、ステータスダウンの付与率にかける）。タイプなしなら 1。
  * 段階は 弱点・普通・耐性・適応・無効（倍率は Resistance_Levels）
  */
 export function typeFactor(
   s: Pick<BattleState, "resistance" | "statusEffects">,
-  target: Pick<Fighter, "typeResist" | "ailments">,
+  target: Pick<Fighter, "typeResist" | "ailments" | "key">,
   skill: SkillDef,
+  /** 使う側（タイプブレイクのぶん下げる） */
+  actor?: Pick<Fighter, "key" | "breaks">,
 ): number {
   if (skill.typeId === null || skill.typeId === undefined) return 1;
-  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target));
+  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
@@ -186,11 +205,13 @@ export function typeFactor(
 /** その特技のタイプへの耐性（耐性低下込み）。タイプなしなら null */
 export function typeLevelOf(
   s: Pick<BattleState, "statusEffects">,
-  target: Pick<Fighter, "typeResist" | "ailments">,
+  target: Pick<Fighter, "typeResist" | "ailments" | "key">,
   skill: Pick<SkillDef, "typeId">,
+  /** 使う側（タイプブレイクのぶん下げる） */
+  actor?: Pick<Fighter, "key" | "breaks">,
 ): ResistanceLevelCode | null {
   if (skill.typeId === null || skill.typeId === undefined) return null;
-  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target));
+  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
 }
 
 /** 特技のタイプが吸収・反射なら、属性・状態異常の耐性より優先する（等倍で吸収・反射） */
@@ -394,6 +415,8 @@ export type Fighter = {
   statusTriggers?: StatusTrigger[];
   /** パッシブ特技・装備のカウンター（最初に当てはまる 1 つだけ発動） */
   counters?: CounterDef[];
+  /** パッシブ特技・装備の「○○ブレイク」: 自分が効果を与えるとき、相手の耐性を下げて判定する */
+  breaks?: ResistBreak[];
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
@@ -1433,7 +1456,7 @@ function applySkillTo(
     }
     if (target.defending) base *= BATTLE.defendMultiplier;
     // 特技のタイプへの耐性（無効なら効かない）
-    const tf = typeFactor(s, target, skill);
+    const tf = typeFactor(s, target, skill, actor);
     if (tf === 0) {
       log.push(`${target.name} には効かない！`);
       log.fx({ kind: "resist", target: target.key });
@@ -1445,9 +1468,9 @@ function applySkillTo(
     // 特技のタイプが吸収・反射なら、そちらを優先する（属性の倍率はかけず、等倍で吸収・反射する）。
     // 跳ね返った先（自分・とばっちり）は、ほかの反射と同じく、それぞれの耐性で判定する
     const level = (f: Fighter): ResistanceLevelCode => {
-      const t = typeLevelOf(s, f, skill);
+      const t = typeLevelOf(s, f, skill, actor);
       if (typeOverrides(t)) return t;
-      return shiftResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistShiftOf(s, f));
+      return shiftResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistShiftOf(s, f) - breakOf(actor, f, "element", el));
     };
     let landed = false;
     const noWake = inducesSleep(s, actor, skill);
@@ -1487,13 +1510,13 @@ function applySkillTo(
       continue;
     }
     // パッシブ特技で付与率が上がる（100% まで）。特技のタイプへの耐性のぶん下がる
-    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill);
+    const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill, actor);
     // 特技のタイプが反射なら反射、吸収なら無効（状態異常は吸収できない）。そうでなければ状態異常への耐性
     const statusLevel = (f: Fighter): ResistanceLevelCode => {
-      const t = typeLevelOf(s, f, skill);
+      const t = typeLevelOf(s, f, skill, actor);
       if (t === "reflect") return "reflect";
       if (t === "absorb") return "immune";
-      return statusResistOf(s, f, def);
+      return statusResistOf(s, f, def, actor);
     };
     applyHit(s, actor, target, "status", chance / 100, statusLevel, log, random, (f, r) => {
       if (random() >= r.amount) {
@@ -1520,10 +1543,10 @@ function applySkillTo(
   applyBuffs(s, target, skill, log, random);
 }
 
-/** f のその状態異常への耐性（耐性低下のぶん下がる）。耐性なしの状態異常は、いつも普通 */
-function statusResistOf(s: BattleState, f: Fighter, def: StatusEffectDef): ResistanceLevelCode {
+/** f のその状態異常への耐性（耐性低下・かける側の状態異常ブレイクのぶん下がる）。耐性なしの状態異常は、いつも普通 */
+function statusResistOf(s: BattleState, f: Fighter, def: StatusEffectDef, giver?: Fighter): ResistanceLevelCode {
   if (def.hasResist === false) return "normal";
-  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f));
+  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id));
 }
 
 /** そのきっかけ（攻撃 / 反撃）の効果が、この特技に当てはまるか（タイプなしの効果はすべての攻撃。「戦う」はタイプなし） */
@@ -1583,7 +1606,7 @@ export function counterPower(c: CounterDef, skill: Pick<SkillDef, "power">, rand
 function inflictStatus(s: BattleState, giver: Fighter, recipient: Fighter, t: StatusTrigger, log: Recorder, random: () => number) {
   const def = s.statusEffects[t.statusId];
   if (!def) return;
-  const statusLevel = (f: Fighter): ResistanceLevelCode => statusResistOf(s, f, def);
+  const statusLevel = (f: Fighter): ResistanceLevelCode => statusResistOf(s, f, def, giver);
   applyHit(s, giver, recipient, "status", Math.min(100, Math.max(0, t.chance)) / 100, statusLevel, log, random, (f, r) => {
     if (f.fainted) return;
     if (random() >= r.amount) return; // 付与率で外れたときは、何も出さない（毎回の攻撃で出ると多すぎる）
@@ -1883,10 +1906,11 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
   base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
-  const t = typeLevelOf(s, target, skill);
+  const t = typeLevelOf(s, target, skill, actor);
   if (typeOverrides(t)) return base * resistFactor(s, t);
-  const level = skill.element_id === null ? "normal" : (target.elementResist[String(skill.element_id)] ?? "normal");
-  return base * resistFactor(s, level) * typeFactor(s, target, skill);
+  const el = skill.element_id === null ? null : String(skill.element_id);
+  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el));
+  return base * resistFactor(s, level) * typeFactor(s, target, skill, actor);
 }
 
 /** 特技を 1 体に使ったときの価値の内訳（与えるダメージ・回復量・ステータスアップ・ステータスダウンの見込み。命中率込み） */
@@ -1922,13 +1946,13 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
       const def = s.statusEffects[eff.status_effect_id];
       if (!def) continue;
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) / 100;
-      const typeLevel = typeLevelOf(s, target, skill);
+      const typeLevel = typeLevelOf(s, target, skill, actor);
       const factor =
         typeLevel === "reflect"
           ? resistFactor(s, "reflect")
           : typeLevel === "absorb"
             ? 0
-            : resistFactor(s, statusResistOf(s, target, def)) * typeFactor(s, target, skill);
+            : resistFactor(s, statusResistOf(s, target, def, actor)) * typeFactor(s, target, skill, actor);
       if (def.effect_type === "stat_down" && def.stat) {
         if (target.downs[def.stat] >= BATTLE.maxDownStages) continue;
         const stages = Math.min(BATTLE.maxDownStages - target.downs[def.stat], (def.stages ?? 1) * Math.min(hits, BATTLE.maxDownStages));

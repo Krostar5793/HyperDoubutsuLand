@@ -3,6 +3,7 @@ import {
   accuracyBonus,
   applyPassiveResist,
   applyPassiveStats,
+  breaksOf,
   chanceBonus,
   critBonus,
   damageTakenRateOf,
@@ -341,5 +342,26 @@ describe("攻撃で状態異常・反撃で状態異常", () => {
     const names = { statusEffects: { "40": "毒" }, skillTypes: { "1": "打撃" } };
     expect(describePassive(rows[0], names)).toBe("打撃タイプの特技が当たった相手に 30% で毒");
     expect(describePassive({ ...rows[1], value: 20 }, names)).toBe("攻撃（「戦う」も含む）で攻撃してきた相手に 20% で毒");
+  });
+});
+
+describe("○○ブレイク", () => {
+  it("段階（整数）で集め、空の対象はすべて。0 以下は無視", () => {
+    expect(
+      breaksOf([
+        row({ effect_type: "element_break", element_id: 1, value: 2 }),
+        row({ effect_type: "status_break", status_effect_id: null, value: 1.7 }),
+        row({ effect_type: "type_break", skill_type_id: 3, value: 1 }),
+        row({ effect_type: "element_break", element_id: 2, value: 0 }),
+      ]),
+    ).toEqual([
+      { kind: "element", id: 1, stages: 2 },
+      { kind: "status", id: null, stages: 1 },
+      { kind: "type", id: 3, stages: 1 },
+    ]);
+  });
+  it("説明", () => {
+    expect(describePassive(row({ effect_type: "element_break", element_id: 1, value: 2 }), { elements: { "1": "炎" } })).toContain("炎属性ブレイク");
+    expect(describePassive(row({ effect_type: "type_break", value: 1 }), {})).toContain("すべてのタイプブレイク");
   });
 });

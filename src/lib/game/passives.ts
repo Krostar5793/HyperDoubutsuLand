@@ -141,6 +141,22 @@ export function countersOf(passives: PassiveRow[]): { typeId: number | null; mod
     }));
 }
 
+/**
+ * ○○ブレイク（element_break / status_break / type_break）: 自分の特技・攻撃で相手に判定するとき、相手の耐性を value 段階低くする。
+ * 対象の id（属性・状態異常・タイプ）が空ならその種類すべて
+ */
+type Break = { kind: "element" | "status" | "type"; id: number | null; stages: number };
+export function breaksOf(passives: PassiveRow[]): Break[] {
+  return passives.flatMap((p): Break[] => {
+    const stages = Math.max(0, Math.trunc(num(p.value)));
+    if (!stages) return [];
+    if (p.effect_type === "element_break") return [{ kind: "element", id: p.element_id, stages }];
+    if (p.effect_type === "status_break") return [{ kind: "status", id: p.status_effect_id, stages }];
+    if (p.effect_type === "type_break") return [{ kind: "type", id: p.skill_type_id ?? null, stages }];
+    return [];
+  });
+}
+
 /** 生き残る（endure）: 最初の 1 つの「生き残る状態」の id（なければ null）。発動は 1 回の戦闘で 1 回まで */
 export function endureStatusOf(passives: PassiveRow[]): number | null {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
@@ -501,6 +517,9 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   status_resist_step: "状態異常への耐性（段階）",
   type_resist: "特技のタイプへの耐性（指定）",
   type_resist_step: "特技のタイプへの耐性（段階）",
+  element_break: "属性ブレイク（相手の属性耐性を下げて判定）",
+  status_break: "状態異常ブレイク（相手の状態異常耐性を下げて判定）",
+  type_break: "タイプブレイク（相手のタイプ耐性を下げて判定）",
   skill_mp: "消費MPの増減",
   skill_power: "威力の変化",
   skill_chance: "特技の追加効果が付きやすくなる",
@@ -541,7 +560,7 @@ export function describePassive(
       ? `「${names.skills?.[p.target_skill_id] ?? `特技#${p.target_skill_id}`}」`
       : p.target_element_id !== null
         ? `${names.elements?.[p.target_element_id] ?? "？"}属性の特技`
-        : p.skill_type_id != null && p.effect_type !== "type_resist" && p.effect_type !== "type_resist_step"
+        : p.skill_type_id != null && p.effect_type !== "type_resist" && p.effect_type !== "type_resist_step" && p.effect_type !== "type_break"
           ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプの特技`
         : p.target_category === "fight"
           ? "「戦う」（通常攻撃）"
@@ -564,6 +583,12 @@ export function describePassive(
       return `${p.element_id !== null ? `${names.elements?.[p.element_id] ?? "？"}属性` : "すべての属性"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "type_resist_step":
       return `${p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプ` : "すべてのタイプ"}への耐性 ${sign(Math.trunc(v))}段階`;
+    case "element_break":
+      return `${p.element_id !== null ? `${names.elements?.[p.element_id] ?? "？"}属性` : "すべての属性"}ブレイク（自分の特技で、相手のその耐性を ${Math.trunc(v)} 段階低くして判定）`;
+    case "status_break":
+      return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}ブレイク（自分の特技で、相手のその耐性を ${Math.trunc(v)} 段階低くして判定）`;
+    case "type_break":
+      return `${p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプ` : "すべてのタイプ"}ブレイク（自分の特技で、相手のその耐性を ${Math.trunc(v)} 段階低くして判定）`;
     case "skill_mp":
       return `${target}の消費 MP ${p.mode === "percent" ? `${Math.abs(v)}% ${v < 0 ? "増" : "減"}` : v < 0 ? `+${-v}` : `−${v}`}`;
     case "skill_power":
