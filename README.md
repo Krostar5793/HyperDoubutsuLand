@@ -425,6 +425,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 | `farm_expand` | 農園の区画を増やす（50 区画まで） | アイテム画面（探索していないとき） | `effect_value` = 増やす数 |
 | `egg` | モンスターのタマゴ（下の「マイハウス」の預り所）。預り所に置くと `egg_hatch_minutes` 分でふ化し、`egg_species_id` の種族か、`egg_rank` のランクの「通常合成で生まれるモンスター」（`Monster_Species.fusion_selectable = true`）から等確率で 1 匹が生まれる（Lv `egg_level`。控えがいっぱいなら保管庫。入手経路 `source = egg`） | マイハウスの預り所（`incubate_egg` → `hatch_collect`） | `egg_species_id` か `egg_rank`、`egg_level`、`egg_hatch_minutes`（初期値 60） |
 | `explore_skip` | 探索スキップチケット（クリア済みのエリアを一気に終わらせる） | 探索のエリア一覧の「スキップ」 | 値なし |
+| `skill_learn` | 特技を覚える。選んだモンスターに `learn_skill_id` の特技を覚えさせる（1 個消費）。特技の枠（枠の消費 `Skills.slot_cost` の合計 ≤ サイズの枠）が足りなければ、覚えている特技を選んで忘れさせる（新しい特技は最初に忘れた特技の場所に入る）。個体の特技がまだなければ図鑑の特技を写してから変える。覚えている特技・預り所のモンスターには使えない | アイテム画面の「覚えさせる」（`learn_skill_from_item(p_item_id, p_monster_id, p_forget_slots)`） | `learn_skill_id` |
 
 - 使える場所の列（`usable_in_battle` / `usable_in_explore` / `usable_in_field`）は、アイテムエディタが効果の種類から自動で決めます。
 - ステータスアップの「ターン数」は、使ったターンを含みます（3 ターンなら、使ったターンと次の 2 ターン）。同じステータスに重ねて使うと、段階は足し算（最大 4）、残りターンは長い方になります。

@@ -4,7 +4,7 @@ import type { DownStat, ItemEffect } from "./battle";
  * アイテムの効果（DB の Items の行 → ゲームで使う形）。画面とサーバーの両方で使う
  */
 
-export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost" | "dish" | "seed" | "farm_expand" | "explore_skip" | "egg";
+export type ItemEffectType = "none" | "recruit_boost" | "box_expand" | "heal_hp" | "heal_mp" | "stat_up" | "cure" | "exp_boost" | "dish" | "seed" | "farm_expand" | "explore_skip" | "egg" | "skill_learn";
 
 export type ItemRow = {
   effect_type: string;
@@ -28,6 +28,9 @@ export type ItemRow = {
   egg_species_id?: number | null;
   egg_species?: { name: string } | null;
   egg_hatch_minutes?: number | null;
+  /** 特技を覚える: 覚えさせる特技 */
+  learn_skill_id?: number | null;
+  learn_skill?: { name: string | null } | null;
 };
 
 /** 育つ時間の表示（90 → 1 時間 30 分） */
@@ -106,6 +109,10 @@ export function describeItemEffect(row: ItemRow): string {
         ? `マイハウスの預り所に置くと、${time}でふ化して、ランク ${row.egg_rank} の通常合成で生まれるモンスターの中から 1 匹が生まれる（Lv${row.egg_level ?? 1}）`
         : "モンスターのタマゴ（生まれるモンスターが未設定）";
     }
+    case "skill_learn":
+      return row.learn_skill_id
+        ? `モンスターに「${row.learn_skill?.name ?? "？"}」を覚えさせる（アイテム画面の「覚えさせる」から。枠が足りなければ特技を忘れさせる）`
+        : "特技を覚えるアイテム（特技が未設定）";
     case "explore_skip":
       return "クリアしたことのあるエリアを、探索の画面の「スキップ」で一気に終わらせる（1 回で 1 枚。戦闘はすべて勝ちになる）";
     default:

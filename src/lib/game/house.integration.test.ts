@@ -180,4 +180,51 @@ run("マイハウス（結合テスト）", () => {
     expect(ok(await db.from("Items").select("id").eq("egg_species_id", dragon.id))).toHaveLength(1);
     ok(await player.rpc("release_monster", { p_monster_id: a }));
   });
+  it("特技を覚えるアイテム: 空きの枠に覚える。枠が足りなければ選んだ特技を忘れさせて覚え、アイテムを 1 個使う", async () => {
+    const sp = ok(
+      await db.from("Monster_Species").insert({ name: "テスト特技ドラゴン", rank: "D", hp: 100, mp: 10, atk: 50, def: 50, int: 50, spd: 50 }).select("id").single(),
+    )!.id;
+    const slots = ok(await db.rpc("skill_slots_for_species", { p_species_id: sp })) as number;
+    const sk = ok(
+      await db
+        .from("Skills")
+        .insert(Array.from({ length: slots + 1 }, (_, i) => ({ name: `テスト技${i + 1}`, slot_cost: i === slots ? 2 : 1 })))
+        .select("id")
+        .order("id"),
+    )!.map((r) => r.id);
+    // 図鑑の特技: 1, 2
+    ok(await db.from("Species_Skills").insert([{ species_id: sp, slot: 1, skill_id: sk[0] }, { species_id: sp, slot: 2, skill_id: sk[1] }]));
+    const mon = (ok(await db.rpc("grant_monster", { p_owner_id: userId, p_species_id: sp, p_level: 3, p_source: "test" })) as { monster_id: string }[])[0].monster_id;
+    const book = async (skill: number) => {
+      const id = ok(await db.from("Items").insert({ name: `テストの書${skill}`, effect_type: "skill_learn", learn_skill_id: skill }).select("id").single())!.id;
+      ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: id, p_quantity: 2 }));
+      return id;
+    };
+    const learn = (item: number, forget: number[] = []) => player.rpc("learn_skill_from_item", { p_item_id: item, p_monster_id: mon, p_forget_slots: forget });
+    const skills = async () => ok(await db.from("Monster_Skills").select("slot, skill_id").eq("monster_id", mon).order("slot"))!.map((r) => r.skill_id);
+
+    expect((await learn(ids["テストにんじん"])).error?.message).toContain("特技を覚えるアイテムではありません");
+    // 空きの枠に覚える（図鑑の特技を写してから足す）
+    const b3 = await book(sk[2]);
+    expect(ok(await learn(b3))).toMatchObject({ skill_name: "テスト技3", forgot_names: [] });
+    expect(await skills()).toEqual([sk[0], sk[1], sk[2]]);
+    expect(await qty(b3)).toBe(1);
+    expect((await learn(b3)).error?.message).toContain("もう覚えています");
+    // 枠をいっぱいにする
+    for (let i = 3; i < slots; i++) ok(await learn(await book(sk[i])));
+    expect(await skills()).toHaveLength(slots);
+    // 枠 2 の特技: 1 つ忘れても足りない → 2 つ忘れさせて覚える（最初に忘れた特技の場所に入る）
+    const big = await book(sk[slots]);
+    expect((await learn(big)).error?.message).toContain("忘れさせる特技を選んでください");
+    expect((await learn(big, [2])).error?.message).toContain("あと 1 枠");
+    expect(ok(await learn(big, [2, 4]))).toMatchObject({ skill_name: `テスト技${slots + 1}`, forgot_names: ["テスト技2", "テスト技4"] });
+    const after = await skills();
+    expect(after[1]).toBe(sk[slots]);
+    expect(after).not.toContain(sk[1]);
+    expect(after).not.toContain(sk[3]);
+    expect(await qty(big)).toBe(1);
+    // 預り所のモンスターには使えない
+    ok(await db.from("Player_Monsters").update({ in_daycare: true }).eq("id", mon));
+    expect((await learn(await book(sk[1]))).error?.message).toContain("預り所");
+  });
 });

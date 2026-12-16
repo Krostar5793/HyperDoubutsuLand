@@ -122,6 +122,12 @@ const EFFECTS: Record<
     battle: false,
     field: false,
   },
+  skill_learn: {
+    label: "特技を覚える",
+    help: "アイテム画面の「覚えさせる」から使う。選んだモンスターに、決めた特技を覚えさせる（1 個消費）。特技の枠（サイズで決まる。特技ごとの枠の消費の合計）が足りなければ、覚えている特技を選んで忘れさせる。すでに覚えている特技や、預り所にいるモンスターには使えない。",
+    battle: false,
+    field: false,
+  },
   explore_skip: {
     label: "探索スキップチケット",
     help: "探索の画面で、クリアしたことのあるエリアの「スキップ」に使う。1 枚で探索 1 回を最後まで一気に進め、戦闘はパーティに関係なくすべて勝ちになる。",
@@ -163,6 +169,7 @@ const NEW_ITEM: EditorItem = {
   egg_level: 1,
   egg_species_id: null,
   egg_hatch_minutes: 60,
+  learn_skill_id: null,
   dishEffects: [],
   ingredients: [],
   fusionRanks: [],
@@ -214,6 +221,8 @@ export type EffectRefs = {
   eggSpecies: Record<string, string[]>;
   /** 種族を決めたタマゴに選べる種族（すべて） */
   species: Named[];
+  /** 特技を覚えるアイテムで選べる特技（パッシブ特技も含む） */
+  learnSkills?: (Named & { passive: boolean; slotCost: number })[];
 };
 
 export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks: { code: string; itemId: number | null }[]; refs: EffectRefs }) {
@@ -251,6 +260,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
             seed_grow_minutes: type === "seed" ? (d.seed_grow_minutes ?? 60) : d.seed_grow_minutes,
             seed_min_quantity: type === "seed" ? (d.seed_min_quantity ?? 1) : d.seed_min_quantity,
             seed_max_quantity: type === "seed" ? (d.seed_max_quantity ?? 3) : d.seed_max_quantity,
+            learn_skill_id: type === "skill_learn" ? (d.learn_skill_id ?? refs.learnSkills?.[0]?.id ?? null) : d.learn_skill_id,
             egg_rank: type === "egg" && !d.egg_species_id ? (d.egg_rank ?? ranks[ranks.length - 1]?.code ?? null) : d.egg_rank,
             usable_in_battle: EFFECTS[type].battle,
             usable_in_field: EFFECTS[type].field,
@@ -307,7 +317,9 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
       egg_level: draft.egg_level,
       egg_species_id: draft.egg_species_id,
       egg_hatch_minutes: draft.egg_hatch_minutes,
+      learn_skill_id: draft.effect_type === "skill_learn" ? draft.learn_skill_id : null,
     };
+    if (draft.effect_type === "skill_learn" && !draft.learn_skill_id) return setMessage({ text: "覚えさせる特技を決めてください", error: true });
     if (draft.effect_type === "egg" && !draft.egg_rank && !draft.egg_species_id)
       return setMessage({ text: "タマゴは、生まれるモンスター（ランクか種族）を決めてください", error: true });
     if (draft.effect_type === "seed" && (!draft.seed_crop_item_id || !draft.seed_grow_minutes))
@@ -527,7 +539,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                 </div>
               )}
               <p className="text-xs opacity-70">{effect.help.replace("○", String(draft.effect_value ?? "○"))}</p>
-              {draft.effect_type !== "none" && <p className="text-xs">→ {describeItemEffect(draft)}</p>}
+              {draft.effect_type !== "none" && <p className="text-xs">→ {describeItemEffect({ ...draft, learn_skill: { name: refs.learnSkills?.find((k) => k.id === draft.learn_skill_id)?.name ?? "？" } })}</p>}
               <p className="text-xs">
                 使える場所:{" "}
                 {[
@@ -651,6 +663,22 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                     />
                   </label>
                 </div>
+              </section>
+            )}
+
+            {draft.effect_type === "skill_learn" && (
+              <section className="space-y-2 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
+                <h3 className="font-semibold">覚えさせる特技</h3>
+                <select value={draft.learn_skill_id ?? ""} onChange={(e) => set("learn_skill_id", e.target.value ? Number(e.target.value) : null)} className={input}>
+                  <option value="">（選ぶ）</option>
+                  {(refs.learnSkills ?? []).map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                      {k.passive ? "（パッシブ）" : ""}
+                      {k.slotCost !== 1 ? `［枠 ${k.slotCost}］` : ""}
+                    </option>
+                  ))}
+                </select>
               </section>
             )}
 

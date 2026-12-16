@@ -21,7 +21,7 @@ export default function ItemsAdminPage() {
       // 料理の効果・材料と、効果の編集に使う名前
       supabase.from("Dish_Effects").select("*").order("sort_order"),
       supabase.from("Dish_Ingredients").select("*"),
-      supabase.from("Skills").select("id, name, category").order("id"),
+      supabase.from("Skills").select("id, name, category, slot_cost").order("id"),
       supabase.from("Elements").select("id, name").order("id"),
       supabase.from("Status_Effects").select("id, name, effect_type, has_resist").order("id"),
       supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
@@ -59,6 +59,7 @@ export default function ItemsAdminPage() {
         egg_level: i.egg_level,
         egg_species_id: i.egg_species_id,
         egg_hatch_minutes: i.egg_hatch_minutes,
+        learn_skill_id: i.learn_skill_id,
         dishEffects: (dishEffects ?? [])
           .filter((x) => x.item_id === i.id)
           .map((x) => ({
@@ -113,6 +114,7 @@ export default function ItemsAdminPage() {
               return m;
             }, {}),
             species: (species ?? []).map((s) => ({ id: s.id, name: s.name })),
+            learnSkills: (skills ?? []).map((k) => ({ id: k.id, name: k.name ?? `#${k.id}`, passive: k.category === "passive", slotCost: k.slot_cost })),
           }}
         />
       </div>

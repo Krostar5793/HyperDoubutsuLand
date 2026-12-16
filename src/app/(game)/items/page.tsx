@@ -8,6 +8,7 @@ import { describeItemEffect } from "@/lib/game/items";
 import { publicImageUrl } from "@/lib/game/storage";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { UseItemButton } from "./UseItemButton";
+import { LearnSkillButton } from "./LearnSkillButton";
 import { OwnedEquipments } from "./OwnedEquipments";
 
 /** 未開封の宝箱。開けたあとも、画面を移動するまでは開いた宝箱として残す */
@@ -30,7 +31,7 @@ function ItemsPageContent() {
       supabase
         .from("Player_Items")
         .select(
-          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_level, egg_species_id, egg_hatch_minutes, egg_species:Monster_Species!Items_egg_species_id_fkey(name))",
+          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_level, egg_species_id, egg_hatch_minutes, learn_skill_id, egg_species:Monster_Species!Items_egg_species_id_fkey(name), learn_skill:Skills!Items_learn_skill_id_fkey(name))",
         )
         .eq("owner_id", user.id)
         .gt("quantity", 0)
@@ -94,6 +95,7 @@ function ItemsPageContent() {
                           )}
                         </div>
                         {o.item.usable_in_field && <UseItemButton itemId={o.item.id} name={o.item.name} />}
+                        {o.item.effect_type === "skill_learn" && <LearnSkillButton itemId={o.item.id} skillId={o.item.learn_skill_id} />}
                       </li>
                     ) : null,
                   )}

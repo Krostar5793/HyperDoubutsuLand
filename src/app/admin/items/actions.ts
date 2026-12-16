@@ -36,6 +36,8 @@ export type ItemPayload = {
   egg_level: number;
   egg_species_id: number | null;
   egg_hatch_minutes: number;
+  /** 特技を覚える: 覚えさせる特技 */
+  learn_skill_id: number | null;
 };
 
 export type IngredientPayload = { item_id: number; quantity: number };
