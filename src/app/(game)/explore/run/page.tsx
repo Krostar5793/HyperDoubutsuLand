@@ -7,6 +7,7 @@ import type { BattleState } from "@/lib/game/battle";
 import type { StepEvent } from "@/lib/game/explore";
 import { loadAreaScenes, loadPlayerName, loadTriggerScenes, SCENE_TRIGGERS } from "@/lib/game/scenes";
 import { loadGuides, starterOptionsForView } from "@/lib/game/tutorial-data";
+import { cachedMaster } from "@/lib/master-cache";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { loadScreenLayoutCached } from "@/lib/ui/load";
 import type { SkipResult } from "@/lib/game/expedition";
@@ -36,9 +37,9 @@ function ExpeditionPageContent() {
       // 探索スキップ: リザルト画面だけ（もう一度スキップする用に、チケットの枚数も）
       if (exp.skipped) {
         const [{ data: species }, { data: items }, { data: currencies }, { data: tickets }] = await Promise.all([
-          supabase.from("Monster_Species").select("id, name"),
-          supabase.from("Items").select("id, name"),
-          supabase.from("Currencies").select("code, short_name"),
+          cachedMaster("species-names", () => supabase.from("Monster_Species").select("id, name")),
+          cachedMaster("item-names", () => supabase.from("Items").select("id, name")),
+          cachedMaster("currency-names", () => supabase.from("Currencies").select("code, short_name")),
           supabase.from("Player_Items").select("quantity, item:Items!inner(effect_type)").eq("owner_id", user.id).eq("item.effect_type", "explore_skip"),
         ]);
         return {
@@ -63,9 +64,9 @@ function ExpeditionPageContent() {
       const [{ count: totalSquares }, { data: species }, { data: items }, { data: currencies }, { data: battle }, runItems] =
         await Promise.all([
           supabase.from("Area_Squares").select("position", { count: "exact", head: true }).eq("area_id", area.id),
-          supabase.from("Monster_Species").select("id, name"),
-          supabase.from("Items").select("id, name"),
-          supabase.from("Currencies").select("code, short_name"),
+          cachedMaster("species-names", () => supabase.from("Monster_Species").select("id, name")),
+          cachedMaster("item-names", () => supabase.from("Items").select("id, name")),
+          cachedMaster("currency-names", () => supabase.from("Currencies").select("code, short_name")),
           exp.battle_id ? supabase.from("Battles").select("id, state").eq("id", exp.battle_id).maybeSingle() : Promise.resolve({ data: null }),
           // 戦闘・探索のポーズ中に使えるアイテム
           loadRunItems(),
@@ -90,6 +91,8 @@ function ExpeditionPageContent() {
       };
     },
     [idParam],
+    // 進行中の表示は ExpeditionRunner が持つので、戦闘のあとなどに裏で全部を読み直さない（通信を減らす）
+    { followChanges: false },
   );
 
   return (

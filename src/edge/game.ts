@@ -18,6 +18,8 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  // 事前確認（OPTIONS）の結果をブラウザに覚えてもらい、毎回の往復を減らす（ブラウザごとの上限まで）
+  "Access-Control-Max-Age": "86400",
 };
 
 /**
@@ -35,6 +37,17 @@ function envKey(legacy: string, keys: string): string | undefined {
   }
 }
 
+/**
+ * 本人確認用のクライアント（関数が温まっている間は使い回す）。
+ * ログインのトークンが非対称鍵（ES256 など）で署名されていれば、公開鍵（JWKS。取得したら覚えておく）で
+ * この場で確かめるので、毎回 Auth サーバーに問い合わせなくてよい（対称鍵なら従来どおり問い合わせる）
+ */
+let authClient: ReturnType<typeof createClient> | null = null;
+function authOf(url: string, anonKey: string) {
+  authClient ??= createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  return authClient;
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -50,21 +63,22 @@ Deno.serve(async (req) => {
   // 本人確認（ゲストも含む）
   const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "ログインしてください" }, 401);
-  const auth = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await auth.auth.getUser(token);
-  if (error || !data.user) return json({ error: "ログインしてください" }, 401);
-
-  let body: { action?: unknown; args?: unknown };
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "リクエストが不正です" }, 400);
-  }
+  // 本人確認と、リクエストの本文の読み込みは同時に進める
+  const [claims, body] = await Promise.all([
+    authOf(url, anonKey).auth.getClaims(token),
+    req.json().then(
+      (b: { action?: unknown; args?: unknown }) => b,
+      () => null,
+    ),
+  ]);
+  const userId = claims.error ? null : claims.data?.claims.sub;
+  if (!userId) return json({ error: "ログインしてください" }, 401);
+  if (!body) return json({ error: "リクエストが不正です" }, 400);
   if (typeof body.action !== "string") return json({ error: "action がありません" }, 400);
 
   const admin = createClient<Database>(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   try {
-    const result = await handleGameAction(admin, data.user.id, body.action, (body.args ?? {}) as Record<string, unknown>, {
+    const result = await handleGameAction(admin, userId, body.action, (body.args ?? {}) as Record<string, unknown>, {
       allowDev: Deno.env.get("ALLOW_DEV_ACTIONS") === "true",
     });
     return json({ result: result ?? {} });

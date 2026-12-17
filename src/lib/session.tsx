@@ -3,6 +3,7 @@
 import type { User } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { clearMasterCache } from "@/lib/master-cache";
 import { createClient } from "@/lib/supabase/client";
 
 /**
@@ -26,6 +27,8 @@ const Ctx = createContext<Session | null>(null);
 // どこからでも「データが変わった」と知らせるための仕組み（Server Action の revalidatePath の代わり）
 const listeners = new Set<() => void>();
 export function notifyChanged() {
+  // 管理画面で変えたものは、ゲームの決まり（マスターデータ）かもしれないので、覚えている分を捨てる
+  if (typeof window !== "undefined" && window.location.pathname.startsWith("/admin")) clearMasterCache();
   for (const l of listeners) l();
 }
 
@@ -46,7 +49,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [supabase, router]);
 
   useEffect(() => {
-    reloadUser();
+    // まず端末に保存されたログイン情報ですぐに表示を始め（通信を待たない）、本当に有効かは裏で確かめる。
+    // データの保護は DB 側（RLS・DB 関数・Edge Function）で行っているので、先に表示しても安全
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      const local = data.session?.user;
+      if (local) setUser((u) => u ?? local);
+      const { data: checked } = await supabase.auth.getUser();
+      if (!checked.user) {
+        router.replace("/login");
+        return;
+      }
+      // 同じユーザーなら入れ替えない（入れ替えると、すべての画面が読み直しになる）
+      setUser((u) => (u && u.id === checked.user!.id ? u : checked.user));
+    })();
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") router.replace("/login");
     });
@@ -75,8 +91,11 @@ export function useSession(): Session {
 export function useLoad<T>(
   loader: (supabase: Supabase, user: User) => Promise<T>,
   deps: unknown[] = [],
+  /** followChanges: false にすると、notifyChanged() では読み直さない（最初の値だけを使う画面用） */
+  options: { followChanges?: boolean } = {},
 ): { data: T | undefined; error: string | null; reload: () => void } {
-  const { supabase, user, version } = useSession();
+  const { supabase, user, version: latest } = useSession();
+  const version = options.followChanges === false ? 0 : latest;
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);

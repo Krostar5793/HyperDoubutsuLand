@@ -1,5 +1,6 @@
 "use client";
 
+import { cachedMaster } from "@/lib/master-cache";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { BattleState } from "@/lib/game/battle";
@@ -168,11 +169,13 @@ export function ExpeditionRunner({
     const species = [...new Set(battle.state.fighters.filter((f) => f.side === "enemy").map((f) => f.speciesId))];
     (async () => {
       const supabase = createClient();
-      const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) return;
+      // 端末に保存されたログイン情報から（通信しない）
+      const { data: auth } = await supabase.auth.getSession();
+      const userId = auth.session?.user.id;
+      if (!userId) return;
       const [ranks, owned] = await Promise.all([
-        supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
-        supabase.from("Player_Monsters").select("species_id").eq("owner_id", auth.user.id).in("species_id", species),
+        cachedMaster("ranks", () => supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate")),
+        supabase.from("Player_Monsters").select("species_id").eq("owner_id", userId).in("species_id", species),
       ]);
       if (!live || ranks.error || owned.error) return;
       setRecruit({ battleId, ranks: toRankTable(ranks.data as RankData[]), owned: new Set(owned.data.map((m) => m.species_id)) });
@@ -213,7 +216,8 @@ export function ExpeditionRunner({
       setPosition(r.position);
       if (r.finish) setStatus(r.finish);
       if (r.battleId) {
-        const b = await loadBattleAction(r.battleId);
+        // 戦闘の状態は進んだ結果と一緒に届く（届かなければ読み直す）
+        const b = r.battleState ? { state: r.battleState, error: undefined } : await loadBattleAction(r.battleId);
         if (b.state) {
           setBattle({ id: r.battleId, state: b.state });
           showGuides("battle");

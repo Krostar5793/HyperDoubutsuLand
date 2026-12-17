@@ -195,7 +195,12 @@ type Unit = {
 /** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
 async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInput[]> {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
+  // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）。ほかの読み込みと同時に進める
+  const unitSkillsP = loadUnitSkills(
+    supabase,
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds })),
+  );
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     // 耐性なしの状態異常は「すべて」の対象にしない
     supabase.from("Status_Effects").select("id").eq("has_resist", true),
@@ -203,17 +208,13 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
     supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
     supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+    unitSkillsP,
   ]);
   // 耐性の段階変化で「すべて」を対象にするときの id
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   const allElementIds = rows(elementIdRows).map((r) => r.id);
   const allTypeIds = rows(typeIdRows).map((r) => r.id);
   const ranks = toRankTable(rows(rankRows) as RankData[]);
-  // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）
-  const unitSkills = await loadUnitSkills(
-    supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds })),
-  );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId)!;
     const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC }, ranks);
@@ -330,6 +331,8 @@ export async function buildBattle(
   carried: Record<string, { hp: number; mp: number }>,
   dish: Dish | null = null,
 ): Promise<BattleState> {
+  // 手動で入れ替えるかの設定は、ほかと同時に読んでおく
+  const manualP = manualReplaceOf(supabase, userId);
   const party = rows(
     await supabase
       .from("Player_Monsters")
@@ -373,7 +376,7 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP } });
   // ボスのセリフ（空のセリフは出さない）
   const lines: BossLine[] = enemies.flatMap((e) =>
     (e.lines ?? [])

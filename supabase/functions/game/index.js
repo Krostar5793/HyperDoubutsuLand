@@ -2080,23 +2080,24 @@ function distinguishNames(fighters) {
 }
 async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
-  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows] = await Promise.all([
+  const unitSkillsP = loadUnitSkills(
+    supabase,
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds }))
+  );
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     // 耐性なしの状態異常は「すべて」の対象にしない
     supabase.from("Status_Effects").select("id").eq("has_resist", true),
     supabase.from("Elements").select("id"),
     supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
-    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate")
+    supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+    unitSkillsP
   ]);
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   const allElementIds = rows(elementIdRows).map((r) => r.id);
   const allTypeIds = rows(typeIdRows).map((r) => r.id);
   const ranks = toRankTable(rows(rankRows));
-  const unitSkills = await loadUnitSkills(
-    supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds }))
-  );
   return units.map((u) => {
     const s = data.byId.get(u.speciesId);
     const base = statsAt(s, u.monster ? { ...u.monster, level: u.level } : { level: u.level, ...NO_ALLOC }, ranks);
@@ -2186,6 +2187,7 @@ async function assembleBattle(supabase, allies, foes, opts) {
   });
 }
 async function buildBattle(supabase, userId, enemies, boss, carried, dish = null) {
+  const manualP = manualReplaceOf(supabase, userId);
   const party = rows(
     await supabase.from("Player_Monsters").select("*").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
   );
@@ -2220,7 +2222,7 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualReplaceOf(supabase, userId) } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP } });
   const lines = enemies.flatMap(
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
   );
@@ -2550,16 +2552,15 @@ function planStep(area, position, ctx = {}) {
 
 // src/lib/game/expedition.ts
 async function loadAreaConfig(supabase, areaId) {
-  const area = one(
-    await supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single()
-  );
-  if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
-  const [squares, encounters, loot, bosses] = await Promise.all([
+  const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
+    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId)
   ]);
+  const area = one(areaRow);
+  if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
   return {
     id: area.id,
     isTutorial: area.is_tutorial,
@@ -2620,7 +2621,7 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
         p_event: plan.event
       })
     );
-    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId };
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId, battleState: state };
   }
   const hasCurrency = plan.loot.some((l) => "currency_code" in l);
   const rate = hasCurrency ? await partyPericaRate(supabase, userId, dish?.effects) : 1;
@@ -3675,7 +3676,9 @@ async function devAction(admin, userId, action) {
 var CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS"
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  // 事前確認（OPTIONS）の結果をブラウザに覚えてもらい、毎回の往復を減らす（ブラウザごとの上限まで）
+  "Access-Control-Max-Age": "86400"
 };
 function envKey(legacy, keys) {
   const v = Deno.env.get(legacy);
@@ -3687,6 +3690,11 @@ function envKey(legacy, keys) {
     return void 0;
   }
 }
+var authClient = null;
+function authOf(url, anonKey) {
+  authClient ??= createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  return authClient;
+}
 var json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -3697,19 +3705,20 @@ Deno.serve(async (req) => {
   if (!url || !anonKey || !serviceKey) return json({ error: "サーバーの設定が足りません" }, 500);
   const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return json({ error: "ログインしてください" }, 401);
-  const auth = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data, error } = await auth.auth.getUser(token);
-  if (error || !data.user) return json({ error: "ログインしてください" }, 401);
-  let body;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "リクエストが不正です" }, 400);
-  }
+  const [claims, body] = await Promise.all([
+    authOf(url, anonKey).auth.getClaims(token),
+    req.json().then(
+      (b) => b,
+      () => null
+    )
+  ]);
+  const userId = claims.error ? null : claims.data?.claims.sub;
+  if (!userId) return json({ error: "ログインしてください" }, 401);
+  if (!body) return json({ error: "リクエストが不正です" }, 400);
   if (typeof body.action !== "string") return json({ error: "action がありません" }, 400);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   try {
-    const result = await handleGameAction(admin, data.user.id, body.action, body.args ?? {}, {
+    const result = await handleGameAction(admin, userId, body.action, body.args ?? {}, {
       allowDev: Deno.env.get("ALLOW_DEV_ACTIONS") === "true"
     });
     return json({ result: result ?? {} });

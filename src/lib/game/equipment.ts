@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
+import { cachedMaster } from "@/lib/master-cache";
 import { describePassive, scaleEquipmentEffect, type PassiveRow } from "./passives";
 
 /** 装備はモンスター 1 体につき 1 つまで身に着けられる（種類の区別はない） */
@@ -16,6 +17,17 @@ export type PassiveNames = NonNullable<Parameters<typeof describePassive>[1]>;
 
 /** 効果の説明に使う名前（属性・状態異常・特技・耐性段階） */
 export async function loadPassiveNames(supabase: Client): Promise<PassiveNames> {
+  // 画面を移るたびに読み直さないよう、しばらく覚えておく（読めなかったときは空の名前で続ける）
+  return cachedMaster("passive-names", () => fetchPassiveNames(supabase)).catch(() => ({
+    elements: {},
+    statusEffects: {},
+    skills: {},
+    levels: {},
+    skillTypes: {},
+  }));
+}
+
+async function fetchPassiveNames(supabase: Client): Promise<PassiveNames> {
   const [elements, statusEffects, skills, levels, skillTypes] = await Promise.all([
     supabase.from("Elements").select("id, name"),
     supabase.from("Status_Effects").select("id, name"),
@@ -23,6 +35,7 @@ export async function loadPassiveNames(supabase: Client): Promise<PassiveNames> 
     supabase.from("Resistance_Levels").select("code, name"),
     supabase.from("Skill_Types").select("id, name"),
   ]);
+  for (const r of [elements, statusEffects, skills, levels, skillTypes]) if (r.error) throw new Error(r.error.message);
   return {
     elements: Object.fromEntries((elements.data ?? []).map((e) => [e.id, e.name])),
     statusEffects: Object.fromEntries((statusEffects.data ?? []).map((e) => [e.id, e.name])),

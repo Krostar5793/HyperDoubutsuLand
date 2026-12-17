@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { buildBattle, winExpeditionBattle } from "./battle-server";
+import type { BattleState } from "./battle";
 import { check, one, rows } from "./db";
 import { planStep, type AreaBossLine, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
 import { partyPericaRate } from "./passives";
@@ -18,16 +19,16 @@ import { loadDish } from "./dish";
 type Admin = SupabaseClient<Database>;
 
 export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<AreaConfig> {
-  const area = one(
-    await supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single(),
-  );
-  if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
-  const [squares, encounters, loot, bosses] = await Promise.all([
+  // エリアと、その中身（マス・敵・落とし物・ボス）は同時に読む
+  const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
+    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
   ]);
+  const area = one(areaRow);
+  if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
   return {
     id: area.id,
     isTutorial: area.is_tutorial,
@@ -62,6 +63,8 @@ export type AdvanceResult = {
   totalSquares: number;
   /** 戦闘が始まったときの戦闘 ID */
   battleId: string | null;
+  /** 戦闘が始まったときの戦闘の状態（読み直さずに表示できるように一緒に返す） */
+  battleState?: BattleState;
 };
 
 /** 1 マス進める（モンスターやボスに出会ったら戦闘を始める） */
@@ -119,7 +122,7 @@ export async function advanceExpedition(
         p_event: plan.event as never,
       }),
     ) as string;
-    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId };
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId, battleState: state };
   }
 
   // 拾ったペリーカ（落とし物・宝箱の中身）に、パッシブ特技のペリーカの倍率をかける
