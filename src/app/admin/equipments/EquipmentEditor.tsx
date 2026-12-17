@@ -5,6 +5,7 @@ import { MAX_PLUS } from "@/lib/game/equipment";
 import { describePassive, scaleEquipmentEffect } from "@/lib/game/passives";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged } from "@/lib/session";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 import { PassiveEffectsEditor, type PassivePayload } from "../skills/PassiveEffectsEditor";
@@ -44,12 +45,13 @@ const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white
 const input = `w-full ${box}`;
 
 async function uploadEquipmentImage(file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const img = await compressImage(file, IMAGE_MAX_SIDE.equipments);
+  const ext = img.ext;
   const path = `equipments/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await createClient().storage.from("Images").upload(path, file, {
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: img.type || undefined,
   });
   if (error) throw new Error(error.message);
   return path;

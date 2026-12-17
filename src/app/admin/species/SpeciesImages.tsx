@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import { setSpeciesExpMultiplierAction, setSpeciesImageAction, setSpeciesSizeAction, setSpeciesStatsAction } from "./actions";
 import { applySizeRates, PARTY_SIZE_LIMIT, type SizeRule } from "@/lib/game/size";
@@ -38,12 +39,13 @@ type Species = {
 
 /** 画像を Images バケットの monsters/ フォルダにアップロードして、パスを返す */
 async function uploadMonsterImage(speciesId: number, file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const img = await compressImage(file, IMAGE_MAX_SIDE.monsters);
+  const ext = img.ext;
   const path = `monsters/${speciesId}-${Date.now()}.${ext}`;
-  const { error } = await createClient().storage.from("Images").upload(path, file, {
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: img.type || undefined,
   });
   if (error) throw new Error(error.message);
   return path;

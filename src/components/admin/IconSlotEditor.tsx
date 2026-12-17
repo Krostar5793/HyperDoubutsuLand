@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { notifyChanged } from "@/lib/session";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import { clearStatusIconCache, type StatusIconMap } from "@/lib/ui/status-icons";
 
@@ -9,12 +10,13 @@ export type IconSlot = { key: string; label: string };
 
 /** 画像を Images バケットの icons/ フォルダにアップロードして、パスを返す */
 async function uploadIcon(key: string, file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const img = await compressImage(file, IMAGE_MAX_SIDE.icons);
+  const ext = img.ext;
   const path = `icons/${key}-${Date.now()}.${ext}`;
-  const { error } = await createClient().storage.from("Images").upload(path, file, {
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: img.type || undefined,
   });
   if (error) throw new Error(error.message);
   return path;

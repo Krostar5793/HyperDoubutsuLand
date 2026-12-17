@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
 import { publicImageUrl } from "@/lib/game/storage";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import {
   cardSize,
@@ -36,12 +37,13 @@ type Drag = {
 
 /** 画像を Images バケットの ui/ フォルダにアップロードして、パスを返す */
 async function uploadImage(file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const img = await compressImage(file, IMAGE_MAX_SIDE.ui);
+  const ext = img.ext;
   const path = `ui/${Date.now()}-${newId()}.${ext}`;
-  const { error } = await createClient().storage.from("Images").upload(path, file, {
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: img.type || undefined,
   });
   if (error) throw new Error(error.message);
   return path;

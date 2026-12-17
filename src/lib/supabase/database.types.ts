@@ -1791,7 +1791,15 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "allocate_limit_point":
+            "admin_image_usage":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "bytes": number,"path": string,"uses": number
+            }[]
+                           },
+"admin_replace_image_path":
+{ Args: { "p_new": string,"p_old": string }; Returns: number
+                           },
+"allocate_limit_point":
 { Args: { "p_monster_id": string,"p_stat": string }; Returns: number
                            },
 "apply_expedition_item":

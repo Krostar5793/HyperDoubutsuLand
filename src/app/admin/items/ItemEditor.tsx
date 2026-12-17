@@ -5,6 +5,7 @@ import { describeItemEffect } from "@/lib/game/items";
 import { describePassive } from "@/lib/game/passives";
 import { PassiveEffectsEditor, type PassivePayload } from "../skills/PassiveEffectsEditor";
 import { publicImageUrl } from "@/lib/game/storage";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import { deleteItemAction, saveItemAction, type FusionRankPayload, type IngredientPayload, type ItemEffectType, type ItemPayload } from "./actions";
 
@@ -183,12 +184,13 @@ const input = `w-full ${box}`;
 
 /** 画像を Images バケットの items/ フォルダにアップロードして、パスを返す */
 export async function uploadItemImage(file: File): Promise<string> {
-  const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+  const img = await compressImage(file, IMAGE_MAX_SIDE.items);
+  const ext = img.ext;
   const path = `items/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await createClient().storage.from("Images").upload(path, file, {
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
     cacheControl: "3600",
     upsert: false,
-    contentType: file.type || undefined,
+    contentType: img.type || undefined,
   });
   if (error) throw new Error(error.message);
   return path;
