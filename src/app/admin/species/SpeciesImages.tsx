@@ -68,6 +68,14 @@ export function SpeciesImages({
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const [editing, setEditing] = useState<Species | null>(null);
+  /** 左の一覧: 名前でしぼりこむ・選んだカードを目立たせる */
+  const [filter, setFilter] = useState("");
+  const [focus, setFocus] = useState<number | null>(null);
+  const shown = filter.trim() ? species.filter((s) => s.name.includes(filter.trim())) : species;
+  const jump = (id: number) => {
+    setFocus(id);
+    document.getElementById(`species-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   const skillName = new Map(skills.map((k) => [k.id, k.name]));
 
   const apply = async (s: Species, file: File | undefined | null) => {
@@ -169,7 +177,34 @@ export function SpeciesImages({
     : null;
 
   return (
-    <div className="space-y-3 p-4">
+    <div className="flex items-start gap-4 p-4">
+      {/* 一覧（画面に固定して、一覧だけでスクロールする。押すとそのカードへ移動） */}
+      <aside className="sticky top-2 flex max-h-[calc(100dvh-1rem)] w-56 shrink-0 flex-col gap-2">
+        <input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="名前でしぼりこむ"
+          className="w-full rounded-md border border-black/15 bg-white px-2 py-1.5 text-sm dark:border-white/20 dark:bg-neutral-950"
+        />
+        <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1">
+          {shown.map((s) => (
+            <li key={s.id}>
+              <button
+                type="button"
+                onClick={() => jump(s.id)}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm ${
+                  focus === s.id ? "bg-emerald-600 text-white" : "bg-white hover:bg-black/5 dark:bg-neutral-950 dark:hover:bg-white/10"
+                }`}
+              >
+                <span className="w-8 shrink-0 text-xs opacity-60">#{s.id}</span>
+                <span className="flex-1 truncate font-semibold">{s.name}</span>
+                {s.rank && <span className="text-xs opacity-70">{s.rank}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <div className="min-w-0 flex-1 space-y-3">
       {message && (
         <p className={`rounded-lg p-3 text-sm ${message.error ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
           {message.text}
@@ -177,9 +212,10 @@ export function SpeciesImages({
       )}
       {species.length === 0 && <p className="text-sm opacity-70">図鑑（Monster_Species）にモンスターがいません。</p>}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
-        {species.map((s) => (
+        {shown.map((s) => (
           <li
             key={s.id}
+            id={`species-${s.id}`}
             onDragOver={(e) => {
               e.preventDefault();
               setOver(s.id);
@@ -191,7 +227,7 @@ export function SpeciesImages({
               apply(s, e.dataTransfer.files[0]);
             }}
             className={`flex flex-col items-center gap-2 rounded-xl border-2 bg-white p-3 dark:bg-neutral-950 ${
-              over === s.id ? "border-emerald-500" : "border-transparent"
+              over === s.id || focus === s.id ? "border-emerald-500" : "border-transparent"
             }`}
           >
             <MonsterImage imagePath={s.image_path} name={s.name} size={120} />
@@ -356,6 +392,7 @@ export function SpeciesImages({
           </li>
         ))}
       </ul>
+      </div>
       {editing && (
         <SpeciesSkills
           key={editing.id}
