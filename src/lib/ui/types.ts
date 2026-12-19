@@ -157,6 +157,7 @@ const NAV: { label: string; to: string }[] = [
   { label: "マイハウス", to: "/house" },
   { label: "図鑑", to: "/dex" },
   { label: "ヘルプ", to: "/help" },
+  { label: "攻略", to: "/wiki" },
 ];
 
 const widget = (id: string, w: WidgetKind, x: number, y: number, width: number, height: number, z = 1, props: ElementProps = {}): UiElement => ({
@@ -267,9 +268,9 @@ export function defaultLayout(key: ScreenKey): ScreenLayout {
         id: `nav-${i}`,
         type: "button",
         x: 16,
-        y: 80 + i * 52,
+        y: 80 + i * 48,
         width: 176,
-        height: 45,
+        height: 42,
         z_index: 5,
         props: {
           text: n.label,
@@ -288,6 +289,10 @@ export function defaultLayout(key: ScreenKey): ScreenLayout {
 }
 
 /** 画面移動のボタンで選べる移動先 */
-export const NAVIGATION_TARGETS = Object.values(SCREENS)
-  .filter((s) => s.path !== null)
-  .map((s) => ({ label: s.name, to: s.path as string }));
+export const NAVIGATION_TARGETS = [
+  ...Object.values(SCREENS)
+    .filter((s) => s.path !== null)
+    .map((s) => ({ label: s.name, to: s.path as string })),
+  // 攻略サイトはゲームの画面ではない（UI エディタで並べる画面ではない）が、ボタンで移動できるようにする
+  { label: "攻略", to: "/wiki" },
+];

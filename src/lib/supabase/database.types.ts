@@ -1243,14 +1243,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "box_capacity": number,"created_at": string,"dish_item_id": number | null,"display_name": string,"farm_last_seeds": NonNullable<Json>,"farm_slots": number,"id": string,"is_admin": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
+                    "box_capacity": number,"created_at": string,"dish_item_id": number | null,"display_name": string,"farm_last_seeds": NonNullable<Json>,"farm_slots": number,"id": string,"is_admin": boolean,"is_wiki_editor": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name": string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id": string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name": string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id": string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name"?: string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id"?: string,"is_admin"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name"?: string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id"?: string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1785,6 +1785,32 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Wiki_Pages": {
+                  Row: {
+                    "body": string,"category": string,"created_at": string,"created_by": string | null,"id": number,"published": boolean,"sort_order": number,"title": string,"updated_at": string,"updated_by": string | null,"updated_by_name": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: string,"category"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: never,"published"?: boolean,"sort_order"?: number,"title": string,"updated_at"?: string,"updated_by"?: string | null,"updated_by_name"?: string | null
+                  }
+                  Update: {
+                    "body"?: string,"category"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: never,"published"?: boolean,"sort_order"?: number,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"updated_by_name"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Wiki_Pages_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Wiki_Pages_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 }
           }
           Views: {
@@ -1796,8 +1822,16 @@ isOneToOne: false
               "bytes": number,"path": string,"uses": number
             }[]
                            },
+"admin_list_players":
+{ Args: { "p_query"?: string }; Returns: {
+              "created_at": string,"display_name": string,"email": string,"id": string,"is_wiki_editor": boolean
+            }[]
+                           },
 "admin_replace_image_path":
 { Args: { "p_new": string,"p_old": string }; Returns: number
+                           },
+"admin_set_wiki_editor":
+{ Args: { "p_on": boolean,"p_user": string }; Returns: undefined
                            },
 "allocate_limit_point":
 { Args: { "p_monster_id": string,"p_stat": string }; Returns: number
@@ -1960,6 +1994,9 @@ isOneToOne: false
 { Args: { "p_item_id": number,"p_slot": number }; Returns: string
                            },
 "is_admin":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"is_wiki_editor":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "item_holder_stats":

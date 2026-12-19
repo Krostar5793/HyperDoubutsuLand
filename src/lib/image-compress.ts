@@ -12,6 +12,7 @@ export const IMAGE_MAX_SIDE = {
   equipments: 256,
   icons: 256,
   ui: 1920,
+  wiki: 1280,
 } as const;
 export type ImageFolder = keyof typeof IMAGE_MAX_SIDE;
 
