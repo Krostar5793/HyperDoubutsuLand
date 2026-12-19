@@ -65,6 +65,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     })();
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") router.replace("/login");
+      // 再設定メールのリンクが（Redirect URLs に載っておらず）トップに戻ってきたとき
+      // （画面の読み込みからやり直す。クライアント内の移動だと、移動先で URL を読むときにまだ前の URL のことがある）
+      if (event === "PASSWORD_RECOVERY") window.location.replace("/reset-password?recovered=1");
     });
     const bump = () => setVersion((v) => v + 1);
     listeners.add(bump);
