@@ -5,6 +5,7 @@ import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import { MonsterImage } from "@/components/MonsterImage";
 import { publicImageUrl } from "@/lib/game/storage";
 import { notifyChanged, useSession } from "@/lib/session";
+import { gameDay } from "@/lib/game/weekdays";
 
 type Status = {
   rating: number;
@@ -55,8 +56,8 @@ export function ArenaStatus() {
         supabase.from("Arena_Settings").select("reward_live, reward_ghost, daily_reward_limit, item:Items(name)").eq("id", 1).maybeSingle(),
         supabase.from("Arena_Daily_Rewards").select("day, count").eq("owner_id", user.id).order("day", { ascending: false }).limit(1),
       ]);
-      // 日本時間の今日
-      const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+      // ゲームの今日（日本時間の朝 6 時に切り替わる）
+      const today = gameDay();
       const used = daily.data?.[0]?.day === today ? daily.data[0].count : 0;
       const s = settings.data;
       setStatus({

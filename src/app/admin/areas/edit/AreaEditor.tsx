@@ -248,7 +248,7 @@ export function AreaEditor({
             </label>
           ) : (
             <div className="space-y-1">
-              <span className="text-xs opacity-70">挑戦できる曜日（曜日クエスト。日本時間の 0 時に切り替わる。どれも選ばなければ毎日）</span>
+              <span className="text-xs opacity-70">挑戦できる曜日（曜日クエスト。日本時間の朝 6 時に切り替わる。どれも選ばなければ毎日）</span>
               <div className="flex flex-wrap gap-1">
                 {WEEKDAY_NAMES.map((name, d) => {
                   const on = data.area.weekdays.includes(d);

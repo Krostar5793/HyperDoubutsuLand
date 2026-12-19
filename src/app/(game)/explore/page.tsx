@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
-import { WEEKDAY_NAMES, formatWeekdays, isWeekdayQuest, jstWeekday, openToday } from "@/lib/game/weekdays";
+import { WEEKDAY_NAMES, formatWeekdays, isWeekdayQuest, gameWeekday, openToday } from "@/lib/game/weekdays";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { expeditionPath } from "./actions";
 import { SkipButton } from "./SkipButton";
@@ -175,7 +175,7 @@ function StoryList({ areas, chapters, ...rest }: ListProps & { chapters: { id: n
 
 /** イベント探索: 今日の曜日クエスト → いつでも挑戦できるイベント → ほかの曜日のクエスト（暗く表示） */
 function EventList({ areas, ...rest }: ListProps) {
-  const today = jstWeekday();
+  const today = gameWeekday();
   const weekly = areas.filter((a) => isWeekdayQuest(a.weekdays));
   const todays = weekly.filter((a) => openToday(a.weekdays, today));
   const others = weekly.filter((a) => !openToday(a.weekdays, today));
@@ -197,7 +197,7 @@ function EventList({ areas, ...rest }: ListProps) {
               ))}
             </div>
           </div>
-          <p className="text-xs opacity-70">曜日ごとに挑戦できるエリアが変わります（日本時間の 0 時に切り替わります）。</p>
+          <p className="text-xs opacity-70">曜日ごとに挑戦できるエリアが変わります（日本時間の朝 6 時に切り替わります）。</p>
           {todays.length ? <AreaCards areas={todays} {...rest} /> : <p className="text-sm opacity-70">今日（{WEEKDAY_NAMES[today]}曜日）の曜日クエストはありません。</p>}
         </section>
       )}
