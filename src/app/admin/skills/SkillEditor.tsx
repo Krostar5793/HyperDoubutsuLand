@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { baseDamage } from "@/lib/game/battle";
 import { SKILL_STAT_LABELS, STAT_LABELS } from "@/lib/game/names";
 import { StatCurveEditor } from "./StatCurveEditor";
 import { StatusBonusEditor } from "./StatusBonusEditor";
@@ -288,6 +289,7 @@ export function SkillEditor({
               <label className={`space-y-1 ${usesCurve ? "opacity-40" : ""}`}>
                 <span className="font-semibold">威力（100 = 通常攻撃と同じ{usesCurve ? "。区間があるので使わない" : ""}）</span>
                 <input type="number" min={0} value={draft.power} onChange={(e) => set("power", num(e.target.value))} className={input} />
+                {!usesCurve && <PowerHint power={draft.power} category={draft.category} multiHit={draft.hits_max > 1} />}
               </label>
               {(isAttack || draft.category === "heal") && (
                 <StatCurveEditor
@@ -604,5 +606,25 @@ export function SkillEditor({
         )}
       </main>
     </div>
+  );
+}
+
+/** 倍率の表示（0.33 → 「0.33」、2.666 → 「2.67」） */
+const times = (v: number) => `×${(Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, "")}`;
+
+/**
+ * 威力の欄の下に出す目安: 通常攻撃（威力 100）の何倍のダメージ / 回復量になるか。
+ * ダメージは 攻撃×攻撃÷(攻撃+防御) なので、相手の防御が高いほど威力の差が大きく出る（戦闘と同じ baseDamage で計算）
+ */
+function PowerHint({ power, category, multiHit }: { power: number; category: SkillPayload["category"]; multiHit: boolean }) {
+  if (category === "heal") return <span className="block text-xs opacity-70">回復量: 使う側のステータスの {times(power / 100)}（威力に比例）</span>;
+  if (category !== "attack") return null;
+  const atk = 100;
+  const rate = (def: number) => baseDamage(atk, def, power) / baseDamage(atk, def, 100);
+  return (
+    <span className="block text-xs opacity-70">
+      通常攻撃と比べたダメージ{multiHit ? "（1 ヒットあたり）" : ""}: 防御の低い相手 {times(rate(0))} / 防御が攻撃の半分 {times(rate(50))} /{" "}
+      <b>同じくらいの相手 {times(rate(100))}</b> / 防御が攻撃の 2 倍 {times(rate(200))}
+    </span>
   );
 }
