@@ -9,6 +9,7 @@ import { cellRow, normalizeLayout, PARTY_GROUPS, placeMember } from "@/lib/game/
 import { groupSize, PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { monsterPath, releaseMonsterAction, setPartyLayoutAction, withdrawAction, type LayoutSlot } from "./actions";
 import { ManualReplaceToggle } from "./ManualReplaceToggle";
+import { PartyPresets } from "./PartyPresets";
 
 export type BoardMonster = {
   id: string;
@@ -165,6 +166,7 @@ export function MonsterBoard({
   return (
     <div className="space-y-6">
       <ManualReplaceToggle />
+      {!arena && <PartyPresets monsters={monsters} onChanged={onChanged} />}
       {selectedMonster && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-600 p-3 text-sm text-white shadow">
           <span className="font-semibold">{selectedMonster.name}</span> を選択中。置きたいマスを押してください（重なるモンスターは元いた場所へ移ります）。

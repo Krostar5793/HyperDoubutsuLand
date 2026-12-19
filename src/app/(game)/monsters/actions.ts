@@ -71,3 +71,37 @@ export async function loadBoardAction(): Promise<{ monsters: BoardMonster[]; box
     boxCapacity: profile?.box_capacity ?? 0,
   };
 }
+
+/** 編成のプリセット（今の編成に名前を付けて保存し、あとで呼び出す） */
+export type PartyPreset = { id: number; name: string; slots: LayoutSlot[] };
+export const PARTY_PRESET_LIMIT = 10;
+
+export async function listPartyPresets(): Promise<PartyPreset[]> {
+  const { data, error } = await createClient().from("Party_Presets").select("id, name, slots").order("sort_order").order("id");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((p) => ({ id: p.id, name: p.name, slots: (Array.isArray(p.slots) ? p.slots : []) as LayoutSlot[] }));
+}
+
+/** 今の編成を保存する（id が null なら新しく作る、あれば上書き） */
+export async function savePartyPresetAction(id: number | null, name: string): Promise<ActionResult> {
+  const { error } = await createClient().rpc("save_party_preset", { p_id: id as number, p_name: name });
+  return error ? { error: error.message } : {};
+}
+
+/** 呼び出す（編成をその並びにする）。skipped: 編成できなかったモンスターの数 */
+export async function loadPartyPresetAction(id: number): Promise<ActionResult & { skipped?: number }> {
+  const { data, error } = await createClient().rpc("load_party_preset", { p_id: id });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return { skipped: data as number };
+}
+
+export async function renamePartyPresetAction(id: number, name: string): Promise<ActionResult> {
+  const { error } = await createClient().rpc("rename_party_preset", { p_id: id, p_name: name });
+  return error ? { error: error.message } : {};
+}
+
+export async function deletePartyPresetAction(id: number): Promise<ActionResult> {
+  const { error } = await createClient().rpc("delete_party_preset", { p_id: id });
+  return error ? { error: error.message } : {};
+}

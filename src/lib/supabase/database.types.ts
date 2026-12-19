@@ -977,6 +977,20 @@ isOneToOne: false
       referencedColumns: ["code"]
     }
                   ]
+                },"Party_Presets": {
+                  Row: {
+                    "created_at": string,"id": number,"name": string,"owner_id": string,"slots": NonNullable<Json>,"sort_order": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: number,"name": string,"owner_id": string,"slots"?: NonNullable<Json>,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: number,"name"?: string,"owner_id"?: string,"slots"?: NonNullable<Json>,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Player_Black_Market_Purchases": {
                   Row: {
                     "day": string,"listing_id": number,"owner_id": string,"quantity": number
@@ -1944,6 +1958,9 @@ isOneToOne: false
 "delete_item":
 { Args: { "p_id": number }; Returns: undefined
                            },
+"delete_party_preset":
+{ Args: { "p_id": number }; Returns: undefined
+                           },
 "delete_scene":
 { Args: { "p_id": number }; Returns: undefined
                            },
@@ -1986,6 +2003,9 @@ isOneToOne: false
 { Args: { "p_child_species_id": number,"p_growth_bonus": Json,"p_item_id"?: number,"p_item_quantity"?: number,"p_owner_id": string,"p_parent_a": string,"p_parent_b": string,"p_skill_ids": (number)[],"p_stat_bonus": Json }; Returns: {
               "in_storage": boolean,"monster_id": string
             }[]
+                           },
+"game_day":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "grant_currency":
 { Args: { "p_amount": number,"p_currency_code": string,"p_owner_id": string }; Returns: number
@@ -2036,6 +2056,9 @@ isOneToOne: false
 "load_arena_party":
 { Args: { "p_id": number }; Returns: number
                            },
+"load_party_preset":
+{ Args: { "p_id": number }; Returns: number
+                           },
 "mark_scene_seen":
 { Args: { "p_scene_id": number }; Returns: undefined
                            },
@@ -2046,6 +2069,9 @@ isOneToOne: false
 { Args: { "p_chest_id": number }; Returns: {
               "currency_code": string,"currency_name": string,"item_id": number,"item_image_path": string,"item_name": string,"quantity": number
             }[]
+                           },
+"party_preset_limit":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "party_size_limit":
 { Args: Record<PropertyKey, never>; Returns: number
@@ -2060,6 +2086,9 @@ isOneToOne: false
 { Args: { "p_monster_id": string }; Returns: undefined
                            },
 "rename_arena_party":
+{ Args: { "p_id": number,"p_name": string }; Returns: undefined
+                           },
+"rename_party_preset":
 { Args: { "p_id": number,"p_name": string }; Returns: undefined
                            },
 "reset_ui_layout":
@@ -2109,6 +2138,9 @@ isOneToOne: false
                            },
 "save_item":
 { Args: { "p_dish_effects"?: Json,"p_fusion_ranks": Json,"p_id": number,"p_ingredients"?: Json,"p_item": Json }; Returns: number
+                           },
+"save_party_preset":
+{ Args: { "p_id": number,"p_name": string }; Returns: number
                            },
 "save_rank_growth_rates":
 { Args: { "p_rates": Json }; Returns: undefined
