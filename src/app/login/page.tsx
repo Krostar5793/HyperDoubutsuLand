@@ -13,6 +13,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // ログインと新規登録を分ける（パスワード管理アプリが、保存済みのパスワードを入れるか、新しいパスワードを作るかを判断できるように）
+  const [mode, setMode] = useState<"login" | "signup">("login");
 
   const run = async (fn: () => Promise<{ error: { message: string } | null }>, prefix = "") => {
     setBusy(true);
@@ -52,22 +54,51 @@ export default function LoginPage() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          run(() => auth().signInWithPassword({ email, password }));
+          if (mode === "signup") signUp();
+          else run(() => auth().signInWithPassword({ email, password }));
         }}
         className="w-full max-w-sm space-y-4 rounded-xl border border-black/10 p-6 shadow-sm dark:border-white/15"
       >
         <h1 className="text-2xl font-bold">ハイパーどうぶつランド</h1>
         <p className="text-sm opacity-70">トレーナーとしてログインしてください</p>
 
+        <div className="grid grid-cols-2 rounded-lg bg-black/5 p-1 text-sm dark:bg-white/10" role="tablist">
+          {(
+            [
+              ["login", "ログイン"],
+              ["signup", "新規登録"],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => {
+                setMode(m);
+                setError(null);
+                setNotice(null);
+              }}
+              className={`rounded-md py-1.5 font-medium ${mode === m ? "bg-white shadow-sm dark:bg-neutral-800" : "opacity-60"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         <label className="block space-y-1">
           <span className="text-sm">メールアドレス</span>
-          <input name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
+          <input id="email" name="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         </label>
         <label className="block space-y-1">
-          <span className="text-sm">パスワード</span>
+          <span className="text-sm">パスワード{mode === "signup" && "（6 文字以上）"}</span>
           <input
+            // ログインと新規登録で別の欄として扱わせる（入れ替わったときに、前の候補が残らないように）
+            key={mode}
+            id={mode === "signup" ? "new-password" : "current-password"}
             name="password"
             type="password"
+            autoComplete={mode === "signup" ? "new-password" : "current-password"}
             required
             minLength={6}
             value={password}
@@ -79,23 +110,9 @@ export default function LoginPage() {
         {error && <p className="text-sm text-red-600">{error}</p>}
         {notice && <p className="rounded-md bg-emerald-50 p-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
 
-        <div className="flex gap-2">
-          <button disabled={busy} className="flex-1 rounded-md bg-emerald-600 px-3 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
-            ログイン
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(e) => {
-              const form = e.currentTarget.form!;
-              if (!form.reportValidity()) return;
-              signUp();
-            }}
-            className="flex-1 rounded-md border border-emerald-600 px-3 py-2 font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-950"
-          >
-            新規登録
-          </button>
-        </div>
+        <button disabled={busy} className="w-full rounded-md bg-emerald-600 px-3 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+          {mode === "signup" ? "登録する" : "ログイン"}
+        </button>
 
         <div className="space-y-2 border-t border-black/10 pt-4 dark:border-white/15">
           <button

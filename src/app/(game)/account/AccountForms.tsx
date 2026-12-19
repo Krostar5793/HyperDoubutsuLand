@@ -34,11 +34,11 @@ export function UpgradeGuestForm() {
     <form action={action} className="space-y-2">
       <label className="block space-y-1">
         <span className="text-sm font-semibold">メールアドレス</span>
-        <input name="email" type="email" required className={input} />
+        <input name="email" type="email" autoComplete="username" required className={input} />
       </label>
       <label className="block space-y-1">
         <span className="text-sm font-semibold">パスワード（6 文字以上）</span>
-        <input name="password" type="password" minLength={6} required className={input} />
+        <input name="password" type="password" autoComplete="new-password" minLength={6} required className={input} />
       </label>
       <button disabled={pending} className={button}>
         登録してデータを残す
@@ -48,13 +48,15 @@ export function UpgradeGuestForm() {
   );
 }
 
-export function PasswordForm() {
+export function PasswordForm({ email }: { email?: string }) {
   const [state, action, pending] = useActionState(updatePasswordAction, {});
   return (
     <form action={action} className="space-y-2">
+      {/* パスワード管理アプリが、どのアカウントのパスワードを変えるのか分かるように（画面には出さない） */}
+      {email && <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />}
       <label className="block space-y-1">
         <span className="text-sm font-semibold">新しいパスワード（6 文字以上）</span>
-        <input name="password" type="password" minLength={6} required className={input} />
+        <input name="password" type="password" autoComplete="new-password" minLength={6} required className={input} />
       </label>
       <button disabled={pending} className={button}>
         設定する

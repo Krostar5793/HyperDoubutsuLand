@@ -50,7 +50,7 @@ function AccountContent() {
               </section>
             ) : (
               <section className="rounded-xl border border-black/10 p-4 dark:border-white/15">
-                <PasswordForm />
+                <PasswordForm email={user.email} />
               </section>
             )}
           </>
