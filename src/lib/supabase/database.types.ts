@@ -1243,14 +1243,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "box_capacity": number,"created_at": string,"dish_item_id": number | null,"display_name": string,"farm_last_seeds": NonNullable<Json>,"farm_slots": number,"id": string,"is_admin": boolean,"is_wiki_editor": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
+                    "box_capacity": number,"created_at": string,"daycare_last": NonNullable<Json>,"dish_item_id": number | null,"display_name": string,"farm_last_seeds": NonNullable<Json>,"farm_slots": number,"id": string,"is_admin": boolean,"is_wiki_editor": boolean,"manual_replace": boolean,"starter_chosen": boolean,"tutorial_state": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name": string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id": string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"daycare_last"?: NonNullable<Json>,"dish_item_id"?: number | null,"display_name": string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id": string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "box_capacity"?: number,"created_at"?: string,"dish_item_id"?: number | null,"display_name"?: string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id"?: string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
+                    "box_capacity"?: number,"created_at"?: string,"daycare_last"?: NonNullable<Json>,"dish_item_id"?: number | null,"display_name"?: string,"farm_last_seeds"?: NonNullable<Json>,"farm_slots"?: number,"id"?: string,"is_admin"?: boolean,"is_wiki_editor"?: boolean,"manual_replace"?: boolean,"starter_chosen"?: boolean,"tutorial_state"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

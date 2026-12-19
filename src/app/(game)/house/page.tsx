@@ -11,7 +11,7 @@ function HouseContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase): Promise<HouseData> => {
     const [profile, items, effects, ingredients, owned, plots, names, settings, daycare, hatchery, monsters, species] = await Promise.all([
-      supabase.from("profiles").select("dish_item_id, farm_slots, farm_last_seeds").eq("id", user.id).single(),
+      supabase.from("profiles").select("dish_item_id, farm_slots, farm_last_seeds, daycare_last").eq("id", user.id).single(),
       supabase.from("Items").select("id, name, description, image_path, effect_type, dish_recruit_percent, seed_crop_item_id, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_species_id, egg_level, egg_hatch_minutes").order("id"),
       supabase.from("Dish_Effects").select("*").order("sort_order"),
       supabase.from("Dish_Ingredients").select("dish_item_id, item_id, quantity"),
@@ -82,6 +82,11 @@ function HouseContent() {
         inBox: m.party_slot === null && !m.in_storage,
         inDaycare: m.in_daycare,
       })),
+      daycareLast: Object.fromEntries(
+        Object.entries((profile.data!.daycare_last ?? {}) as Record<string, unknown>)
+          .filter(([, v]) => Array.isArray(v) && v.length === 2)
+          .map(([k, v]) => [Number(k), v as [string, string]]),
+      ),
       daycare: (daycare.data ?? []).map((d) => ({ slot: d.slot, speciesId: d.species_id, monsters: [d.monster_a, d.monster_b], startedAt: d.started_at, readyAt: d.ready_at })),
       eggs: all
         .filter((i) => i.effect_type === "egg" && (i.egg_species_id !== null || i.egg_rank !== null))

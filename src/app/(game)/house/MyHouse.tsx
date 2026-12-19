@@ -40,6 +40,8 @@ export type HouseData = {
   /** 持っているモンスター（inBox: 控えにいる） */
   monsters: { id: string; nickname: string | null; level: number; speciesId: number; inBox: boolean; inDaycare: boolean }[];
   daycare: { slot: number; speciesId: number | null; monsters: string[]; startedAt: string; readyAt: string }[];
+  /** 預り所の枠ごとに、最後に預けた 2 体 */
+  daycareLast: Record<number, [string, string]>;
   eggs: { id: number; name: string; imagePath: string | null; speciesId: number | null; rank: string | null; level: number; minutes: number }[];
   hatchery: { slot: number; eggId: number | null; eggName: string; speciesId: number | null; rank: string | null; level: number; startedAt: string; readyAt: string }[];
 };

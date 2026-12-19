@@ -53,6 +53,33 @@ function DaycareSection({ data, busy, run, supabase }: PanelProps) {
   }
   const pairable = [...free.entries()].filter(([, list]) => list.length >= 2).sort((x, y) => x[0] - y[0]);
   const slotOf = new Map(data.daycare.map((d) => [d.slot, d]));
+  const isFree = (id: string) => {
+    const m = byId.get(id);
+    return !!m && m.inBox && !m.inDaycare;
+  };
+  // 前と同じモンスターをまとめて預ける（空いていて、前に預けた 2 体がどちらも控えにいる枠。同じモンスターは 1 つの枠だけ）
+  const redepositable = (() => {
+    const used = new Set<string>();
+    const list: { slot: number; a: string; b: string; speciesId: number }[] = [];
+    for (let slot = 1; slot <= data.daycareSlots; slot++) {
+      const last = data.daycareLast[slot];
+      if (slotOf.has(slot) || !last) continue;
+      const [a, b] = last;
+      if (!isFree(a) || !isFree(b) || used.has(a) || used.has(b)) continue;
+      used.add(a);
+      used.add(b);
+      list.push({ slot, a, b, speciesId: byId.get(a)!.speciesId });
+    }
+    return list;
+  })();
+  const redepositAll = async () => {
+    for (const r of redepositable) {
+      await run(
+        () => supabase.rpc("daycare_deposit", { p_slot: r.slot, p_monster_a: r.a, p_monster_b: r.b }),
+        () => `空いている枠に前と同じモンスターを預けました（${redepositable.length} 枠）`,
+      );
+    }
+  };
 
   return (
     <section className="space-y-3">
@@ -62,6 +89,13 @@ function DaycareSection({ data, busy, run, supabase }: PanelProps) {
           同じ種族のモンスターを 2 体預けると、{formatMinutes(data.daycareMinutes)}後にその種族のタマゴがもらえます。預けている間は編成・合成・お別れができません（控えには暗く表示されます）。預けられるのは控えにいるモンスターだけです。
         </p>
       </div>
+      {redepositable.length > 1 && (
+        <div className="flex justify-end">
+          <button disabled={busy} onClick={redepositAll} className={subBtn}>
+            前と同じモンスターをまとめて預ける（{redepositable.length}）
+          </button>
+        </div>
+      )}
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: data.daycareSlots }, (_, i) => i + 1).map((slot) => {
           const d = slotOf.get(slot);
@@ -119,20 +153,35 @@ function DaycareSection({ data, busy, run, supabase }: PanelProps) {
               </li>
             );
           }
-          const c = choice[slot] ?? {};
+          // 選び直していなければ、前に預けた 2 体（どちらも控えにいれば）を最初から選んでおく
+          const last = data.daycareLast[slot];
+          const lastOk = !!last && isFree(last[0]) && isFree(last[1]);
+          const c = choice[slot] ?? (lastOk ? { species: byId.get(last[0])!.speciesId, a: last[0], b: last[1] } : {});
           const speciesId = c.species !== undefined && free.get(c.species) && free.get(c.species)!.length >= 2 ? c.species : pairable[0]?.[0];
           const list = speciesId !== undefined ? (free.get(speciesId) ?? []) : [];
           const a = list.find((m) => m.id === c.a) ?? list[0];
           const b = list.find((m) => m.id === c.b && m.id !== a?.id) ?? list.find((m) => m.id !== a?.id);
-          const set = (patch: { species?: number; a?: string; b?: string }) => setChoice((all) => ({ ...all, [slot]: { ...all[slot], ...patch } }));
+          const lastNames = last?.map((id) => {
+            const m = byId.get(id);
+            return m ? monsterLabel(data, m) : "（お別れしたモンスター）";
+          });
+          // いま表示している選択（前回の 2 体を含む）をもとに変える
+          const set = (patch: { species?: number; a?: string; b?: string }) =>
+            setChoice((all) => ({ ...all, [slot]: { species: speciesId, a: a?.id, b: b?.id, ...patch } }));
           return (
             <li key={slot} className="space-y-2 rounded-xl border border-dashed border-black/20 p-3 dark:border-white/20">
               <p className="text-xs opacity-60">枠 {slot}（空き）</p>
+              {lastNames && (
+                <p className="text-xs opacity-70">
+                  前回: {lastNames.join("・")}
+                  {!lastOk && "（控えにいないので選べません）"}
+                </p>
+              )}
               {pairable.length === 0 ? (
                 <p className="text-sm opacity-60">控えに同じ種族のモンスターが 2 体いません</p>
               ) : (
                 <>
-                  <select value={speciesId} onChange={(e) => set({ species: Number(e.target.value), a: undefined, b: undefined })} className={selectCls} aria-label={`枠 ${slot} に預ける種族`}>
+                  <select value={speciesId} onChange={(e) => set({ a: undefined, b: undefined, species: Number(e.target.value) })} className={selectCls} aria-label={`枠 ${slot} に預ける種族`}>
                     {pairable.map(([id, l]) => (
                       <option key={id} value={id}>
                         {speciesName(id)}（控え {l.length} 体）
