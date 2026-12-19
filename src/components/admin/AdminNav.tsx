@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** 管理者用の画面のメニュー */
-export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" | "battle" | "blackMarket" | "images" }) {
+export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" | "battle" | "blackMarket" | "images" | "elements" }) {
   const items = [
     { key: "ui", href: "/admin/ui", label: "UIエディタ" },
     { key: "areas", href: "/admin/areas", label: "エリア" },
@@ -10,6 +10,7 @@ export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "s
     { key: "scenes", href: "/admin/scenes", label: "シーン" },
     { key: "skills", href: "/admin/skills", label: "特技" },
     { key: "skillTypes", href: "/admin/skill-types", label: "特技のタイプ" },
+    { key: "elements", href: "/admin/elements", label: "属性" },
     { key: "status", href: "/admin/status-effects", label: "状態異常" },
     { key: "items", href: "/admin/items", label: "アイテム" },
     { key: "equipments", href: "/admin/equipments", label: "装備" },

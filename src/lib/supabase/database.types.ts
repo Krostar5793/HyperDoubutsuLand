@@ -2023,6 +2023,15 @@ isOneToOne: false
 "save_character":
 { Args: { "p_character": Json,"p_id": number,"p_portraits": Json }; Returns: number
                            },
+"save_element_matchups":
+{ Args: { "p_matchups": Json }; Returns: undefined
+                           },
+"save_element_resistances":
+{ Args: { "p_element_id": number,"p_levels": Json }; Returns: undefined
+                           },
+"save_elements":
+{ Args: { "p_elements": Json }; Returns: undefined
+                           },
 "save_equipment":
 { Args: { "p_effects": Json,"p_equipment": Json,"p_id": number }; Returns: number
                            },
