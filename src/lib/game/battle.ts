@@ -1997,15 +1997,18 @@ function stackable(s: BattleState, target: Fighter, def: StatusEffectDef): boole
  * 正: かかった側に悪い（相手にかけたい）/ 負: かかった側に良い（味方にかけたい）
  */
 function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fight: number, turns: number): number {
-  // タイプ封印: そのタイプの特技を持っていなければ意味がない
-  const sealedSkills = def.effect_type === "type_seal" ? target.skillIds.filter((id) => s.skills[id]?.typeId === def.skillTypeId && s.skills[id]?.category !== "passive").length : 0;
+  // 封印・タイプ封印: 封じられる特技で、かかった側が 1 ターンに失う見込み × ターン数（sealLossPerTurn）
+  if (def.effect_type === "seal" || def.effect_type === "type_seal") {
+    return sealLossPerTurn(s, target, def.effect_type === "seal" ? null : (def.skillTypeId ?? null)) * turns;
+  }
   const worth: Record<AilmentKind, number> = {
         paralysis: fight * turns,
         sleep: fight * turns * 0.7,
         confusion: fight * 1.5,
         // 魅了: 動けないうえに、相手の味方を攻撃してくれる
         charm: fight * turns * 1.5,
-        seal: fight * turns * 0.3,
+        // 封印・タイプ封印は上の sealLossPerTurn
+        seal: 0,
         poison: Math.min(target.hp, ((target.stats.hp * (def.value ?? 0)) / 100) * turns),
         resist_down: fight * turns * 0.2,
         // 相手を倒れにくくもするので、相手にはかけない
@@ -2017,10 +2020,60 @@ function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fig
         damage_taken: (fight * turns * (def.value ?? 0)) / 100,
         // 耐性アップは、かかった側に良い
         resist_up: -fight * turns * 0.2,
-        // タイプ封印: そのタイプの特技の数に応じて（封印の 3 割 × 持っている割合。最大で封印と同じ）
-        type_seal: fight * turns * 0.3 * Math.min(1, (2 * sealedSkills) / Math.max(1, target.skillIds.length)),
+        type_seal: 0,
       };
   return worth[def.effect_type as AilmentKind] ?? 0;
+}
+
+/** 封印の見込みを数えている途中か（封じられる特技の見込みの中で、また封印を数えないように） */
+let valuingSeal = false;
+
+/**
+ * 封印（typeId が null）・タイプ封印で、かかった側が 1 ターンに失う見込み（自動の行動用。単位は skillValueParts と同じ）。
+ * 封じられるのは、いま使える特技（パッシブ・MP が足りないもの・もう封じられているものは数えない）のうち、そのタイプのもの。
+ *   ・探索の敵（使える特技と「戦う」からランダムに選ぶ）: 選んだときの見込みの平均が、封じたあとにどれだけ下がるか
+ *   ・自動で選ぶ側（味方・対戦の相手）: いちばん良い行動の見込みが、封じたあとにどれだけ下がるか
+ * 封じられる特技を持っていない・使えないなら 0。
+ */
+function sealLossPerTurn(s: BattleState, target: Fighter, typeId: number | null): number {
+  if (valuingSeal) return 0;
+  if (hasAilment(s, target, "seal")) return 0;
+  const skills = target.skillIds
+    .map((id) => s.skills[id])
+    .filter((sk) => sk && sk.category !== "passive" && mpCostOf(target, sk) <= target.mp && !typeSealOf(s, target, sk));
+  const sealed = skills.filter((sk) => typeId === null || sk.typeId === typeId);
+  if (sealed.length === 0) return 0;
+  valuingSeal = true;
+  try {
+    const value = (sk: SkillDef) => Math.max(0, bestUseValue(s, target, sk));
+    const kept = [FIGHT, ...skills.filter((sk) => !sealed.includes(sk))].map(value);
+    const all = [...kept, ...sealed.map(value)];
+    const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+    const loss =
+      target.side === "enemy" && !s.pvp
+        ? sum(all) / all.length - sum(kept) / kept.length
+        : Math.max(...all) - Math.max(...kept);
+    return Math.max(0, loss);
+  } finally {
+    valuingSeal = false;
+  }
+}
+
+/** 特技を使ったときの見込み（1 体を狙う特技は、いちばん良い相手に使ったとき。全体の特技は合計） */
+function bestUseValue(s: BattleState, actor: Fighter, skill: SkillDef): number {
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  const pool =
+    skill.target === "self"
+      ? [actor]
+      : skill.target === "everyone"
+        ? [...foes, ...friends]
+        : skill.target === "enemy" || skill.target === "all_enemies"
+          ? foes
+          : friends;
+  if (pool.length === 0) return 0;
+  const values = pool.map((t) => sumParts(skillValueParts(s, actor, t, skill)));
+  return skill.target === "enemy" || skill.target === "ally" ? Math.max(...values) : values.reduce((a, b) => a + b, 0);
 }
 
 const sumParts = (v: ValueParts) => v.damage + v.heal + v.buff + v.debuff;

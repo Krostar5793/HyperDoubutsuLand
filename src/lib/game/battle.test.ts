@@ -1703,6 +1703,65 @@ describe("耐性アップ・タイプ封印・敵味方全体", () => {
     const auto = autoCommand(st, { ...get(st, "a1"), skillIds: [302], tactic: "weaken" });
     expect(auto?.type).toBe("fight");
   });
+
+  describe("自動の行動: 敵味方全体のタイプ封印は、防げるダメージで見積もる", () => {
+    // 敵の強いほのおの特技（味方に大きなダメージ）
+    const blaze: SkillDef = { ...fire, id: 304, name: "ごうか", power: 400, mp_cost: 10, target: "all_enemies", typeId: 5 };
+    const build = (e: Partial<FighterInput> = {}, a1: Partial<FighterInput> = {}, pvp = false) =>
+      createBattle({
+        allies: [
+          ally(1, { stats: stats({ hp: 999, spd: 99 }), skillIds: [302], ...a1 }),
+          ally(2, { stats: stats({ hp: 999, spd: 50 }) }),
+        ],
+        enemies: [1, 2].map((i) => enemy(i, { stats: stats({ hp: 999, mp: 99, spd: 1 }), skillIds: [304, 301], ...e })),
+        skills: [...skills, blaze],
+        statusEffects: defs,
+        boss: false,
+        pvp,
+      });
+    const pick = (st: ReturnType<typeof build>) => autoCommand(st, st.fighters.find((f) => f.key === "a1")!);
+
+    it("敵が強いそのタイプの特技を持っていれば、結界を選ぶ", () => {
+      expect(pick(build())).toMatchObject({ type: "skill", skillId: 302 });
+    });
+    it("敵がそのタイプの特技を持っていない・MP が足りなくて使えないなら、選ばない", () => {
+      expect(pick(build({ skillIds: [301] }))?.type).toBe("fight");
+      expect(pick(build({ stats: stats({ hp: 999, mp: 0, spd: 1 }) }))?.type).toBe("fight");
+    });
+    it("もう封じられている敵には数えない", () => {
+      const st = build();
+      for (const f of st.fighters) if (f.side === "enemy") f.ailments = { "27": { turns: 2, name: "ほのお封じ" } };
+      expect(pick(st)?.type).toBe("fight");
+    });
+    it("自分たちの強いそのタイプの特技も封じてしまうなら、そのぶん下げる", () => {
+      // 敵のほのおは弱く、こちらのほのおは強い → 封じると損
+      const weakBlaze: SkillDef = { ...blaze, power: 60 };
+      const st = createBattle({
+        allies: [ally(1, { stats: stats({ hp: 999, mp: 99, spd: 99 }), skillIds: [302, 304] }), ally(2, { stats: stats({ hp: 999, mp: 99, spd: 50 }), skillIds: [304] })],
+        enemies: [enemy(1, { stats: stats({ hp: 999, mp: 99, spd: 1 }), skillIds: [304] })],
+        skills: [...skills, weakBlaze],
+        statusEffects: defs,
+        boss: false,
+      });
+      expect(pick(st)).not.toMatchObject({ skillId: 302 });
+    });
+    it("対戦の相手（自動で最善を選ぶ）は、ランダムに選ぶ敵より封じる価値が高い", () => {
+      // ほのおの特技が相手のいちばん強い行動。対戦の相手は毎回それを選ぶが、探索の敵は 5 つの行動から 1/5 でしか選ばない
+      const mk = (pvp: boolean) =>
+        pick(
+          createBattle({
+            allies: [ally(1, { stats: stats({ hp: 999, spd: 99 }), skillIds: [302] }), ally(2, { stats: stats({ hp: 999, spd: 50 }) })],
+            enemies: [1, 2].map((i) => enemy(i, { stats: stats({ hp: 999, mp: 99, spd: 1 }), skillIds: [304, 301, 123, 303] })),
+            skills: [...skills, { ...blaze, power: 200 }],
+            statusEffects: defs,
+            boss: false,
+            pvp,
+          }),
+        );
+      expect(mk(true)).toMatchObject({ type: "skill", skillId: 302 });
+      expect(mk(false)?.type).toBe("fight");
+    });
+  });
 });
 
 describe("○○ブレイク（自分の特技で、相手の耐性を下げて判定）", () => {

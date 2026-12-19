@@ -1630,14 +1630,17 @@ function stackable(s, target, def) {
   return false;
 }
 function ailmentWorth(s, target, def, fight, turns) {
-  const sealedSkills = def.effect_type === "type_seal" ? target.skillIds.filter((id) => s.skills[id]?.typeId === def.skillTypeId && s.skills[id]?.category !== "passive").length : 0;
+  if (def.effect_type === "seal" || def.effect_type === "type_seal") {
+    return sealLossPerTurn(s, target, def.effect_type === "seal" ? null : def.skillTypeId ?? null) * turns;
+  }
   const worth = {
     paralysis: fight * turns,
     sleep: fight * turns * 0.7,
     confusion: fight * 1.5,
     // 魅了: 動けないうえに、相手の味方を攻撃してくれる
     charm: fight * turns * 1.5,
-    seal: fight * turns * 0.3,
+    // 封印・タイプ封印は上の sealLossPerTurn
+    seal: 0,
     poison: Math.min(target.hp, target.stats.hp * (def.value ?? 0) / 100 * turns),
     resist_down: fight * turns * 0.2,
     // 相手を倒れにくくもするので、相手にはかけない
@@ -1649,10 +1652,36 @@ function ailmentWorth(s, target, def, fight, turns) {
     damage_taken: fight * turns * (def.value ?? 0) / 100,
     // 耐性アップは、かかった側に良い
     resist_up: -fight * turns * 0.2,
-    // タイプ封印: そのタイプの特技の数に応じて（封印の 3 割 × 持っている割合。最大で封印と同じ）
-    type_seal: fight * turns * 0.3 * Math.min(1, 2 * sealedSkills / Math.max(1, target.skillIds.length))
+    type_seal: 0
   };
   return worth[def.effect_type] ?? 0;
+}
+var valuingSeal = false;
+function sealLossPerTurn(s, target, typeId) {
+  if (valuingSeal) return 0;
+  if (hasAilment(s, target, "seal")) return 0;
+  const skills = target.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(target, sk) <= target.mp && !typeSealOf(s, target, sk));
+  const sealed = skills.filter((sk) => typeId === null || sk.typeId === typeId);
+  if (sealed.length === 0) return 0;
+  valuingSeal = true;
+  try {
+    const value = (sk) => Math.max(0, bestUseValue(s, target, sk));
+    const kept = [FIGHT, ...skills.filter((sk) => !sealed.includes(sk))].map(value);
+    const all = [...kept, ...sealed.map(value)];
+    const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+    const loss = target.side === "enemy" && !s.pvp ? sum(all) / all.length - sum(kept) / kept.length : Math.max(...all) - Math.max(...kept);
+    return Math.max(0, loss);
+  } finally {
+    valuingSeal = false;
+  }
+}
+function bestUseValue(s, actor, skill) {
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  const pool = skill.target === "self" ? [actor] : skill.target === "everyone" ? [...foes, ...friends] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
+  if (pool.length === 0) return 0;
+  const values = pool.map((t) => sumParts(skillValueParts(s, actor, t, skill)));
+  return skill.target === "enemy" || skill.target === "ally" ? Math.max(...values) : values.reduce((a, b) => a + b, 0);
 }
 var sumParts = (v) => v.damage + v.heal + v.buff + v.debuff;
 var addParts = (a, b) => ({
