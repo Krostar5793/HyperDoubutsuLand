@@ -7,6 +7,7 @@ import { AdminNav } from "@/components/admin/AdminNav";
 import { MonsterImage } from "@/components/MonsterImage";
 import { AREA_SCENE_TIMINGS, type AreaSceneTiming } from "@/lib/game/scenes";
 import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
+import { WEEKDAY_NAMES, formatWeekdays } from "@/lib/game/weekdays";
 import { deleteAreaAction, saveAreaAction, type AreaPayload } from "../actions";
 
 type Square = AreaPayload["squares"][number];
@@ -46,6 +47,7 @@ export function AreaEditor({
   scenes,
   skills,
   speciesSkills,
+  chapters,
 }: {
   areaId: number;
   initial: AreaPayload;
@@ -59,6 +61,8 @@ export function AreaEditor({
   skills: { id: number; name: string; passive: boolean }[];
   /** 図鑑の特技（ボスの特技の初期値・「図鑑のまま」の表示用） */
   speciesSkills: { species_id: number; slot: number; skill_id: number }[];
+  /** ストーリーの章（管理画面「エリア」の一覧で作る） */
+  chapters: { id: number; title: string }[];
 }) {
   const router = useRouter();
   const [data, setData] = useState<AreaPayload>(initial);
@@ -226,6 +230,46 @@ export function AreaEditor({
               <option value="event">イベント探索（オレンジ）</option>
             </select>
           </label>
+          {data.area.kind === "story" ? (
+            <label className="block space-y-1">
+              <span className="text-xs opacity-70">章（探索の画面で、章ごとにまとめて表示する。章はエリアの一覧で作る）</span>
+              <select
+                value={data.area.chapter_id ?? ""}
+                onChange={(e) => setArea({ chapter_id: e.target.value ? Number(e.target.value) : null })}
+                className="w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+              >
+                <option value="">章なし</option>
+                {chapters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className="space-y-1">
+              <span className="text-xs opacity-70">挑戦できる曜日（曜日クエスト。日本時間の 0 時に切り替わる。どれも選ばなければ毎日）</span>
+              <div className="flex flex-wrap gap-1">
+                {WEEKDAY_NAMES.map((name, d) => {
+                  const on = data.area.weekdays.includes(d);
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setArea({ weekdays: on ? data.area.weekdays.filter((x) => x !== d) : [...data.area.weekdays, d].sort((a, b) => a - b) })}
+                      className={`h-8 w-8 rounded-full border text-sm ${on ? "border-violet-600 bg-violet-600 font-bold text-white" : `border-black/20 dark:border-white/20 ${d === 0 ? "text-red-600" : d === 6 ? "text-blue-600" : ""}`}`}
+                    >
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs opacity-70">
+                {data.area.weekdays.length === 0 ? "毎日挑戦できます" : `${formatWeekdays(data.area.weekdays)}曜日だけ挑戦できます（途中の探索は日付が変わっても続けられます）`}
+              </p>
+            </div>
+          )}
           <label className="block space-y-1">
             <span className="text-xs opacity-70">一覧の並び順（小さいほど上）</span>
             {num(data.area.sort_order, (v) => setArea({ sort_order: v }))}

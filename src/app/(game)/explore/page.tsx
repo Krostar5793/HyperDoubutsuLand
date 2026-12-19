@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
+import { WEEKDAY_NAMES, formatWeekdays, isWeekdayQuest, jstWeekday, openToday } from "@/lib/game/weekdays";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { expeditionPath } from "./actions";
 import { SkipButton } from "./SkipButton";
@@ -22,7 +23,7 @@ const KINDS: Record<AreaKind, { label: string; text: string; card: string; badge
   },
   event: {
     label: "イベント探索",
-    text: "期間限定などのイベントのエリア",
+    text: "曜日クエストや期間限定のイベントのエリア",
     card: "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/60",
     badge: "bg-amber-500 text-white",
     button: "border-amber-400 bg-amber-50 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:hover:bg-amber-900",
@@ -36,10 +37,10 @@ function ExplorePageContent() {
   const params = useSearchParams();
   const selected = params.get("kind") === "story" || params.get("kind") === "event" ? kindOf(params.get("kind")) : null;
   const state = useLoad(async (supabase) => {
-    const [{ data: areas, error }, { data: active }, { data: cleared }, { data: tickets }] = await Promise.all([
+    const [{ data: areas, error }, { data: active }, { data: cleared }, { data: tickets }, { data: chapters }] = await Promise.all([
       supabase
         .from("Areas")
-        .select("id, name, description, kind, clear_amount, clear_currency_code, squares:Area_Squares(count)")
+        .select("id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, squares:Area_Squares(count)")
         .eq("is_active", true)
         .eq("is_tutorial", false)
         .order("sort_order")
@@ -48,10 +49,12 @@ function ExplorePageContent() {
       // 探索スキップ: クリアしたことのあるエリアと、持っているチケットの枚数
       supabase.rpc("cleared_area_ids"),
       supabase.from("Player_Items").select("quantity, item:Items!inner(effect_type)").eq("owner_id", user.id).eq("item.effect_type", "explore_skip"),
+      supabase.from("Story_Chapters").select("id, title, description").order("sort_order").order("id"),
     ]);
     if (error) throw new Error(error.message);
     return {
       areas: areas ?? [],
+      chapters: chapters ?? [],
       active,
       cleared: new Set((cleared ?? []).map(Number)),
       tickets: (tickets ?? []).reduce((sum, t) => sum + t.quantity, 0),
@@ -69,7 +72,7 @@ function ExplorePageContent() {
         )}
       </div>
       <Loaded state={state}>
-        {({ areas, active, cleared, tickets }) => {
+        {({ areas, chapters, active, cleared, tickets }) => {
           const list = selected ? areas.filter((a) => kindOf(a.kind) === selected) : [];
           return (
             <>
@@ -107,37 +110,151 @@ function ExplorePageContent() {
                 <p className="text-sm opacity-70">
                   {selected === "event" ? "いま開催中のイベント探索はありません。" : "探索できるエリアがありません。管理画面の「エリア」で登録してください。"}
                 </p>
+              ) : selected === "story" ? (
+                <StoryList areas={list} chapters={chapters} cleared={cleared} active={!!active} tickets={tickets} />
               ) : (
-                <ul className="space-y-3">
-                  {list.map((a) => (
-                    <li key={a.id} className={`rounded-xl border-2 p-4 ${KINDS[selected].card}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${KINDS[selected].badge}`}>
-                            {selected === "story" ? "ストーリー" : "イベント"}
-                          </span>
-                          <h2 className="mt-1 text-lg font-bold">{a.name}</h2>
-                          {a.description && <p className="mt-1 text-sm opacity-80">{a.description}</p>}
-                          <p className="mt-2 text-xs opacity-70">
-                            {a.squares?.[0]?.count ?? 0} マス + ボス / クリア報酬 {a.clear_amount.toLocaleString()} P
-                          </p>
-                        </div>
-                        {!active && (
-                          <div className="flex flex-col items-end gap-2">
-                            <StartButton areaId={a.id} />
-                            {cleared.has(a.id) && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}
-                          </div>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <EventList areas={list} cleared={cleared} active={!!active} tickets={tickets} />
               )}
             </>
           );
         }}
       </Loaded>
     </div>
+  );
+}
+
+type AreaRow = {
+  id: number;
+  name: string;
+  description: string | null;
+  kind: string;
+  clear_amount: number;
+  chapter_id: number | null;
+  weekdays: number[] | null;
+  squares: { count: number }[] | null;
+};
+type ListProps = { areas: AreaRow[]; cleared: Set<number>; active: boolean; tickets: number };
+
+/** ストーリー探索: 章ごとにまとめる（まだクリアしていないエリアがある章は開いておく） */
+function StoryList({ areas, chapters, ...rest }: ListProps & { chapters: { id: number; title: string; description: string | null }[] }) {
+  const ids = new Set(chapters.map((c) => c.id));
+  const groups = [
+    ...chapters.map((c) => ({ key: String(c.id), title: c.title, description: c.description, areas: areas.filter((a) => a.chapter_id === c.id) })),
+    { key: "none", title: chapters.length ? "その他" : "", description: null, areas: areas.filter((a) => a.chapter_id == null || !ids.has(a.chapter_id)) },
+  ].filter((g) => g.areas.length > 0);
+  // 章がない（または 1 つしかない）ときは、今までどおり並べるだけ
+  if (groups.length === 1 && !groups[0].title) return <AreaCards areas={groups[0].areas} {...rest} />;
+  return (
+    <div className="space-y-3">
+      {groups.map((g) => {
+        const done = g.areas.filter((a) => rest.cleared.has(a.id)).length;
+        const complete = done === g.areas.length;
+        return (
+          <details key={g.key} open={!complete} className="group rounded-xl border-2 border-sky-200 bg-white/60 dark:border-sky-900 dark:bg-neutral-950/40">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-3">
+              <span>
+                <span className="text-lg font-bold">{g.title}</span>
+                {g.description && <span className="block text-sm opacity-70">{g.description}</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-2 text-sm">
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${complete ? "bg-emerald-600 text-white" : "bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-100"}`}>
+                  {complete ? "クリア" : `${done} / ${g.areas.length}`}
+                </span>
+                <span className="transition group-open:rotate-180">▼</span>
+              </span>
+            </summary>
+            <div className="px-3 pb-3">
+              <AreaCards areas={g.areas} {...rest} />
+            </div>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
+/** イベント探索: 今日の曜日クエスト → いつでも挑戦できるイベント → ほかの曜日のクエスト（暗く表示） */
+function EventList({ areas, ...rest }: ListProps) {
+  const today = jstWeekday();
+  const weekly = areas.filter((a) => isWeekdayQuest(a.weekdays));
+  const todays = weekly.filter((a) => openToday(a.weekdays, today));
+  const others = weekly.filter((a) => !openToday(a.weekdays, today));
+  const always = areas.filter((a) => !isWeekdayQuest(a.weekdays));
+  return (
+    <div className="space-y-5">
+      {weekly.length > 0 && (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">曜日クエスト</h2>
+            <div className="flex gap-1" aria-label={`今日は${WEEKDAY_NAMES[today]}曜日`}>
+              {WEEKDAY_NAMES.map((n, d) => (
+                <span
+                  key={d}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-xs ${d === today ? "bg-violet-600 font-bold text-white" : "bg-black/5 opacity-60 dark:bg-white/10"}`}
+                >
+                  {n}
+                </span>
+              ))}
+            </div>
+          </div>
+          <p className="text-xs opacity-70">曜日ごとに挑戦できるエリアが変わります（日本時間の 0 時に切り替わります）。</p>
+          {todays.length ? <AreaCards areas={todays} {...rest} /> : <p className="text-sm opacity-70">今日（{WEEKDAY_NAMES[today]}曜日）の曜日クエストはありません。</p>}
+        </section>
+      )}
+      {always.length > 0 && (
+        <section className="space-y-2">
+          {weekly.length > 0 && <h2 className="text-lg font-bold">イベント</h2>}
+          <AreaCards areas={always} {...rest} />
+        </section>
+      )}
+      {others.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-bold opacity-70">ほかの曜日のクエスト</h2>
+          <AreaCards areas={others} {...rest} locked />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProps & { locked?: boolean }) {
+  return (
+    <ul className="space-y-3">
+      {areas.map((a) => {
+        const kind = kindOf(a.kind);
+        return (
+          <li key={a.id} className={`rounded-xl border-2 p-4 ${KINDS[kind].card} ${locked ? "opacity-50 grayscale" : ""}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${KINDS[kind].badge}`}>{kind === "story" ? "ストーリー" : "イベント"}</span>
+                {isWeekdayQuest(a.weekdays) && (
+                  <span className="ml-1 rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">{formatWeekdays(a.weekdays!)}曜日</span>
+                )}
+                {cleared.has(a.id) && <span className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">クリア済み</span>}
+                <h2 className="mt-1 text-lg font-bold">{a.name}</h2>
+                {a.description && <p className="mt-1 text-sm opacity-80">{a.description}</p>}
+                <p className="mt-2 text-xs opacity-70">
+                  {a.squares?.[0]?.count ?? 0} マス + ボス / クリア報酬 {a.clear_amount.toLocaleString()} P
+                </p>
+              </div>
+              {locked ? (
+                <span className="shrink-0 text-right text-sm font-semibold">{formatWeekdays(a.weekdays ?? [])}曜日に
+                  <br />
+                  挑戦できます
+                </span>
+              ) : (
+                !active && (
+                  <div className="flex flex-col items-end gap-2">
+                    <StartButton areaId={a.id} />
+                    {cleared.has(a.id) && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}
+                  </div>
+                )
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

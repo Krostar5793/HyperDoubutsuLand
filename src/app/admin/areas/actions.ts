@@ -18,6 +18,10 @@ export type AreaPayload = {
     /** ストーリー探索 / イベント探索 */
     kind: "story" | "event";
     sort_order: number;
+    /** ストーリーの章（ストーリー探索だけ。null なら章なし） */
+    chapter_id: number | null;
+    /** 挑戦できる曜日（イベント探索だけ。0 = 日 … 6 = 土。空ならいつでも） */
+    weekdays: number[];
   };
   squares: { monster_rate: number; item_rate: number; chest_rate: number; choice_rate: number }[];
   encounters: { species_id: number; weight: number; min_level: number; max_level: number }[];
@@ -71,6 +75,16 @@ export async function createAreaAction(): Promise<{ id?: number; error?: string 
 /** エリアを削除する（画面の移動は呼び出し側で） */
 export async function deleteAreaAction(id: number): Promise<{ error?: string }> {
   const { error } = await createClient().rpc("delete_area", { p_area_id: id });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}
+
+export type ChapterPayload = { id: number | null; title: string; description: string; sort_order: number };
+
+/** ストーリーの章をまとめて保存する（一覧にない章は消え、その章のエリアは「章なし」になる） */
+export async function saveChaptersAction(chapters: ChapterPayload[]): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("save_story_chapters", { p_chapters: chapters as never });
   if (error) return { error: error.message };
   notifyChanged();
   return {};

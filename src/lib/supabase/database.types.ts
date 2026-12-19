@@ -155,17 +155,23 @@ isOneToOne: false
                   ]
                 },"Areas": {
                   Row: {
-                    "clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number
+                    "chapter_id": number | null,"clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number,"weekdays": (number)[] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number
+                    "chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Update: {
-                    "clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number
+                    "chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "Areas_chapter_id_fkey"
+      columns: ["chapter_id"]
+isOneToOne: false
+      referencedRelation: "Story_Chapters"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "Areas_clear_currency_code_fkey"
       columns: ["clear_currency_code"]
 isOneToOne: false
@@ -1713,6 +1719,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Story_Chapters": {
+                  Row: {
+                    "description": string | null,"id": number,"sort_order": number,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "description"?: string | null,"id"?: never,"sort_order"?: number,"title": string
+                  }
+                  Update: {
+                    "description"?: string | null,"id"?: never,"sort_order"?: number,"title"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"Treasure_Chests": {
                   Row: {
                     "area_id": number | null,"created_at": string,"currency_code": string | null,"expedition_id": string | null,"id": number,"item_id": number | null,"opened_at": string | null,"owner_id": string,"quantity": number,"status": string
@@ -2004,6 +2024,9 @@ isOneToOne: false
               "holders": number,"item_id": number,"total": number
             }[]
                            },
+"jst_weekday":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
 "layout_cells_ok":
 { Args: { "p_owner_id": string,"p_slots": Json }; Returns: boolean
                            },
@@ -2113,6 +2136,9 @@ isOneToOne: false
                            },
 "save_status_effect":
 { Args: { "p_effect": Json,"p_id": number,"p_resistances": Json }; Returns: number
+                           },
+"save_story_chapters":
+{ Args: { "p_chapters": Json }; Returns: undefined
                            },
 "save_type_resistances":
 { Args: { "p_levels": Json,"p_skill_type_id": number }; Returns: undefined
