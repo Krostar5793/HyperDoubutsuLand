@@ -1934,15 +1934,19 @@ function recruitProbability(candidate, ownedSpeciesIds, ranks = DEFAULT_RANK_TAB
 }
 function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
   const random = options.random ?? Math.random;
+  const ranks = options.ranks ?? DEFAULT_RANK_TABLE;
   const chances = candidates.map((c) => ({
     id: c.id,
-    probability: recruitProbability(c, ownedSpeciesIds, options.ranks)
+    probability: recruitProbability(c, ownedSpeciesIds, ranks)
   }));
   const hits = candidates.filter((_, i) => random() < chances[i].probability);
   if (hits.length === 0) return { chances, joined: null };
   const probOf = (id) => chances.find((c) => c.id === id).probability;
-  const lowest = Math.min(...hits.map((h) => probOf(h.id)));
-  const pool = hits.filter((h) => probOf(h.id) === lowest);
+  const rarityOf = (c) => getRank(c.rank, ranks).recruit_rate;
+  const rarest = Math.min(...hits.map(rarityOf));
+  const rare = hits.filter((h) => rarityOf(h) === rarest);
+  const best = Math.max(...rare.map((h) => probOf(h.id)));
+  const pool = rare.filter((h) => probOf(h.id) === best);
   const chosen = pool[Math.floor(random() * pool.length)];
   return {
     chances,

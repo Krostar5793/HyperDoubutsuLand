@@ -42,13 +42,38 @@ describe("resolveRecruit", () => {
     expect(resolveRecruit([c({ level: 30 })], none, { random: () => 0 }).joined).toEqual({ id: "x", speciesId: 1, level: 30 });
     expect(resolveRecruit([c({ level: 80 })], none, { random: () => 0 }).joined?.level).toBe(50);
   });
-  it("複数当たったら確率が低い方", () => {
+  it("複数当たったらランクがレアな方", () => {
     const r = resolveRecruit(
       [c({ id: "e", rank: "E" }), c({ id: "c", rank: "C", speciesId: 2 })],
       none,
       { random: () => 0 },
     );
     expect(r.joined?.id).toBe("c");
+  });
+  it("アイテムで 100% にした高ランクは、一緒に当たった低ランクに負けない", () => {
+    const r = resolveRecruit(
+      [c({ id: "a", rank: "A", itemMultipliers: [100] }), c({ id: "e", rank: "E", speciesId: 2 })],
+      none,
+      { random: () => 0 },
+    );
+    expect(r.chances.find((x) => x.id === "a")?.probability).toBe(1);
+    expect(r.joined?.id).toBe("a");
+  });
+  it("同じ種族を持っていて確率が半分でも、ランクで比べる", () => {
+    const r = resolveRecruit(
+      [c({ id: "c", rank: "C", speciesId: 1 }), c({ id: "d", rank: "D", speciesId: 2 })],
+      new Set([1]),
+      { random: () => 0 },
+    );
+    expect(r.joined?.id).toBe("c");
+  });
+  it("同じランクなら、アイテムで確率を上げた方", () => {
+    const r = resolveRecruit(
+      [c({ id: "plain" }), c({ id: "item", speciesId: 2, itemMultipliers: [3] })],
+      none,
+      { random: () => 0 },
+    );
+    expect(r.joined?.id).toBe("item");
   });
   it("同じ確率ならランダム", () => {
     const cs = [c({ id: "a" }), c({ id: "b", speciesId: 2 })];

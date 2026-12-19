@@ -9,7 +9,10 @@ import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
  *   （上限 100%）
  *
  *   ・候補ごとに抽選し、当たったものの中から 1 体だけ仲間になる
- *   ・複数当たったら、確率が最も低いものが優先。同じ確率ならランダム
+ *   ・複数当たったら、ランクがレアなもの（ランクの基本確率が低いもの）が優先。
+ *     アイテム・同じ種族の倍率は、ここでは見ない（アイテムで確率を上げたレアなモンスターが、
+ *     たまたま一緒に当たった低ランクに負けないように）。
+ *     同じランクなら最終的な確率が高いもの（アイテムを使ったもの）、それも同じならランダム
  *   ・仲間になるときのレベルは出会ったときのレベル。ただし最大 Lv50
  *
  * 専用アイテムは戦闘中、1 ターンに 1 回だけ使える（ターン制コマンドバトル。バトルの仕組みで制御する）
@@ -62,17 +65,22 @@ export function resolveRecruit(
   options: { ranks?: RankTable; random?: () => number } = {},
 ): RecruitResult {
   const random = options.random ?? Math.random;
+  const ranks = options.ranks ?? DEFAULT_RANK_TABLE;
   const chances = candidates.map((c) => ({
     id: c.id,
-    probability: recruitProbability(c, ownedSpeciesIds, options.ranks),
+    probability: recruitProbability(c, ownedSpeciesIds, ranks),
   }));
 
   const hits = candidates.filter((_, i) => random() < chances[i].probability);
   if (hits.length === 0) return { chances, joined: null };
 
   const probOf = (id: string) => chances.find((c) => c.id === id)!.probability;
-  const lowest = Math.min(...hits.map((h) => probOf(h.id)));
-  const pool = hits.filter((h) => probOf(h.id) === lowest);
+  const rarityOf = (c: RecruitCandidate) => getRank(c.rank, ranks).recruit_rate;
+  // 1. ランクがいちばんレアなもの → 2. その中で確率がいちばん高いもの → 3. ランダム
+  const rarest = Math.min(...hits.map(rarityOf));
+  const rare = hits.filter((h) => rarityOf(h) === rarest);
+  const best = Math.max(...rare.map((h) => probOf(h.id)));
+  const pool = rare.filter((h) => probOf(h.id) === best);
   const chosen = pool[Math.floor(random() * pool.length)];
 
   return {
