@@ -89,6 +89,21 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
   - リンクの戻り先 `/reset-password` が Supabase の **Redirect URLs** に載っていないと、Site URL（トップ）に戻ります。その場合も、トップで再設定の状態を見つけて `/reset-password` に移ります（`AuthGate` の `PASSWORD_RECOVERY`）。
 - **メールの送信回数**: Supabase の標準のメール送信には、回数の上限（1 時間に数通）があります。公開して人が増えるときは、**Authentication → Emails → SMTP Settings** で自分のメール送信サービスを設定してください。
 
+## ホーム画面に追加（アプリのように全画面で遊ぶ）
+
+スマホ・タブレットのブラウザで「ホーム画面に追加」すると、専用アイコンから起動でき、アドレスバーなしで遊べます。
+
+- 設定: `src/app/manifest.ts`（`/manifest.webmanifest`。`display: "fullscreen"`・`orientation: "landscape"`）と `src/app/layout.tsx`（iOS 用の `apple-mobile-web-app-capable`・`apple-touch-icon`・`viewport-fit=cover`）。
+- Android（Chrome）: 全画面・横向き固定で起動します。
+- iOS / iPadOS（Safari）: アドレスバーなしで起動します（横向きではステータスバーも隠れます）。ノッチ部分にはゲーム画面がかからないよう、セーフエリア分の余白を取ります。
+- アイコンの差し替え: 正方形に近い画像を用意して次を実行し、`public/` にできた 4 枚（`icon-192.png`・`icon-512.png`・`icon-maskable-512.png`・`apple-touch-icon.png`）をコミットします。2 つ目の引数は余白の背景色（省略時 `#059669`）。
+
+  ```bash
+  python3 scripts/make-app-icons.py 画像.png "#059669"
+  ```
+
+- すでにホーム画面に追加済みのアイコンは自動では変わりません。一度削除してから追加し直してください。
+
 ## ゲストプレイ
 - ログイン画面の「登録せずにゲストで遊ぶ」で、メールアドレスなしで遊べます（Supabase の**匿名サインイン**）。
 - **ゲストの扱い**
