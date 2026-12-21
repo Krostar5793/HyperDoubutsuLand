@@ -116,6 +116,7 @@ function ExpeditionPageContent() {
           expeditionId={d.exp.id}
           areaName={d.area.name}
           challengeAreaId={d.area.challenge_turns ? d.area.id : null}
+          retryAreaId={d.area.is_tutorial ? null : d.area.id}
           dishName={d.exp.dish?.name ?? null}
           areaKind={d.area.is_tutorial ? null : d.area.kind === "event" ? "event" : "story"}
           clearAmount={d.area.clear_amount}

@@ -1,5 +1,6 @@
 "use client";
 
+import { StartButton } from "../StartButton";
 import Link from "next/link";
 import type { SkipResult } from "@/lib/game/expedition";
 import { SkipButton } from "../SkipButton";
@@ -142,6 +143,7 @@ export function SkipResultView({
       {cleared.length > 0 && <ClearedChests expeditionId={cleared.map((x) => x.id)} />}
 
       <div className="flex flex-wrap items-start gap-2">
+        {!unfinished && <StartButton areaId={areaId} label="もう一度挑戦" />}
         <Link href={`/explore?kind=${areaKind}`} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
           エリア一覧へ
         </Link>

@@ -1,5 +1,6 @@
 "use client";
 
+import { StartButton } from "../StartButton";
 import { cachedMaster } from "@/lib/master-cache";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -85,6 +86,7 @@ export function ExpeditionRunner({
   expeditionId,
   areaName,
   challengeAreaId = null,
+  retryAreaId = null,
   dishName = null,
   areaKind,
   clearAmount,
@@ -99,6 +101,8 @@ export function ExpeditionRunner({
   areaName: string;
   /** ダメージチャレンジのエリアなら、そのエリアの ID（ランキングへのリンクに使う） */
   challengeAreaId?: number | null;
+  /** 終わったあと「もう一度挑戦」で同じエリアに出発する（チュートリアルは null） */
+  retryAreaId?: number | null;
   /** 探索に持ってきた料理（なければ null） */
   dishName?: string | null;
   /** エリアの種類（終わったら、その種類のエリア一覧に戻る。チュートリアルは null） */
@@ -498,7 +502,8 @@ export function ExpeditionRunner({
             </Link>
           )}
           {status === "cleared" && <ClearedChests expeditionId={expeditionId} />}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-start gap-2">
+            {retryAreaId && <StartButton areaId={retryAreaId} label="もう一度挑戦" />}
             <Link href={areaKind ? `/explore?kind=${areaKind}` : "/explore"} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
               {t("result.to_areas")}
             </Link>
