@@ -1222,12 +1222,15 @@ function act(s, actor, c, log, random, extra = false) {
   }
 }
 function substituteFor(s, actor, aimed, skill, log) {
-  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
-  if (hasAilment(s, aimed, "substitute")) return aimed;
-  const cover = fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute"));
-  if (!cover) return aimed;
+  const cover = coverOf(s, actor, aimed, skill);
+  if (cover === aimed) return aimed;
   log.push(`${cover.name} が ${aimed.name} の身代わりになった！`);
   return cover;
+}
+function coverOf(s, actor, aimed, skill) {
+  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (hasAilment(s, aimed, "substitute")) return aimed;
+  return fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute")) ?? aimed;
 }
 function applyStatusToSelf(f, def, log, random) {
   if (def.effect_type !== "stat_down" || !def.stat) {
@@ -1646,7 +1649,8 @@ function estimateDamage(s, actor, target, skill) {
   const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el));
   return base * resistFactor(s, level) * typeFactor(s, target, skill, actor);
 }
-function skillValueParts(s, actor, target, skill) {
+function skillValueParts(s, actor, aimed, skill) {
+  const target = coverOf(s, actor, aimed, skill);
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v = { damage: 0, heal: 0, buff: 0, debuff: 0 };

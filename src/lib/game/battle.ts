@@ -1495,12 +1495,17 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
  * 攻撃の特技（「戦う」も）だけ。ignoreSubstitute の特技・身代わり本人を狙った攻撃・本人の攻撃は、そのまま
  */
 function substituteFor(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef, log: Recorder): Fighter {
-  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
-  if (hasAilment(s, aimed, "substitute")) return aimed;
-  const cover = fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute"));
-  if (!cover) return aimed;
+  const cover = coverOf(s, actor, aimed, skill);
+  if (cover === aimed) return aimed;
   log.push(`${cover.name} が ${aimed.name} の身代わりになった！`);
   return cover;
+}
+
+/** 攻撃が実際に当たる相手（身代わりがいればその仲間。ログは出さない。自動の行動の見積もりにも使う） */
+function coverOf(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef): Fighter {
+  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (hasAilment(s, aimed, "substitute")) return aimed;
+  return fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute")) ?? aimed;
 }
 
 /** 状態異常を自分にかける（耐性・反射はなし） */
@@ -2086,7 +2091,9 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
 /** 特技を 1 体に使ったときの価値の内訳（与えるダメージ・回復量・ステータスアップ・ステータスダウンの見込み。命中率込み） */
 type ValueParts = { damage: number; heal: number; buff: number; debuff: number };
 
-function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): ValueParts {
+function skillValueParts(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef): ValueParts {
+  // 身代わりがいれば、攻撃（ダメージ・追加効果）はその仲間が受けるので、その仲間で見積もる（吸収・反射される相手を避ける）
+  const target = coverOf(s, actor, aimed, skill);
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v: ValueParts = { damage: 0, heal: 0, buff: 0, debuff: 0 };

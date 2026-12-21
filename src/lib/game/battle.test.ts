@@ -1493,6 +1493,23 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(hpOf(t2, "a1")).toBe(900);
   });
 
+  it("自動の行動: 身代わりがいれば、攻撃はその仲間で見積もる（身代わりに吸収される攻撃は使わない）", () => {
+    // 味方1 が身代わりで、ほのお（属性 1）を吸収する。味方2 はほのおに弱い
+    const build = (absorb: boolean) => {
+      const st = make(
+        [ally(1, { stats: stats({ hp: 900 }), elementResist: absorb ? { "1": "absorb" } : {} }), ally(2, { elementResist: { "1": "weak" } })],
+        [foe(1, { skillIds: [1], stats: stats({ int: 60, mp: 100 }) })],
+      );
+      for (const f of st.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
+      return st;
+    };
+    const pick = (st: ReturnType<typeof make>) => autoCommand(st, st.fighters.find((f) => f.key === "b1")!);
+    // 身代わりが吸収するなら、弱点の味方2 を狙ってもほのおは使わない
+    expect(pick(build(true))).toMatchObject({ type: "fight" });
+    // 吸収しなければ、ほのおを使う
+    expect(pick(build(false))).toMatchObject({ type: "skill", skillId: 1 });
+  });
+
   it("素早さの補正: パッシブの補正で順番が変わり、補正のある特技を使うときはパッシブの補正を無視する", () => {
     // 味方（素早さ 10）・敵（素早さ 12）。パッシブ +50% なら味方が先
     const order = (st: ReturnType<typeof make>, cmd: Parameters<typeof runTurn>[1]) =>
