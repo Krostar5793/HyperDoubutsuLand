@@ -546,7 +546,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 - 区画ははじめ 3 つ（`profiles.farm_slots`）。**農園の拡張チケット**（`effect_type = farm_expand`）をアイテム画面で使うと増えます（50 区画まで）。
 
 **預り所**
-- 枠の数と時間は全プレイヤー共通の設定です（`House_Settings`。`/admin/items` の「マイハウスの預り所」で変更。`save_house_settings`）。初期値は、預ける枠 2・タマゴまで 180 分、ふ化器 3・「○○のタマゴ」のふ化 60 分。
+- 枠の数と時間は全プレイヤー共通の設定です（`House_Settings`。`/admin/items` の「マイハウスの預り所」で変更。`save_house_settings`）。初期値は、預ける枠 3・タマゴまで 180 分、ふ化器 3・「○○のタマゴ」のふ化 60 分。
 - **モンスターを預かる**（`Player_Daycare`）: 控えにいる同じ種族の 2 体を預けると（`daycare_deposit`）、時間のあとに引き取るとき（`daycare_collect`）その種族の「○○のタマゴ」が 1 個もらえます。途中で引き取ることもできますが、タマゴはもらえません（`p_cancel = true`）。
   - **前に預けたモンスターを覚える**: 枠ごとに最後に預けた 2 体を `profiles.daycare_last`（枠番号 → [モンスターid, モンスターid]）に記録します（`Player_Daycare` に預けたときのトリガー `remember_daycare_monsters`）。空いた枠ではその 2 体が最初から選ばれ（どちらも控えにいれば）、「前と同じモンスターをまとめて預ける」で空いている枠にまとめて預け直せます。
   - 預けている間は `Player_Monsters.in_daycare = true` で、控えには出ますが暗くなって選べません。編成・対戦用パーティ・合成・リリースはできません（トリガー `guard_daycare_monster` / `guard_daycare_arena` が止める）。預けたときに対戦用パーティからは外れます。控えの数には入ったままです。
