@@ -103,7 +103,7 @@ function DexContent() {
       ? await Promise.all([
           supabase
             .from("Species_Skills")
-            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, slot_cost, element_id, attack_stat, stat_ref_percent)")
+            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, stat_ref_percent)")
             .in("species_id", ownedIds)
             .order("slot"),
           supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
@@ -117,6 +117,7 @@ function DexContent() {
 
     const rankTable = toRankTable((ranks.data ?? []) as RankData[]);
     const elementName = new Map((elements.data ?? []).map((e) => [e.id, e.name]));
+    const typeNameOf = new Map((skillTypes.data ?? []).map((t) => [t.id, t.name]));
     const entries: DexEntry[] = (species.data ?? []).map((s): DexEntry => {
       // 出没エリアは、出会ったことのある種族だけ見せる
       if (!owned.has(s.id))
@@ -147,6 +148,7 @@ function DexContent() {
             category: r.skill!.category,
             mpCost: r.skill!.mp_cost,
             slotCost: r.skill!.slot_cost,
+            typeName: r.skill!.skill_type_id == null ? null : (typeNameOf.get(r.skill!.skill_type_id) ?? null),
             statText: skillStatText(r.skill!),
             elementName: r.skill!.element_id === null ? null : (elementName.get(r.skill!.element_id) ?? null),
             passives: passives.filter((p) => p.skill_id === r.skill!.id) as PassiveRow[],

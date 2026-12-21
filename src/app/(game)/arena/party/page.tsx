@@ -140,6 +140,9 @@ function ArenaPartyContent() {
                                   <span className="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>
                                 )}
                                 <span className="font-semibold">{k.name}</span>
+                                {k.skill_type_id != null && names.skillTypes[k.skill_type_id] && (
+                                  <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-800 dark:bg-sky-950 dark:text-sky-200">{names.skillTypes[k.skill_type_id]}</span>
+                                )}
                                 {!passive && <span className="ml-auto text-xs opacity-70">MP {mp}</span>}
                                 <span className={`${passive ? "ml-auto " : ""}shrink-0 rounded bg-black/5 px-1.5 text-xs dark:bg-white/10`}>{k.slot_cost}枠</span>
                               </div>
