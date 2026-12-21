@@ -1509,6 +1509,19 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(get("a2").downs).toMatchObject({ atk: 0, def: 0 });
     expect(get("a1").downs.atk).toBeGreaterThan(0);
     expect(t.log[0].join()).toContain("味方1 が 味方2 の身代わりになった");
+    // 身代わりを無視する補助の特技なら、狙った相手にかかる
+    const st2 = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 900 }) }), ally(2)],
+      enemies: [foe(1, { skillIds: [weaken.id] })],
+      skills: [{ ...weaken, ignoreSubstitute: true }],
+      statusEffects: [...effects, cover],
+      boss: false,
+      pvp: true,
+    });
+    for (const f of st2.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
+    const t2 = runTurn(st2, [{ actor: "a1", type: "defend" }, { actor: "a2", type: "defend" }], mid, [{ actor: "b1", type: "skill", skillId: weaken.id }]);
+    expect(t2.fighters.find((f) => f.key === "a2")!.downs.atk).toBeGreaterThan(0);
+    expect(t2.log[0].join()).not.toContain("身代わりになった");
   });
 
   it("自動の行動: 身代わりがいれば、攻撃はその仲間で見積もる（身代わりに吸収される攻撃は使わない）", () => {

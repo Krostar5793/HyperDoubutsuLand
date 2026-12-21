@@ -121,7 +121,7 @@ export function SkillEditor({
       stat_curve: rest.category === "attack" || rest.category === "heal" ? rest.stat_curve.filter((c) => c.to > c.from) : [],
       status_bonus: rest.category === "attack" ? rest.status_bonus : [],
       stat_ref_percent: rest.attack_stat === "hp" || rest.attack_stat === "mp" ? rest.stat_ref_percent : null,
-      ignore_substitute: rest.category === "attack" && rest.ignore_substitute,
+      ignore_substitute: (rest.category === "attack" || rest.category === "support") && rest.ignore_substitute,
       speed_mod: rest.category === "passive" ? null : rest.speed_mod,
     };
     if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
@@ -340,17 +340,17 @@ export function SkillEditor({
                   この特技を使うターンだけ、素早さにかけて順番を決める（+50 で 1.5 倍、−50 で半分）。0 ならパッシブ特技・装備の補正が乗り、0 以外ならパッシブの補正は無視
                 </span>
               </label>
-              <label className={`flex items-start gap-2 ${isAttack ? "" : "opacity-40"}`}>
+              <label className={`flex items-start gap-2 ${isAttack || draft.category === "support" ? "" : "opacity-40"}`}>
                 <input
                   type="checkbox"
                   className="mt-1"
-                  disabled={!isAttack}
+                  disabled={!isAttack && draft.category !== "support"}
                   checked={draft.ignore_substitute}
                   onChange={(e) => set("ignore_substitute", e.target.checked)}
                 />
                 <span>
                   <span className="font-semibold">身代わりを無視する</span>
-                  <span className="block text-xs opacity-60">攻撃のみ。相手に「身代わり」の状態の仲間がいても、狙った相手に当たる</span>
+                  <span className="block text-xs opacity-60">攻撃・補助のみ。相手に「身代わり」の状態の仲間がいても、狙った相手に当たる（補助なら状態異常などが狙った相手にかかる）</span>
                 </span>
               </label>
               <div className="col-span-2 space-y-1">
