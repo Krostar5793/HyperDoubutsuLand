@@ -202,6 +202,9 @@ function expRateOf(passives) {
 function pericaRateOf(passives) {
   return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
 }
+function recruitRateOf(passives) {
+  return passives.filter((p) => p.effect_type === "recruit_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
+}
 async function loadUnitSkills(supabase, units) {
   const monsterIds = [...new Set(units.flatMap((u) => u.monsterId ? [u.monsterId] : []))];
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
@@ -247,7 +250,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -2189,6 +2192,8 @@ async function buildFighters(supabase, units) {
       typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
       skillMods: skillModsOf(passives),
       expRate: expRateOf(passives),
+      // 仲間になりやすくなる: 料理（extraPassives）は全員に付くので数えない（buildBattle で 1 回だけ掛ける）
+      ...recruitRateOf(k.passives) !== 1 ? { recruitRate: recruitRateOf(k.passives) } : {},
       multiAction: multiActionOf(passives),
       evasion: evasionOf(passives),
       actionSpeed: actionSpeedOf(passives),
@@ -2281,8 +2286,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
   );
   if (lines.length) state.lines = lines;
-  const recruitRate = dishRecruitMultiplier(dish);
-  if (recruitRate > 1 && !boss) {
+  const recruitRate = dishRecruitMultiplier(dish) * recruitRateOf(dish?.effects ?? []) * state.fighters.filter((f) => f.side === "ally").reduce((r, f) => r * (f.recruitRate ?? 1), 1);
+  if (recruitRate !== 1 && !boss) {
     for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
   }
   return state;

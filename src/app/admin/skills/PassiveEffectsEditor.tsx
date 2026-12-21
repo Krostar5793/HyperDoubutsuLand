@@ -398,6 +398,16 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-60">マイナスで下がる・減る</span>
               </>
             )}
+            {p.effect_type === "recruit_rate" && (
+              <>
+                <span>+</span>
+                <input type="number" min={-100} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-100, num(e.target.value)) })} className={`${box} w-20`} />
+                <span>%</span>
+                <span className="text-xs opacity-60">
+                  ×{Math.round(Math.max(0, 1 + Number(p.value ?? 0) / 100) * 100) / 100}。パーティ（スタンバイ含む）にいれば効く。複数あると掛け算
+                </span>
+              </>
+            )}
             {(p.effect_type === "multi_action" || p.effect_type === "multi_hit") && (
               <>
                 <input

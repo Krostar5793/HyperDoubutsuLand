@@ -389,6 +389,11 @@ export type Fighter = {
   skillMods?: SkillMod[];
   /** パッシブ特技による経験値の倍率（本人） */
   expRate?: number;
+  /**
+   * パッシブ特技・装備の「仲間になりやすくなる」の倍率（本人のぶん。料理は含まない）。
+   * パーティ（バトル・スタンバイ）全員のぶんを掛け合わせて、戦闘のはじめに敵の倍率にする（buildBattle）
+   */
+  recruitRate?: number;
   /** パッシブ特技による複数回行動（2 回目からは自動で行動する） */
   multiAction?: CountSpec | null;
   /** 自動で行動するときの作戦（なければ「なんかがんばれ」） */

@@ -284,6 +284,39 @@ run("探索と戦闘（結合テスト）", () => {
     ok(await db.from("Monster_Skills").delete().eq("monster_id", heroId));
   });
 
+  it("パッシブ特技「仲間になりやすくなる」: スタンバイを含むパーティのだれかが持っていれば効き、重ねると掛け算（料理とも）。ボス戦には効かない", async () => {
+    const { buildBattle } = await import("./battle-server");
+    const { loadDish } = await import("./dish");
+    const lure = async (name: string, value: number) => {
+      const skill = (await db.from("Skills").insert({ name, category: "passive" }).select("id").single()).data!;
+      ok(await db.from("Skill_Passives").insert({ skill_id: skill.id, effect_type: "recruit_rate", value }, { defaultToNull: false }));
+      return skill.id;
+    };
+    const s50 = await lure("テストさそう", 50);
+    const s100 = await lure("テストまねく", 100);
+    // バトルメンバー（勇者）に +50%、スタンバイ（枠 5）のモンスターに +100%
+    const sub = (await db.rpc("grant_monster", { p_owner_id: userId, p_species_id: slime, p_level: 1, p_source: "test" })).data![0].monster_id;
+    ok(await db.from("Player_Monsters").update({ party_slot: 5 }).eq("id", sub));
+    ok(await db.from("Monster_Skills").insert([
+      { monster_id: heroId, slot: 1, skill_id: s50 },
+      { monster_id: sub, slot: 1, skill_id: s100 },
+    ]));
+    const enemies = [{ id: "e1", species_id: slime, level: 1, isBoss: false }];
+    const plain = await buildBattle(db, userId, enemies, false, {});
+    expect(plain.itemBoosts.e1).toEqual([3]);
+    expect(plain.fighters.find((f) => f.monsterId === sub)!.onField).toBe(false);
+    // 料理（仲間になりやすい +50%）とも掛け算
+    const dish = (await db.from("Items").insert({ name: "テストおにぎり", effect_type: "dish", dish_recruit_percent: 50 }).select("id").single()).data!.id;
+    expect((await buildBattle(db, userId, enemies, false, {}, await loadDish(db, dish))).itemBoosts.e1).toEqual([4.5]);
+    // ボス戦には効かない
+    expect((await buildBattle(db, userId, [{ id: "b1", species_id: slime, level: 1, isBoss: true }], true, {})).itemBoosts).toEqual({});
+    // パーティから外すと効かない
+    ok(await db.from("Player_Monsters").update({ party_slot: null }).eq("id", sub));
+    expect((await buildBattle(db, userId, enemies, false, {})).itemBoosts.e1).toEqual([1.5]);
+    ok(await db.from("Monster_Skills").delete().eq("monster_id", heroId));
+    ok(await db.from("Player_Monsters").delete().eq("id", sub));
+  });
+
   it("料理: セットした料理を探索を始めるときに 1 個消費し、その探索の戦闘の味方全員・仲間になる確率に効く", async () => {
     const { buildBattle } = await import("./battle-server");
     const { loadDish } = await import("./dish");

@@ -19,7 +19,7 @@ import {
   type BossLine,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
 import type { Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
@@ -255,6 +255,8 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
       skillMods: skillModsOf(passives),
       expRate: expRateOf(passives),
+      // 仲間になりやすくなる: 料理（extraPassives）は全員に付くので数えない（buildBattle で 1 回だけ掛ける）
+      ...(recruitRateOf(k.passives) !== 1 ? { recruitRate: recruitRateOf(k.passives) } : {}),
       multiAction: multiActionOf(passives),
       evasion: evasionOf(passives),
       actionSpeed: actionSpeedOf(passives),
@@ -387,9 +389,13 @@ export async function buildBattle(
       .map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() })),
   );
   if (lines.length) state.lines = lines;
-  // 料理の「仲間になりやすい」: 戦闘のはじめから、ボス以外の敵に倍率をかけておく（アイテムの倍率と掛け合わせ）
-  const recruitRate = dishRecruitMultiplier(dish);
-  if (recruitRate > 1 && !boss) for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
+  // 仲間になりやすくなる倍率は、戦闘のはじめからボス以外の敵にかけておく（あとで使うアイテムの倍率とも掛け合わせ）。
+  // 料理の「仲間になりやすい」と、パッシブ特技・装備・料理の効果「仲間になりやすくなる」（パーティのバトル・スタンバイ全員のぶん）をすべて掛け算
+  const recruitRate =
+    dishRecruitMultiplier(dish) *
+    recruitRateOf(dish?.effects ?? []) *
+    state.fighters.filter((f) => f.side === "ally").reduce((r, f) => r * (f.recruitRate ?? 1), 1);
+  if (recruitRate !== 1 && !boss) for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
   return state;
 }
 

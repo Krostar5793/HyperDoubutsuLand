@@ -13,6 +13,7 @@ import {
   modifiedMpCost,
   modifiedPower,
   pericaRateOf,
+  recruitRateOf,
   skillModsOf,
   hitSpecOf,
   multiActionOf,
@@ -101,6 +102,11 @@ describe("パッシブ特技", () => {
   it("経験値・ペリーカの倍率（% を足し算）", () => {
     expect(expRateOf([row({ effect_type: "exp_rate", value: 50 }), row({ effect_type: "exp_rate", value: 25 })])).toBe(1.75);
     expect(pericaRateOf([row({ effect_type: "perica_rate", value: 30 })])).toBe(1.3);
+    // 仲間になりやすくなる: 重ねると掛け算
+    expect(recruitRateOf([])).toBe(1);
+    expect(recruitRateOf([row({ effect_type: "recruit_rate", value: 50 })])).toBe(1.5);
+    expect(recruitRateOf([row({ effect_type: "recruit_rate", value: 50 }), row({ effect_type: "recruit_rate", value: 100 })])).toBe(3);
+    expect(recruitRateOf([row({ effect_type: "recruit_rate", value: -200 })])).toBe(0);
     expect(pericaRateOf([])).toBe(1);
   });
 });

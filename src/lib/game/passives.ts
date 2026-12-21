@@ -402,6 +402,11 @@ export function pericaRateOf(passives: PassiveRow[]) {
   return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
 }
 
+/** 仲間になりやすくなる倍率（+50% → 1.5。複数あるときは掛け算。パーティのだれかが持っていれば敵全体に効く） */
+export function recruitRateOf(passives: PassiveRow[]) {
+  return passives.filter((p) => p.effect_type === "recruit_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
+}
+
 type Client = SupabaseClient<Database>;
 
 /**
@@ -479,7 +484,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -525,6 +530,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   skill_chance: "特技の追加効果が付きやすくなる",
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
+  recruit_rate: "敵が仲間になりやすくなる（パーティ全体・重ねると掛け算）",
   evasion: "回避率",
   action_speed: "行動の素早さ（順番）",
   damage_taken: "被ダメージ減少",
@@ -599,6 +605,8 @@ export function describePassive(
       return `得る経験値 ${sign(v)}%`;
     case "perica_rate":
       return `パーティが得るペリーカ ${sign(v)}%`;
+    case "recruit_rate":
+      return `敵が仲間になる確率 ×${Math.round(Math.max(0, 1 + v / 100) * 100) / 100}（パーティにいれば。ボスには効かない。重ねると掛け算）`;
     case "evasion":
       return `攻撃の回避率 ${sign(v)}%`;
     case "action_speed":
