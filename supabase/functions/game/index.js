@@ -1228,7 +1228,8 @@ function substituteFor(s, actor, aimed, skill, log) {
   return cover;
 }
 function coverOf(s, actor, aimed, skill) {
-  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (skill.ignoreSubstitute) return aimed;
+  if (skill.category !== "attack" && !(skill.category === "support" && aimed.side !== actor.side)) return aimed;
   if (hasAilment(s, aimed, "substitute")) return aimed;
   return fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute")) ?? aimed;
 }

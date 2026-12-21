@@ -1492,7 +1492,8 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
 
 /**
  * 身代わり: aimed と同じ側の場に「身代わり」の状態（substitute）の仲間がいれば、攻撃はその仲間が受ける。
- * 攻撃の特技（「戦う」も）だけ。ignoreSubstitute の特技・身代わり本人を狙った攻撃・本人の攻撃は、そのまま
+ * 攻撃の特技（「戦う」も）と、相手の側に使う補助の特技（状態異常・ステータスダウンなど）。
+ * 回復・味方に使う特技・ignoreSubstitute の特技・身代わり本人を狙ったもの・本人が使うものは、そのまま
  */
 function substituteFor(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef, log: Recorder): Fighter {
   const cover = coverOf(s, actor, aimed, skill);
@@ -1501,9 +1502,10 @@ function substituteFor(s: BattleState, actor: Fighter, aimed: Fighter, skill: Sk
   return cover;
 }
 
-/** 攻撃が実際に当たる相手（身代わりがいればその仲間。ログは出さない。自動の行動の見積もりにも使う） */
+/** 特技が実際に当たる相手（身代わりがいればその仲間。ログは出さない。自動の行動の見積もりにも使う） */
 function coverOf(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef): Fighter {
-  if (skill.category !== "attack" || skill.ignoreSubstitute) return aimed;
+  if (skill.ignoreSubstitute) return aimed;
+  if (skill.category !== "attack" && !(skill.category === "support" && aimed.side !== actor.side)) return aimed;
   if (hasAilment(s, aimed, "substitute")) return aimed;
   return fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute")) ?? aimed;
 }
@@ -2092,7 +2094,7 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
 type ValueParts = { damage: number; heal: number; buff: number; debuff: number };
 
 function skillValueParts(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef): ValueParts {
-  // 身代わりがいれば、攻撃（ダメージ・追加効果）はその仲間が受けるので、その仲間で見積もる（吸収・反射される相手を避ける）
+  // 身代わりがいれば、攻撃・相手への補助（ダメージ・追加効果）はその仲間が受けるので、その仲間で見積もる（吸収・反射される相手を避ける）
   const target = coverOf(s, actor, aimed, skill);
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);

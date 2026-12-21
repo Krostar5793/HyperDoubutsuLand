@@ -1493,6 +1493,24 @@ describe("身代わりと、行動の素早さの補正", () => {
     expect(hpOf(t2, "a1")).toBe(900);
   });
 
+  it("身代わり: 相手に使う補助の特技（状態異常・ステータスダウン）も身代わりが受ける。味方への補助はそのまま", () => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 900 }) }), ally(2)],
+      enemies: [foe(1, { skillIds: [weaken.id] })],
+      skills: [weaken],
+      statusEffects: [...effects, cover],
+      boss: false,
+      pvp: true,
+    });
+    for (const f of st.fighters) if (f.key === "a1") f.ailments = { "40": { turns: 1, name: "身代わり" } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }, { actor: "a2", type: "defend" }], mid, [{ actor: "b1", type: "skill", skillId: weaken.id }]);
+    const get = (k: string) => t.fighters.find((f) => f.key === k)!;
+    // にらみつける（相手全体）: 2 回とも身代わりの味方1 が受け、味方2 は下がらない
+    expect(get("a2").downs).toMatchObject({ atk: 0, def: 0 });
+    expect(get("a1").downs.atk).toBeGreaterThan(0);
+    expect(t.log[0].join()).toContain("味方1 が 味方2 の身代わりになった");
+  });
+
   it("自動の行動: 身代わりがいれば、攻撃はその仲間で見積もる（身代わりに吸収される攻撃は使わない）", () => {
     // 味方1 が身代わりで、ほのお（属性 1）を吸収する。味方2 はほのおに弱い
     const build = (absorb: boolean) => {
