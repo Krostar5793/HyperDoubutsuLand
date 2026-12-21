@@ -39,7 +39,7 @@ function ArenaPartyContent() {
       const passiveIds = [...new Set(detail.members.flatMap((m) => m.passiveSkillIds))];
       const [skills, passives, elements, statusEffects, skillTypes, levels, allSkills] = await Promise.all([
         skillIds.length
-          ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", skillIds)
+          ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", skillIds)
           : Promise.resolve({ data: [] }),
         passiveIds.length
           ? supabase.from("Skill_Passives").select("*").in("skill_id", passiveIds).order("sort_order")
@@ -141,9 +141,10 @@ function ArenaPartyContent() {
                                 )}
                                 <span className="font-semibold">{k.name}</span>
                                 {!passive && <span className="ml-auto text-xs opacity-70">MP {mp}</span>}
+                                <span className={`${passive ? "ml-auto " : ""}shrink-0 rounded bg-black/5 px-1.5 text-xs dark:bg-white/10`}>{k.slot_cost}枠</span>
                               </div>
                               {k.description && <div className="text-xs opacity-70">{k.description}</div>}
-                          {skillStatText(k) && <div className="text-xs opacity-60">{skillStatText(k)}</div>}
+                              {skillStatText(k) && <div className="text-xs opacity-60">{skillStatText(k)}</div>}
                               {passive && (
                                 <div className="text-xs text-violet-700 dark:text-violet-300">
                                   {passives

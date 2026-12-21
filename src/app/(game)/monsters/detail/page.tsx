@@ -56,7 +56,7 @@ function MonsterDetailContent() {
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
       const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
-        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", ids) : Promise.resolve({ data: [] }),
+        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
@@ -256,6 +256,7 @@ function MonsterDetailContent() {
                                 {mp > k.mp_cost && <span className="ml-1 text-red-600">（↑{mp - k.mp_cost}）</span>}
                               </span>
                             )}
+                            <span className={`${passive ? "ml-auto " : ""}shrink-0 rounded bg-black/5 px-1.5 text-xs dark:bg-white/10`}>{k.slot_cost}枠</span>
                           </div>
                           {k.description && <div className="text-xs opacity-70">{k.description}</div>}
                           {skillStatText(k) && <div className="text-xs opacity-60">{skillStatText(k)}</div>}

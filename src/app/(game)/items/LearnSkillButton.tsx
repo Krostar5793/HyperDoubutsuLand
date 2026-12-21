@@ -230,7 +230,7 @@ function LearnDialog({ itemId, skillId, onClose }: { itemId: number; skillId: nu
                         <span className={forget.includes(s.slot) ? "line-through opacity-50" : ""}>
                           {s.skill.name}
                           {s.skill.passive && <span className="text-xs opacity-60">（パッシブ）</span>}
-                          {s.skill.slotCost !== 1 && <span className="text-xs opacity-60">［枠 {s.skill.slotCost}］</span>}
+                          <span className="text-xs opacity-60">［{s.skill.slotCost}枠］</span>
                         </span>
                       </label>
                     </li>

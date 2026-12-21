@@ -31,7 +31,7 @@ export type DexEntry =
       imagePath: string | null;
       /** Lv50 のステータス（LP・合成のボーナスなし。ランクの成長倍率・サイズの倍率込み） */
       stats: Stats;
-      skills: { id: number; name: string; description: string | null; statText: string | null; category: string; mpCost: number; elementName: string | null; passives: PassiveRow[] }[];
+      skills: { id: number; name: string; description: string | null; statText: string | null; category: string; mpCost: number; slotCost: number; elementName: string | null; passives: PassiveRow[] }[];
       resist: { elements: Resist[]; statuses: Resist[]; types: Resist[] };
     };
 
@@ -326,6 +326,7 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
                         <span className="font-semibold">{k.name}</span>
                         {k.elementName && <span className="text-xs opacity-60">{k.elementName}属性</span>}
                         {k.category !== "passive" && <span className="ml-auto text-xs opacity-70">MP {k.mpCost}</span>}
+                        <span className={`${k.category === "passive" ? "ml-auto " : ""}shrink-0 rounded bg-black/5 px-1.5 text-xs dark:bg-white/10`}>{k.slotCost}枠</span>
                       </div>
                       {k.description && <p className="text-xs opacity-80">{k.description}</p>}
                       {k.statText && <p className="text-xs opacity-60">{k.statText}</p>}
