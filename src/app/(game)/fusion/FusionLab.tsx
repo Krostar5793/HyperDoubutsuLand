@@ -309,6 +309,7 @@ export function FusionLab({
                           <span className="flex flex-wrap items-center gap-1">
                             {s.passive && <span className="rounded bg-violet-100 px-1 text-[10px] text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>}
                             <span className="font-semibold">{s.name}</span>
+                            {s.elementName && <span className="rounded bg-amber-100 px-1 text-[10px] text-amber-800 dark:bg-amber-950 dark:text-amber-200">{s.elementName}属性</span>}
                             {s.typeName && <span className="rounded bg-sky-100 px-1 text-[10px] text-sky-800 dark:bg-sky-950 dark:text-sky-200">{s.typeName}</span>}
                             {chosen.defaultSkillIds.includes(s.id) && (
                               <span className="rounded bg-sky-100 px-1 text-[10px] text-sky-800 dark:bg-sky-900/50 dark:text-sky-200">初期</span>

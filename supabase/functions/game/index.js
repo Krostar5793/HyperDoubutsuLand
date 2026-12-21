@@ -3215,7 +3215,7 @@ async function previewFusion(supabase, userId, a, b) {
     for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
   }
   const passiveSkillIds = [.../* @__PURE__ */ new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
-  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost, attack_stat, stat_ref_percent, skill_type_id, type:Skill_Types(name)").in("id", passiveSkillIds)) : [];
+  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost, attack_stat, stat_ref_percent, skill_type_id, type:Skill_Types(name), element:Elements(name)").in("id", passiveSkillIds)) : [];
   const passiveRows = passiveSkillIds.length ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order")) : [];
   const skillPassives = {};
   for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r);
@@ -3231,6 +3231,7 @@ async function previewFusion(supabase, userId, a, b) {
       description: s.description ?? null,
       statText: skillStatText(s),
       typeName: s.type?.name ?? null,
+      elementName: s.element?.name ?? null,
       passive: s.category === "passive",
       mpCost: s.mp_cost
     })),

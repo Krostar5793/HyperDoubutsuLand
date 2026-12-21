@@ -140,6 +140,7 @@ function ArenaPartyContent() {
                                   <span className="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>
                                 )}
                                 <span className="font-semibold">{k.name}</span>
+                                {k.element_id != null && names.elements[k.element_id] && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{names.elements[k.element_id]}属性</span>}
                                 {k.skill_type_id != null && names.skillTypes[k.skill_type_id] && (
                                   <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-800 dark:bg-sky-950 dark:text-sky-200">{names.skillTypes[k.skill_type_id]}</span>
                                 )}

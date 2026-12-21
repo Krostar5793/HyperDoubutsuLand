@@ -324,8 +324,8 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
                       <div className="flex items-center gap-2">
                         {k.category === "passive" && <span className="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>}
                         <span className="font-semibold">{k.name}</span>
+                        {k.elementName && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{k.elementName}属性</span>}
                         {k.typeName && <span className="rounded bg-sky-100 px-1.5 text-xs text-sky-800 dark:bg-sky-950 dark:text-sky-200">{k.typeName}</span>}
-                        {k.elementName && <span className="text-xs opacity-60">{k.elementName}属性</span>}
                         {k.category !== "passive" && <span className="ml-auto text-xs opacity-70">MP {k.mpCost}</span>}
                         <span className={`${k.category === "passive" ? "ml-auto " : ""}shrink-0 rounded bg-black/5 px-1.5 text-xs dark:bg-white/10`}>{k.slotCost}枠</span>
                       </div>
