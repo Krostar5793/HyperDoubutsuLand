@@ -103,7 +103,7 @@ function DexContent() {
       ? await Promise.all([
           supabase
             .from("Species_Skills")
-            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, slot_cost, element_id, attack_stat, defense_stat, stat_ref_percent, stat_curve)")
+            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, slot_cost, element_id, attack_stat, stat_ref_percent)")
             .in("species_id", ownedIds)
             .order("slot"),
           supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),

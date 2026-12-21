@@ -39,7 +39,7 @@ function ArenaPartyContent() {
       const passiveIds = [...new Set(detail.members.flatMap((m) => m.passiveSkillIds))];
       const [skills, passives, elements, statusEffects, skillTypes, levels, allSkills] = await Promise.all([
         skillIds.length
-          ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", skillIds)
+          ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, stat_ref_percent").in("id", skillIds)
           : Promise.resolve({ data: [] }),
         passiveIds.length
           ? supabase.from("Skill_Passives").select("*").in("skill_id", passiveIds).order("sort_order")

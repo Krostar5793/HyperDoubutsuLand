@@ -12,27 +12,13 @@ export const STAT_LABELS: Record<Stat, string> = {
 /** 特技が参照できるステータス（レベルも） */
 export const SKILL_STAT_LABELS: Record<Stat | "level", string> = { ...STAT_LABELS, level: "レベル" };
 
-/** 特技の説明に出す、攻撃の特技が参照するステータス（攻撃の特技でなければ null） */
-export function skillStatText(k: {
-  category: string;
-  attack_stat?: string | null;
-  defense_stat?: string | null;
-  stat_ref_percent?: number | null;
-  stat_curve?: unknown;
-}): string | null {
-  if (k.category !== "attack" || !k.attack_stat) return null;
-  const label = (s: string) => SKILL_STAT_LABELS[s as keyof typeof SKILL_STAT_LABELS] ?? s;
+/** 特技の説明に出す、攻撃・回復の特技が参照する使う側のステータス（それ以外の特技なら null） */
+export function skillStatText(k: { category: string; attack_stat?: string | null; stat_ref_percent?: number | null }): string | null {
+  if ((k.category !== "attack" && k.category !== "heal") || !k.attack_stat) return null;
+  const label = SKILL_STAT_LABELS[k.attack_stat as keyof typeof SKILL_STAT_LABELS] ?? k.attack_stat;
   const p = k.stat_ref_percent == null ? null : Number(k.stat_ref_percent);
-  const own =
-    (k.attack_stat === "hp" || k.attack_stat === "mp") && p != null && p > 0
-      ? `最大${label(k.attack_stat)}の${p}%`
-      : k.attack_stat === "hp" || k.attack_stat === "mp"
-        ? `今の${label(k.attack_stat)}`
-        : label(k.attack_stat);
-  // 区間（stat_curve）の特技は、相手のステータスを引かない
-  if (Array.isArray(k.stat_curve) && k.stat_curve.length > 0) return `参照: ${own}`;
-  const def = k.defense_stat === "hp" || k.defense_stat === "mp" ? `今の${label(k.defense_stat)}` : label(k.defense_stat ?? "def");
-  return `参照: ${own} → 相手の${def}`;
+  if (k.attack_stat === "hp" || k.attack_stat === "mp") return p != null && p > 0 ? `参照: 最大${label}の${p}%` : `参照: 今の${label}`;
+  return `参照: ${label}`;
 }
 
 export const SLOT_LABEL = (slot: number | null, inStorage = false) => {
