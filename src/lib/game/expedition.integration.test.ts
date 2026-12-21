@@ -368,4 +368,45 @@ run("探索と戦闘（結合テスト）", () => {
     // チケットがなくなったので、もうスキップできない
     await expect(skipExpedition(db, userId, areaId, { random: always })).rejects.toThrow("チケットを持っていません");
   });
+  it("ダメージチャレンジ: ボスは倒れず、決めたターンで終わってクリア。与えたダメージを記録し、最高記録だけランキングに残る", async () => {
+    const boss = (await db.from("Area_Bosses").select("species_id").eq("area_id", areaId).single()).data!.species_id;
+    const ch = (
+      await db.from("Areas").insert({ name: "テストの的", kind: "event", clear_amount: 10, challenge_turns: 3 }).select("id").single()
+    ).data!.id;
+    ok(await db.from("Area_Bosses").insert({ area_id: ch, slot: 1, species_id: boss, level: 1 }));
+    const always = () => 0.5;
+    const play = async () => {
+      const { expeditionId } = await startExpedition(db, userId, ch);
+      const r = await advanceExpedition(db, userId, expeditionId, { random: always });
+      expect(r.event).toMatchObject({ type: "battle_start", boss: true });
+      expect(r.battleState?.challenge).toEqual({ turns: 3, damage: 0 });
+      const b = await fightToEnd(r.battleId!, always);
+      expect(b.state.result).toBe("won");
+      expect(b.state.turn).toBe(4);
+      expect(b.state.fighters.find((f) => f.side === "enemy")!.fainted).toBe(false);
+      expect((await db.from("Expeditions").select("status").eq("id", expeditionId).single()).data!.status).toBe("cleared");
+      return b;
+    };
+    const first = await play();
+    const dmg = first.state.challenge!.damage;
+    expect(dmg).toBeGreaterThan(0);
+    expect(first.details.challenge).toMatchObject({ damage: dmg, best: dmg, improved: true, previous: null, rank: 1 });
+
+    // 2 回目は記録を下回ったことにしても、最高記録は変わらない
+    ok(await db.from("Challenge_Scores").update({ damage: dmg * 10 }).eq("area_id", ch).eq("owner_id", userId));
+    const second = await play();
+    expect(second.details.challenge).toMatchObject({ improved: false, best: dmg * 10, rank: 1 });
+
+    // ランキング: プレイヤーとして読む（名前・パーティつき）
+    const player = createClient<Database>(url!, process.env.TEST_SUPABASE_ANON_KEY ?? key!, { auth: { persistSession: false } });
+    ok(await player.auth.signInWithPassword({ email: playerEmail, password: "password123" }));
+    const ranking = (await player.rpc("challenge_ranking", { p_area_id: ch })).data!;
+    expect(ranking).toEqual([expect.objectContaining({ rank: 1, damage: dmg * 10, is_me: true })]);
+    expect((ranking[0].party as { name: string }[])[0].name).toBeTruthy();
+    // プレイヤーは記録を書けない・ランキングを消せない
+    expect((await player.rpc("record_challenge_score", { p_owner_id: userId, p_area_id: ch, p_damage: 1, p_party: [] })).error).toBeTruthy();
+    expect((await player.rpc("reset_challenge_scores", { p_area_id: ch })).error?.message).toContain("管理者");
+    // スキップはできない
+    await expect(skipExpedition(db, userId, ch, { random: always })).rejects.toThrow("スキップできません");
+  });
 });

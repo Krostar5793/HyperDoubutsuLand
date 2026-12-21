@@ -60,6 +60,8 @@ export type AreaConfig = {
   encounters: AreaEncounter[];
   loot: AreaLoot[];
   bosses: AreaBoss[];
+  /** ダメージチャレンジのターン数（ボス戦が、HP の減らない的に決めたターン数で与えたダメージを競う戦闘になる） */
+  challengeTurns?: number | null;
 };
 
 export type Enemy = {

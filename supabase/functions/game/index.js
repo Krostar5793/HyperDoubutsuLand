@@ -548,6 +548,7 @@ var TACTICS = {
 var CAREFUL_HP_RATE = 0.8;
 var AUTO_FAVOR_RATE = 2;
 var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
+var isChallengeTarget = (s, f) => !!s.challenge && f.side === "enemy";
 function speak(s, l, log) {
   l.done = true;
   const f = get(s, l.key);
@@ -610,7 +611,8 @@ function createBattle(input) {
     events: [],
     ...input.pvp ? { pvp: true } : {},
     ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {},
-    ...input.damageRate !== void 0 && input.damageRate !== 1 ? { damageRate: input.damageRate } : {}
+    ...input.damageRate !== void 0 && input.damageRate !== 1 ? { damageRate: input.damageRate } : {},
+    ...input.challengeTurns && input.challengeTurns > 0 ? { challenge: { turns: Math.floor(input.challengeTurns), damage: 0 } } : {}
   };
   const sides = input.pvp ? ["ally", "enemy"] : ["ally"];
   for (const f of state.fighters) if (!sides.includes(f.side)) f.onField = !f.fainted;
@@ -912,13 +914,17 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  if (!s.result && s.challenge && s.turn >= s.challenge.turns) {
+    s.result = "won";
+    log.push(`${s.challenge.turns} ターンが終わった！ 与えたダメージの合計は ${s.challenge.damage.toLocaleString()}！`);
+  }
   if (s.result === "won" || s.result === "lost") {
     const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
     if (ending.length) log.begin(null, null);
     for (const l of ending) speak(s, l, log);
   }
   if (s.result && s.pvp) log.push("勝負あり！");
-  else if (s.result === "won") log.push("戦闘に勝利した！");
+  else if (s.result === "won" && !s.challenge) log.push("戦闘に勝利した！");
   else if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
@@ -1201,6 +1207,7 @@ function applySelfEffects(s, actor, self, log, random) {
     log.push(`${actor.name} の HP が ${healed} 回復した。`);
     log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
   }
+  if (isChallengeTarget(s, actor)) return;
   if (pct < 0 && !actor.fainted) {
     log.push(`${actor.name} は反動を受けた！`);
     damage(s, actor, Math.min(actor.hp, Math.max(1, Math.floor(actor.stats.hp * -pct / 100))), log, {}, random);
@@ -1463,6 +1470,17 @@ function tickOwnTurn(s, f, kind, log) {
   }
 }
 function damage(s, f, amount, log, { unavoidable, noWake, ...extra } = {}, random = Math.random) {
+  if (isChallengeTarget(s, f)) {
+    s.challenge.damage += amount;
+    log.push(`${f.name} に ${amount} のダメージ！`);
+    log.fx({ kind: "damage", target: f.key, amount, hp: f.hp, ...extra });
+    if (!noWake) {
+      for (const x of ailmentsOf(s, f, "sleep")) {
+        if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
+      }
+    }
+    return;
+  }
   const doom = amount >= f.hp && !unavoidable ? ailmentsOf(s, f, "doom")[0] : void 0;
   const endure = amount >= f.hp && !unavoidable && !doom && !f.endured ? endureOf(s, f) : null;
   f.hp = doom || endure ? 1 : Math.max(0, f.hp - amount);
@@ -1522,6 +1540,7 @@ function tickDoom(s, f, log) {
     delete f.ailments[x.id];
     log.fx({ kind: "ailment_end", target: f.key, statusId: x.def.id, quiet: true });
     log.push(`${f.name} の ${x.def.name}が 0 になった…`);
+    if (isChallengeTarget(s, f)) return;
     f.hp = 0;
     log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
     faint(s, f, log);
@@ -1575,7 +1594,8 @@ function skillValueParts(s, actor, target, skill) {
   const v = { damage: 0, heal: 0, buff: 0, debuff: 0 };
   if (skill.category === "attack" && foe) {
     const dmg = estimateDamage(s, actor, target, skill) * hits;
-    v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    if (isChallengeTarget(s, target)) v.damage += dmg;
+    else v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
     if (skill.drainPercent) v.heal += Math.min(Math.min(dmg, target.hp) * skill.drainPercent / 100, actor.stats.hp - actor.hp);
   }
   if (skill.category === "heal" && !foe) {
@@ -2216,10 +2236,11 @@ async function assembleBattle(supabase, allies, foes, opts) {
     resistance: toResistanceTable(rows(levels)),
     boss: opts.boss,
     pvp: opts.pvp,
-    manualReplace: opts.manualReplace
+    manualReplace: opts.manualReplace,
+    challengeTurns: opts.challengeTurns ?? void 0
   });
 }
-async function buildBattle(supabase, userId, enemies, boss, carried, dish = null) {
+async function buildBattle(supabase, userId, enemies, boss, carried, dish = null, challengeTurns = null) {
   const manualP = manualReplaceOf(supabase, userId);
   const party = rows(
     await supabase.from("Player_Monsters").select("*").eq("owner_id", userId).not("party_slot", "is", null).order("party_slot")
@@ -2255,7 +2276,7 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns });
   const lines = enemies.flatMap(
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
   );
@@ -2402,7 +2423,20 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
       p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1
     })
   );
-  return { state: next, finished: true, details: { ...details, exp, recruit } };
+  let challenge = null;
+  if (next.challenge) {
+    const area = one(await supabase.from("Expeditions").select("area_id").eq("id", battle.expedition_id).single()).area_id;
+    const party = next.fighters.filter((f) => f.side === "ally" && f.monsterId).sort((a, b) => a.slot - b.slot).map((f) => ({ name: f.name, species_id: f.speciesId, level: f.level, image_path: f.imagePath ?? null }));
+    challenge = check(
+      await supabase.rpc("record_challenge_score", {
+        p_owner_id: userId,
+        p_area_id: area,
+        p_damage: next.challenge.damage,
+        p_party: party
+      })
+    );
+  }
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge } };
 }
 async function winExpeditionBattle(supabase, userId, battleId, random = Math.random) {
   const battle = one(
@@ -2586,7 +2620,7 @@ function planStep(area, position, ctx = {}) {
 // src/lib/game/expedition.ts
 async function loadAreaConfig(supabase, areaId) {
   const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
-    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single(),
+    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns").eq("id", areaId).single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
@@ -2597,6 +2631,7 @@ async function loadAreaConfig(supabase, areaId) {
   return {
     id: area.id,
     isTutorial: area.is_tutorial,
+    challengeTurns: area.challenge_turns,
     min_enemies: area.min_enemies,
     max_enemies: area.max_enemies,
     squares: rows(squares),
@@ -2644,7 +2679,8 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
       plan.encounter.enemies,
       plan.encounter.boss,
       exp.party_state,
-      dish
+      dish,
+      plan.encounter.boss ? area.challengeTurns : null
     );
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
@@ -2713,6 +2749,7 @@ async function skipExpedition(supabase, userId, areaId, options = {}) {
   } else {
     const area = await loadAreaConfig(supabase, areaId);
     if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
+    if (area.challengeTurns) throw new Error("ダメージチャレンジはスキップできません");
     const { count } = await supabase.from("Player_Monsters").select("id", { count: "exact", head: true }).eq("owner_id", userId).gte("party_slot", 1).lte("party_slot", 4);
     if (!count) throw new Error("バトルメンバーが 1 体もいません。モンスター画面で編成してください");
     expeditionId = check(await supabase.rpc("create_skip_expedition", { p_owner_id: userId, p_area_id: areaId }));

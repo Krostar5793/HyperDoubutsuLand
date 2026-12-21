@@ -29,6 +29,9 @@ type Names = {
   items: Record<number, string>;
   currencies: Record<string, string>;
 };
+/** ダメージチャレンジの記録の結果（record_challenge_score） */
+type ChallengeResult = { damage: number; best: number; improved: boolean; previous: number | null; rank: number };
+
 type BattleSummary = {
   outcome: "won" | "lost" | "fled";
   exp: { name: string; amount: number; levels: number }[];
@@ -81,6 +84,7 @@ export function ExpeditionRunner({
   tutorial,
   expeditionId,
   areaName,
+  challengeAreaId = null,
   dishName = null,
   areaKind,
   clearAmount,
@@ -93,6 +97,8 @@ export function ExpeditionRunner({
 }: {
   expeditionId: string;
   areaName: string;
+  /** ダメージチャレンジのエリアなら、そのエリアの ID（ランキングへのリンクに使う） */
+  challengeAreaId?: number | null;
   /** 探索に持ってきた料理（なければ null） */
   dishName?: string | null;
   /** エリアの種類（終わったら、その種類のエリア一覧に戻る。チュートリアルは null） */
@@ -156,6 +162,7 @@ export function ExpeditionRunner({
   const [log, setLog] = useState<LogEntry[]>(initial.log);
   const [battle, setBattle] = useState(initialBattle);
   const [summary, setSummary] = useState<BattleSummary | null>(null);
+  const [challenge, setChallenge] = useState<ChallengeResult | null>(null);
   const [paused, setPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +256,7 @@ export function ExpeditionRunner({
     const recruit = details.recruit as { species_id: number; level: number } | null;
     const levels = (details.levels_gained ?? {}) as Record<string, number>;
     const exp = (details.exp ?? []) as { monster_id: string; amount: number }[];
+    if (details.challenge) setChallenge(details.challenge as ChallengeResult);
     const nameOf = (id: string) => state.fighters.find((f) => f.monsterId === id)?.name ?? "？";
     setSummary({
       outcome: won ? "won" : fled ? "fled" : "lost",
@@ -326,8 +334,9 @@ export function ExpeditionRunner({
   if (battle) {
     const resultPanel = summary && (
       <div className="flex h-full flex-col gap-2 text-sm">
-        <p className="text-lg font-bold">{t(summary.outcome === "won" ? "battle.won" : summary.outcome === "fled" ? "battle.fled" : "battle.lost")}</p>
+        <p className="text-lg font-bold">{challenge && summary.outcome !== "fled" ? "チャレンジ終了！" : t(summary.outcome === "won" ? "battle.won" : summary.outcome === "fled" ? "battle.fled" : "battle.lost")}</p>
         {summary.outcome === "fled" && <p>{t("battle.fled_body")}</p>}
+        {challenge && <ChallengeSummary result={challenge} areaId={challengeAreaId} />}
         {summary.exp.length > 0 && (
           <p>
             {summary.exp
@@ -356,7 +365,7 @@ export function ExpeditionRunner({
           initial={battle.state}
           items={runItems.battle}
           layout={layouts.battle}
-          title={`${areaName} — ${battle.state.boss ? "ボス戦" : "戦闘"}`}
+          title={`${areaName} — ${battle.state.challenge ? "ダメージチャレンジ" : battle.state.boss ? "ボス戦" : "戦闘"}`}
           result={resultPanel}
           canFlee={!tutorial}
           hold={!!current}
@@ -482,6 +491,12 @@ export function ExpeditionRunner({
             {status === "retreated" && t("result.retreated_body")}
             {status === "abandoned" && t("result.abandoned_body")}
           </p>
+          {challenge && <ChallengeSummary result={challenge} areaId={challengeAreaId} />}
+          {!challenge && challengeAreaId && (
+            <Link href={`/explore/ranking?area=${challengeAreaId}`} className="inline-block text-sm text-amber-700 underline dark:text-amber-300">
+              ランキングを見る →
+            </Link>
+          )}
           {status === "cleared" && <ClearedChests expeditionId={expeditionId} />}
           <div className="flex gap-2">
             <Link href={areaKind ? `/explore?kind=${areaKind}` : "/explore"} className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white">
@@ -492,6 +507,29 @@ export function ExpeditionRunner({
             </Link>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** ダメージチャレンジの結果（与えたダメージ・自己ベスト・順位） */
+function ChallengeSummary({ result, areaId }: { result: ChallengeResult; areaId: number | null }) {
+  return (
+    <div className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
+      <p className="text-xs font-semibold opacity-80">与えたダメージの合計</p>
+      <p className="text-3xl font-extrabold tabular-nums">{result.damage.toLocaleString()}</p>
+      <p className="text-sm">
+        {result.improved ? (
+          <span className="font-bold text-rose-600 dark:text-rose-300">{result.previous == null ? "初めての記録！" : "自己ベスト更新！"}</span>
+        ) : (
+          <>自己ベスト {result.best.toLocaleString()}</>
+        )}
+        <span className="ml-2">いま {result.rank} 位</span>
+      </p>
+      {areaId && (
+        <Link href={`/explore/ranking?area=${areaId}`} className="mt-1 inline-block text-sm font-semibold underline">
+          ランキングを見る →
+        </Link>
       )}
     </div>
   );

@@ -60,6 +60,7 @@ function AreaEditorContent() {
               sort_order: area.sort_order,
               chapter_id: area.chapter_id,
               weekdays: area.weekdays ?? [],
+              challenge_turns: area.challenge_turns,
             },
             squares: [...(area.squares ?? [])]
               .sort((a, b) => a.position - b.position)

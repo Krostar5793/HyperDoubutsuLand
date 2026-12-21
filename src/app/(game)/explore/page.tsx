@@ -40,7 +40,7 @@ function ExplorePageContent() {
     const [{ data: areas, error }, { data: active }, { data: cleared }, { data: tickets }, { data: chapters }] = await Promise.all([
       supabase
         .from("Areas")
-        .select("id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, squares:Area_Squares(count)")
+        .select("id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, challenge_turns, squares:Area_Squares(count)")
         .eq("is_active", true)
         .eq("is_tutorial", false)
         .order("sort_order")
@@ -131,6 +131,7 @@ type AreaRow = {
   clear_amount: number;
   chapter_id: number | null;
   weekdays: number[] | null;
+  challenge_turns: number | null;
   squares: { count: number }[] | null;
 };
 type ListProps = { areas: AreaRow[]; cleared: Set<number>; active: boolean; tickets: number };
@@ -230,12 +231,22 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                 {isWeekdayQuest(a.weekdays) && (
                   <span className="ml-1 rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">{formatWeekdays(a.weekdays!)}曜日</span>
                 )}
+                {a.challenge_turns != null && (
+                  <span className="ml-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white">ダメージチャレンジ</span>
+                )}
                 {cleared.has(a.id) && <span className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">クリア済み</span>}
                 <h2 className="mt-1 text-lg font-bold">{a.name}</h2>
                 {a.description && <p className="mt-1 text-sm opacity-80">{a.description}</p>}
                 <p className="mt-2 text-xs opacity-70">
-                  {a.squares?.[0]?.count ?? 0} マス + ボス / クリア報酬 {a.clear_amount.toLocaleString()} P
+                  {a.squares?.[0]?.count ? `${a.squares[0].count} マス + ` : ""}
+                  {a.challenge_turns != null ? `ボスに ${a.challenge_turns} ターンで与えたダメージを競う` : "ボス"} / クリア報酬{" "}
+                  {a.clear_amount.toLocaleString()} P
                 </p>
+                {a.challenge_turns != null && (
+                  <Link href={`/explore/ranking?area=${a.id}`} className="mt-1 inline-block text-sm font-semibold text-rose-700 underline dark:text-rose-300">
+                    ランキングを見る →
+                  </Link>
+                )}
               </div>
               {locked ? (
                 <span className="shrink-0 text-right text-sm font-semibold">{formatWeekdays(a.weekdays ?? [])}曜日に
@@ -246,7 +257,7 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                 !active && (
                   <div className="flex flex-col items-end gap-2">
                     <StartButton areaId={a.id} />
-                    {cleared.has(a.id) && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}
+                    {cleared.has(a.id) && a.challenge_turns == null && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}
                   </div>
                 )
               )}

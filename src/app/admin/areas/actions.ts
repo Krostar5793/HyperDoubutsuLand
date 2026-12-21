@@ -22,6 +22,8 @@ export type AreaPayload = {
     chapter_id: number | null;
     /** 挑戦できる曜日（イベント探索だけ。0 = 日 … 6 = 土。空ならいつでも） */
     weekdays: number[];
+    /** ダメージチャレンジのターン数（イベント探索だけ。null なら普通のボス戦） */
+    challenge_turns: number | null;
   };
   squares: { monster_rate: number; item_rate: number; chest_rate: number; choice_rate: number }[];
   encounters: { species_id: number; weight: number; min_level: number; max_level: number }[];
@@ -38,6 +40,13 @@ export type AreaPayload = {
   /** エリアの中で出すシーン（省略すると変えない） */
   scenes?: { timing: "start" | "square" | "boss" | "clear"; position: number | null; scene_id: number; once: boolean }[];
 };
+
+/** ダメージチャレンジのランキングを消す（管理者のみ）。消した記録の数を返す */
+export async function resetChallengeAction(areaId: number): Promise<{ count?: number; error?: string }> {
+  const { data, error } = await createClient().rpc("reset_challenge_scores", { p_area_id: areaId });
+  if (error) return { error: error.message };
+  return { count: data as number };
+}
 
 /** エリアをまとめて保存する（DB 関数が管理者かどうかを確認する）。id が null なら新しく作る */
 export async function saveAreaAction(id: number | null, payload: AreaPayload): Promise<{ id?: number; error?: string }> {

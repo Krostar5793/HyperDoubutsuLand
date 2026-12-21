@@ -298,7 +298,7 @@ async function assembleBattle(
   supabase: Admin,
   allies: FighterInput[],
   foes: FighterInput[],
-  opts: { boss: boolean; pvp?: boolean; manualReplace?: { ally?: boolean; enemy?: boolean } },
+  opts: { boss: boolean; pvp?: boolean; manualReplace?: { ally?: boolean; enemy?: boolean }; challengeTurns?: number | null },
 ) {
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
@@ -319,6 +319,7 @@ async function assembleBattle(
     boss: opts.boss,
     pvp: opts.pvp,
     manualReplace: opts.manualReplace,
+    challengeTurns: opts.challengeTurns ?? undefined,
   });
 }
 
@@ -330,6 +331,8 @@ export async function buildBattle(
   boss: boolean,
   carried: Record<string, { hp: number; mp: number }>,
   dish: Dish | null = null,
+  /** ダメージチャレンジのターン数（ボス戦のときだけ） */
+  challengeTurns: number | null = null,
 ): Promise<BattleState> {
   // 手動で入れ替えるかの設定は、ほかと同時に読んでおく
   const manualP = manualReplaceOf(supabase, userId);
@@ -376,7 +379,7 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP } });
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns });
   // ボスのセリフ（空のセリフは出さない）
   const lines: BossLine[] = enemies.flatMap((e) =>
     (e.lines ?? [])
@@ -602,7 +605,25 @@ async function finishExpeditionBattle(
     }),
   ) as Record<string, unknown>;
 
-  return { state: next, finished: true, details: { ...details, exp, recruit } };
+  // ダメージチャレンジ: 与えたダメージの合計を記録する（ターン切れでも全滅でも）
+  let challenge: unknown = null;
+  if (next.challenge) {
+    const area = one(await supabase.from("Expeditions").select("area_id").eq("id", battle.expedition_id).single()).area_id;
+    const party = next.fighters
+      .filter((f) => f.side === "ally" && f.monsterId)
+      .sort((a, b) => a.slot - b.slot)
+      .map((f) => ({ name: f.name, species_id: f.speciesId, level: f.level, image_path: f.imagePath ?? null }));
+    challenge = check(
+      await supabase.rpc("record_challenge_score", {
+        p_owner_id: userId,
+        p_area_id: area,
+        p_damage: next.challenge.damage,
+        p_party: party as never,
+      }),
+    );
+  }
+
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge } };
 }
 
 /**

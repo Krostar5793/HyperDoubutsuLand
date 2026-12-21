@@ -495,7 +495,15 @@ export type BattleState = {
    * （区間の特技・アイテムは除く）。なければ 1 倍（昔の戦闘のデータ）
    */
   damageRate?: number;
+  /**
+   * ダメージチャレンジ（イベント探索のボス戦）: 敵は HP が減らず倒れない「的」になり、
+   * turns ターンたつと終わる（won）。damage は味方が敵に与えたダメージの合計（敵の残り HP で頭打ちにしない）
+   */
+  challenge?: { turns: number; damage: number };
 };
+
+/** ダメージチャレンジの的（HP が減らない敵）か */
+export const isChallengeTarget = (s: Pick<BattleState, "challenge">, f: Pick<Fighter, "side">) => !!s.challenge && f.side === "enemy";
 
 /**
  * ボスのセリフ。key は話すモンスター。
@@ -638,6 +646,8 @@ export function createBattle(input: {
   manualReplace?: { ally?: boolean; enemy?: boolean };
   /** 全体のダメージの倍率（BattleState.damageRate） */
   damageRate?: number;
+  /** ダメージチャレンジのターン数（BattleState.challenge） */
+  challengeTurns?: number;
 }): BattleState {
   const make = (f: FighterInput): Fighter => {
     const hp = Math.min(f.hp ?? f.stats.hp, f.stats.hp);
@@ -665,6 +675,7 @@ export function createBattle(input: {
     ...(input.pvp ? { pvp: true } : {}),
     ...(input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}),
     ...(input.damageRate !== undefined && input.damageRate !== 1 ? { damageRate: input.damageRate } : {}),
+    ...(input.challengeTurns && input.challengeTurns > 0 ? { challenge: { turns: Math.floor(input.challengeTurns), damage: 0 } } : {}),
   };
   // バトルメンバー（枠 1〜4）を、サイズの合計が収まるぶんだけ場に出す（探索の敵は全員が場に出る）
   const sides: Side[] = input.pvp ? ["ally", "enemy"] : ["ally"];
@@ -1061,6 +1072,11 @@ export function runTurn(
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  // ダメージチャレンジ: 決めたターン数が終わったら終わり
+  if (!s.result && s.challenge && s.turn >= s.challenge.turns) {
+    s.result = "won";
+    log.push(`${s.challenge.turns} ターンが終わった！ 与えたダメージの合計は ${s.challenge.damage.toLocaleString()}！`);
+  }
   // ボスのセリフ: 戦闘の最後（勝った / 負けた）
   if (s.result === "won" || s.result === "lost") {
     const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
@@ -1069,7 +1085,7 @@ export function runTurn(
   }
   // 対戦は 2 人が同じログを見るので、どちらから見てもおかしくない言い方にする
   if (s.result && s.pvp) log.push("勝負あり！");
-  else if (s.result === "won") log.push("戦闘に勝利した！");
+  else if (s.result === "won" && !s.challenge) log.push("戦闘に勝利した！");
   else if (s.result === "lost") log.push("パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
@@ -1409,6 +1425,8 @@ function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log
     log.push(`${actor.name} の HP が ${healed} 回復した。`);
     log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
   }
+  // ダメージチャレンジの的は、反動・自爆で HP が減らない（与えたダメージにも数えない）
+  if (isChallengeTarget(s, actor)) return;
   if (pct < 0 && !actor.fainted) {
     log.push(`${actor.name} は反動を受けた！`);
     damage(s, actor, Math.min(actor.hp, Math.max(1, Math.floor((actor.stats.hp * -pct) / 100))), log, {}, random);
@@ -1769,6 +1787,18 @@ function damage(
   { unavoidable, noWake, ...extra }: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri"; unavoidable?: boolean; noWake?: boolean } = {},
   random: () => number = Math.random,
 ) {
+  // ダメージチャレンジの的: HP は減らず倒れない。与えたダメージを数えるだけ
+  if (isChallengeTarget(s, f)) {
+    s.challenge!.damage += amount;
+    log.push(`${f.name} に ${amount} のダメージ！`);
+    log.fx({ kind: "damage", target: f.key, amount, hp: f.hp, ...extra });
+    if (!noWake) {
+      for (const x of ailmentsOf(s, f, "sleep")) {
+        if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
+      }
+    }
+    return;
+  }
   // 死に至るダメージ: 死亡カウント中か、生き残る効果（戦闘ごとに 1 回）があれば HP 1 で耐える
   const doom = amount >= f.hp && !unavoidable ? ailmentsOf(s, f, "doom")[0] : undefined;
   const endure = amount >= f.hp && !unavoidable && !doom && !f.endured ? endureOf(s, f) : null;
@@ -1839,6 +1869,8 @@ function tickDoom(s: BattleState, f: Fighter, log: Recorder) {
     delete f.ailments![x.id];
     log.fx({ kind: "ailment_end", target: f.key, statusId: x.def.id, quiet: true });
     log.push(`${f.name} の ${x.def.name}が 0 になった…`);
+    // ダメージチャレンジの的は倒れない
+    if (isChallengeTarget(s, f)) return;
     f.hp = 0;
     log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
     faint(s, f, log);
@@ -1923,7 +1955,9 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
   if (skill.category === "attack" && foe) {
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る
     const dmg = estimateDamage(s, actor, target, skill) * hits;
-    v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
+    // ダメージチャレンジの的は倒れないので、与えたぶんだけそのまま数える
+    if (isChallengeTarget(s, target)) v.damage += dmg;
+    else v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
     // 吸収: 与えるダメージのぶん、自分の HP が回復する見込み
     if (skill.drainPercent) v.heal += Math.min((Math.min(dmg, target.hp) * skill.drainPercent) / 100, actor.stats.hp - actor.hp);
   }

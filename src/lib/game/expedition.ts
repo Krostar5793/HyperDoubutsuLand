@@ -21,7 +21,7 @@ type Admin = SupabaseClient<Database>;
 export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<AreaConfig> {
   // エリアと、その中身（マス・敵・落とし物・ボス）は同時に読む
   const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
-    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial").eq("id", areaId).single(),
+    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns").eq("id", areaId).single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
@@ -32,6 +32,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
   return {
     id: area.id,
     isTutorial: area.is_tutorial,
+    challengeTurns: area.challenge_turns,
     min_enemies: area.min_enemies,
     max_enemies: area.max_enemies,
     squares: rows(squares),
@@ -113,6 +114,7 @@ export async function advanceExpedition(
       plan.encounter.boss,
       exp.party_state as Record<string, { hp: number; mp: number }>,
       dish,
+      plan.encounter.boss ? area.challengeTurns : null,
     );
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
@@ -212,6 +214,7 @@ export async function skipExpedition(
   } else {
     const area = await loadAreaConfig(supabase, areaId); // エリアが探索できるか確認
     if (area.isTutorial) throw new Error("このエリアはチュートリアル専用です");
+    if (area.challengeTurns) throw new Error("ダメージチャレンジはスキップできません");
     // チケットを使う前に、バトルメンバーがいるか確かめる（経験値はパーティのモンスターに入る）
     const { count } = await supabase
       .from("Player_Monsters")

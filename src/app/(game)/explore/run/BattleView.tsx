@@ -54,6 +54,8 @@ function applyEffect(view: BattleState, e: BattleEffect) {
     case "heal": {
       const f = get(e.target);
       if (f) f.hp = e.hp;
+      // ダメージチャレンジ: 的に入ったダメージを、演出に合わせて数える
+      if (e.kind === "damage" && f?.side === "enemy" && view.challenge) view.challenge = { ...view.challenge, damage: view.challenge.damage + e.amount };
       break;
     }
     case "mp": {
@@ -592,7 +594,21 @@ export function BattleView({
     return `仲間 ${Number((p * 100).toPrecision(2))}%`;
   };
 
+  const challengeBar = view.challenge && (
+    <div className="mb-2 flex items-center justify-between gap-3 rounded-lg border-2 border-amber-400 bg-amber-50 px-3 py-1 text-amber-950 dark:bg-amber-950/80 dark:text-amber-100">
+      <span className="text-sm font-semibold">
+        ダメージチャレンジ
+        <span className="ml-2 text-xs opacity-80">
+          {view.result ? "終了" : `${Math.min(view.turn, view.challenge.turns)} / ${view.challenge.turns} ターン`}
+        </span>
+      </span>
+      <span className="text-2xl font-extrabold tabular-nums">{view.challenge.damage.toLocaleString()}</span>
+    </div>
+  );
+
   const enemiesPanel = (
+    <>
+    {challengeBar}
     <EnemyRow enemies={viewEnemies}>
       {(e) => (
         <FighterCard
@@ -605,6 +621,7 @@ export function BattleView({
         />
       )}
     </EnemyRow>
+    </>
   );
 
   const alliesPanel = (
@@ -640,7 +657,7 @@ export function BattleView({
         </div>
       ) : state.result ? (
         <p className="font-bold">
-          {resultText ? resultText(state.result) : state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}
+          {resultText ? resultText(state.result) : state.challenge && state.result !== "fled" ? "チャレンジ終了！" : state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}
         </p>
       ) : busy ? (
         <p className="opacity-70">行動中…</p>

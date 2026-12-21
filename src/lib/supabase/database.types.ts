@@ -155,14 +155,14 @@ isOneToOne: false
                   ]
                 },"Areas": {
                   Row: {
-                    "chapter_id": number | null,"clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number,"weekdays": (number)[] | null
+                    "challenge_turns": number | null,"chapter_id": number | null,"clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number,"weekdays": (number)[] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number,"weekdays"?: (number)[] | null
+                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Update: {
-                    "chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number,"weekdays"?: (number)[] | null
+                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Relationships: [
                     {
@@ -432,6 +432,32 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"Challenge_Scores": {
+                  Row: {
+                    "achieved_at": string,"area_id": number,"damage": number,"owner_id": string,"party": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "achieved_at"?: string,"area_id": number,"damage": number,"owner_id": string,"party"?: NonNullable<Json>
+                  }
+                  Update: {
+                    "achieved_at"?: string,"area_id"?: number,"damage"?: number,"owner_id"?: string,"party"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Challenge_Scores_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Challenge_Scores_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Character_Portraits": {
                   Row: {
@@ -1916,6 +1942,11 @@ isOneToOne: false
 "black_market_today":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"challenge_ranking":
+{ Args: { "p_area_id": number,"p_limit"?: number }; Returns: {
+              "achieved_at": string,"damage": number,"is_me": boolean,"name": string,"party": Json,"rank": number
+            }[]
+                           },
 "cleared_area_ids":
 { Args: Record<PropertyKey, never>; Returns: number[]
                            },
@@ -2082,6 +2113,9 @@ isOneToOne: false
 "rank_exp_rate":
 { Args: { "p_rank": string }; Returns: number
                            },
+"record_challenge_score":
+{ Args: { "p_area_id": number,"p_damage": number,"p_owner_id": string,"p_party": Json }; Returns: Json
+                           },
 "release_monster":
 { Args: { "p_monster_id": string }; Returns: undefined
                            },
@@ -2090,6 +2124,9 @@ isOneToOne: false
                            },
 "rename_party_preset":
 { Args: { "p_id": number,"p_name": string }; Returns: undefined
+                           },
+"reset_challenge_scores":
+{ Args: { "p_area_id": number }; Returns: number
                            },
 "reset_ui_layout":
 { Args: { "p_screen_key": string }; Returns: undefined

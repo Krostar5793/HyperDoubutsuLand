@@ -26,7 +26,7 @@ function ExpeditionPageContent() {
     async (supabase) => {
       const { data: list, error } = await supabase
         .from("Expeditions")
-        .select("id, status, position, log, battle_id, skipped, skip_result, area:Areas(id, name, kind, clear_amount, is_tutorial), dish:Items(name)")
+        .select("id, status, position, log, battle_id, skipped, skip_result, area:Areas(id, name, kind, clear_amount, is_tutorial, challenge_turns), dish:Items(name)")
         .in("id", ids.length ? ids : [""])
         .eq("owner_id", user.id);
       if (error) throw new Error(error.message);
@@ -115,6 +115,7 @@ function ExpeditionPageContent() {
           scenes={d.scenes}
           expeditionId={d.exp.id}
           areaName={d.area.name}
+          challengeAreaId={d.area.challenge_turns ? d.area.id : null}
           dishName={d.exp.dish?.name ?? null}
           areaKind={d.area.is_tutorial ? null : d.area.kind === "event" ? "event" : "story"}
           clearAmount={d.area.clear_amount}

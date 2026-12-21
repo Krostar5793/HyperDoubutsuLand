@@ -8,7 +8,7 @@ import { MonsterImage } from "@/components/MonsterImage";
 import { AREA_SCENE_TIMINGS, type AreaSceneTiming } from "@/lib/game/scenes";
 import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
 import { WEEKDAY_NAMES, formatWeekdays } from "@/lib/game/weekdays";
-import { deleteAreaAction, saveAreaAction, type AreaPayload } from "../actions";
+import { deleteAreaAction, resetChallengeAction, saveAreaAction, type AreaPayload } from "../actions";
 
 type Square = AreaPayload["squares"][number];
 type Loot = AreaPayload["loot"][number];
@@ -132,7 +132,10 @@ export function AreaEditor({
   const problems: string[] = [];
   if (!data.area.name.trim()) problems.push("エリアの名前を入れてください");
   if (data.area.min_enemies > data.area.max_enemies) problems.push("敵の数: 最小が最大より大きくなっています");
-  if (data.squares.length === 0) problems.push("マスが 1 つもありません");
+  // ダメージチャレンジは、マスなしでいきなりボス戦にしてもよい
+  const challenge = data.area.kind === "event" && data.area.challenge_turns != null;
+  if (data.squares.length === 0 && !challenge) problems.push("マスが 1 つもありません");
+  if (challenge && data.bosses.length === 0) problems.push("ダメージチャレンジ: ボス（的）を登録してください");
   if (data.squares.some((s) => s.monster_rate > 0) && data.encounters.length === 0) problems.push("モンスターが出るマスがありますが、出現するモンスターが登録されていません");
   if (data.encounters.some((e) => e.min_level > e.max_level)) problems.push("出現モンスター: レベルの最小が最大より大きいものがあります");
   const bossSize = data.bosses.reduce((sum, b) => sum + sizeOf(speciesById.get(b.species_id) ?? {}), 0);
@@ -268,6 +271,7 @@ export function AreaEditor({
               <p className="text-xs opacity-70">
                 {data.area.weekdays.length === 0 ? "毎日挑戦できます" : `${formatWeekdays(data.area.weekdays)}曜日だけ挑戦できます（途中の探索は日付が変わっても続けられます）`}
               </p>
+              <ChallengeSettings areaId={areaId} turns={data.area.challenge_turns} onChange={(v) => setArea({ challenge_turns: v })} />
             </div>
           )}
           <label className="block space-y-1">
@@ -704,6 +708,51 @@ export function AreaEditor({
             {data.bosses.length === 0 && <p className="mt-2 text-xs opacity-70">ボスがいなければ、最後のマスを進んだところでクリアになります。</p>}
           </section>
         </main>
+      </div>
+    </div>
+  );
+}
+
+/** ダメージチャレンジの設定（イベント探索だけ）: ターン数と、ランキングのリセット */
+function ChallengeSettings({ areaId, turns, onChange }: { areaId: number; turns: number | null; onChange: (v: number | null) => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const reset = async () => {
+    if (!confirm("このエリアのランキング（全員の記録）を消します。元に戻せません。よろしいですか？")) return;
+    const res = await resetChallengeAction(areaId);
+    setMessage(res.error ?? `${res.count ?? 0} 件の記録を消しました`);
+  };
+  return (
+    <div className="mt-2 space-y-1 rounded border border-rose-300 p-2 dark:border-rose-800">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={turns != null} onChange={(e) => onChange(e.target.checked ? 10 : null)} />
+        <span className="font-semibold">ダメージチャレンジにする</span>
+      </label>
+      {turns != null && (
+        <>
+          <label className="flex items-center gap-2">
+            <span className="text-xs opacity-70">ターン数（1〜99）</span>
+            <input
+              type="number"
+              min={1}
+              max={99}
+              value={turns}
+              onChange={(e) => onChange(Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
+              className="w-20 rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+            />
+          </label>
+          <p className="text-xs opacity-70">
+            ボス戦が、HP の減らない的に {turns} ターンでどれだけダメージを与えられるかの勝負になります。ターンが終わるとクリア（全滅すると失敗）で、どちらでも与えたダメージを記録し、ランキングに載ります（各プレイヤーの最高記録）。探索スキップはできません。
+          </p>
+        </>
+      )}
+      <div className="flex items-center gap-2">
+        <a href={`/explore/ranking?area=${areaId}`} target="_blank" rel="noreferrer" className="text-xs underline">
+          ランキングを見る
+        </a>
+        <button type="button" onClick={reset} className="rounded border border-red-500 px-2 py-0.5 text-xs text-red-600">
+          ランキングを消す
+        </button>
+        {message && <span className="text-xs">{message}</span>}
       </div>
     </div>
   );

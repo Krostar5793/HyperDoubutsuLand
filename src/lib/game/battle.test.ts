@@ -1805,3 +1805,60 @@ describe("○○ブレイク（自分の特技で、相手の耐性を下げて�
     expect(t.fighters.find((f) => f.key === "e1")!.elementResist).toEqual({ "1": "resist" });
   });
 });
+
+describe("ダメージチャレンジ", () => {
+  const make = (turns: number, o: { allies?: FighterInput[]; enemies?: FighterInput[] } = {}) =>
+    createBattle({
+      allies: o.allies ?? [ally(1, { stats: stats({ atk: 80, spd: 50 }) })],
+      enemies: o.enemies ?? [enemy(1, { isBoss: true, stats: stats({ hp: 30, atk: 1, spd: 1 }) })],
+      skills: [],
+      statusEffects: [],
+      boss: true,
+      challengeTurns: turns,
+    });
+
+  it("的は HP が減らず倒れない。与えたダメージは残り HP で頭打ちにせず数える", () => {
+    let s = make(3);
+    s = runTurn(s, [{ actor: "a1", type: "fight", target: "e1" }], () => 0.5);
+    const e = s.fighters.find((f) => f.key === "e1")!;
+    expect(e.hp).toBe(30);
+    expect(e.fainted).toBe(false);
+    expect(s.result).toBeNull();
+    expect(s.challenge!.damage).toBeGreaterThan(30);
+  });
+
+  it("決めたターン数が終わると勝ち（won）で終わり、合計がログに出る", () => {
+    let s = make(2);
+    s = runTurn(s, [{ actor: "a1", type: "fight", target: "e1" }], () => 0.5);
+    const after1 = s.challenge!.damage;
+    s = runTurn(s, [{ actor: "a1", type: "fight", target: "e1" }], () => 0.5);
+    expect(s.result).toBe("won");
+    expect(s.challenge!.damage).toBeGreaterThan(after1);
+    expect(s.log.at(-1)!.join("\n")).toContain(`与えたダメージの合計は ${s.challenge!.damage.toLocaleString()}`);
+    expect(() => runTurn(s, [], () => 0.5)).toThrow();
+  });
+
+  it("味方が全滅したら負け（lost）。それまでのダメージは残る", () => {
+    let s = make(10, {
+      allies: [ally(1, { stats: stats({ hp: 5, def: 1, spd: 1 }) })],
+      enemies: [enemy(1, { isBoss: true, stats: stats({ hp: 30, atk: 200, spd: 99 }) })],
+    });
+    s = runTurn(s, [{ actor: "a1", type: "fight", target: "e1" }], () => 0.5);
+    expect(s.result).toBe("lost");
+  });
+
+  it("的の自爆では倒れない", () => {
+    const boom: SkillDef = { ...fire, id: 9, name: "じばく", power: 10, mp_cost: 0, self: { faint: true } };
+    let s = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 9999, def: 999, spd: 1 }) })],
+      enemies: [enemy(1, { isBoss: true, skillIds: [9], stats: stats({ spd: 99 }) })],
+      skills: [boom],
+      statusEffects: [],
+      boss: true,
+      challengeTurns: 5,
+    });
+    s = runTurn(s, [{ actor: "a1", type: "defend" }], () => 0.5);
+    expect(s.fighters.find((f) => f.key === "e1")!.fainted).toBe(false);
+    expect(s.challenge!.damage).toBe(0);
+  });
+});
