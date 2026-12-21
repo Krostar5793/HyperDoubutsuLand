@@ -11,7 +11,7 @@ import { TACTICS } from "@/lib/game/battle";
 import { equipmentName } from "@/lib/game/equipment";
 import { describeFighterEffects } from "@/lib/game/fighter-effects";
 import { STATS } from "@/lib/game/growth";
-import { STAT_LABELS } from "@/lib/game/names";
+import { STAT_LABELS, skillStatText } from "@/lib/game/names";
 import { describePassive, modifiedMpCost, type PassiveRow } from "@/lib/game/passives";
 import type { ResistanceLevelCode } from "@/lib/game/resistance";
 import { Loaded, useLoad } from "@/lib/session";
@@ -39,7 +39,7 @@ function ArenaPartyContent() {
       const passiveIds = [...new Set(detail.members.flatMap((m) => m.passiveSkillIds))];
       const [skills, passives, elements, statusEffects, skillTypes, levels, allSkills] = await Promise.all([
         skillIds.length
-          ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id").in("id", skillIds)
+          ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", skillIds)
           : Promise.resolve({ data: [] }),
         passiveIds.length
           ? supabase.from("Skill_Passives").select("*").in("skill_id", passiveIds).order("sort_order")
@@ -143,6 +143,7 @@ function ArenaPartyContent() {
                                 {!passive && <span className="ml-auto text-xs opacity-70">MP {mp}</span>}
                               </div>
                               {k.description && <div className="text-xs opacity-70">{k.description}</div>}
+                          {skillStatText(k) && <div className="text-xs opacity-60">{skillStatText(k)}</div>}
                               {passive && (
                                 <div className="text-xs text-violet-700 dark:text-violet-300">
                                   {passives

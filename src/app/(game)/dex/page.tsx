@@ -1,5 +1,6 @@
 "use client";
 
+import { skillStatText } from "@/lib/game/names";
 import { GameScreen } from "@/components/stage/GameScreen";
 import { loadPassiveNames } from "@/lib/game/equipment";
 import { statsAt } from "@/lib/game/growth";
@@ -102,7 +103,7 @@ function DexContent() {
       ? await Promise.all([
           supabase
             .from("Species_Skills")
-            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, element_id)")
+            .select("species_id, slot, skill:Skills(id, name, description, category, mp_cost, element_id, attack_stat, defense_stat, stat_ref_percent, stat_curve)")
             .in("species_id", ownedIds)
             .order("slot"),
           supabase.from("Element_Matchups").select("attack_element_id, defense_element_id, level"),
@@ -145,6 +146,7 @@ function DexContent() {
             description: r.skill!.description,
             category: r.skill!.category,
             mpCost: r.skill!.mp_cost,
+            statText: skillStatText(r.skill!),
             elementName: r.skill!.element_id === null ? null : (elementName.get(r.skill!.element_id) ?? null),
             passives: passives.filter((p) => p.skill_id === r.skill!.id) as PassiveRow[],
           })),

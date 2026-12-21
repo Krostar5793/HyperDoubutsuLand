@@ -3016,6 +3016,26 @@ async function applyExploreItem(supabase, userId, expeditionId, itemId, monsterI
   return { ...party, message: `${item.name} を使った！ ${lines.join(" ")}` };
 }
 
+// src/lib/game/names.ts
+var STAT_LABELS = {
+  hp: "HP",
+  mp: "MP",
+  atk: "攻撃",
+  def: "防御",
+  int: "賢さ",
+  spd: "素早さ"
+};
+var SKILL_STAT_LABELS = { ...STAT_LABELS, level: "レベル" };
+function skillStatText(k) {
+  if (k.category !== "attack" || !k.attack_stat) return null;
+  const label = (s) => SKILL_STAT_LABELS[s] ?? s;
+  const p = k.stat_ref_percent == null ? null : Number(k.stat_ref_percent);
+  const own = (k.attack_stat === "hp" || k.attack_stat === "mp") && p != null && p > 0 ? `最大${label(k.attack_stat)}の${p}%` : k.attack_stat === "hp" || k.attack_stat === "mp" ? `今の${label(k.attack_stat)}` : label(k.attack_stat);
+  if (Array.isArray(k.stat_curve) && k.stat_curve.length > 0) return `参照: ${own}`;
+  const def = k.defense_stat === "hp" || k.defense_stat === "mp" ? `今の${label(k.defense_stat)}` : label(k.defense_stat ?? "def");
+  return `参照: ${own} → 相手の${def}`;
+}
+
 // src/lib/game/fusion.ts
 var FUSION = {
   minParentLevel: 10,
@@ -3197,7 +3217,7 @@ async function previewFusion(supabase, userId, a, b) {
     for (const c of candidates) c.defaultSkillIds = defaults.filter((d) => d.species_id === c.speciesId).map((d) => d.skill_id);
   }
   const passiveSkillIds = [.../* @__PURE__ */ new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
-  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost").in("id", passiveSkillIds)) : [];
+  const skills = passiveSkillIds.length ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", passiveSkillIds)) : [];
   const passiveRows = passiveSkillIds.length ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order")) : [];
   const skillPassives = {};
   for (const r of passiveRows) (skillPassives[r.skill_id] ??= []).push(r);
@@ -3211,6 +3231,7 @@ async function previewFusion(supabase, userId, a, b) {
       slotCost: s.slot_cost,
       fromParents: skillIds.includes(s.id),
       description: s.description ?? null,
+      statText: skillStatText(s),
       passive: s.category === "passive",
       mpCost: s.mp_cost
     })),

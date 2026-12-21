@@ -18,7 +18,7 @@ import {
 } from "@/lib/game/passives";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
-import { SLOT_LABEL, STAT_LABELS } from "@/lib/game/names";
+import { SLOT_LABEL, STAT_LABELS, skillStatText } from "@/lib/game/names";
 import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
@@ -56,7 +56,7 @@ function MonsterDetailContent() {
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
       const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
-        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id").in("id", ids) : Promise.resolve({ data: [] }),
+        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, element_id, skill_type_id, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
@@ -258,6 +258,7 @@ function MonsterDetailContent() {
                             )}
                           </div>
                           {k.description && <div className="text-xs opacity-70">{k.description}</div>}
+                          {skillStatText(k) && <div className="text-xs opacity-60">{skillStatText(k)}</div>}
                           {passive && (
                             <div className="text-xs text-violet-700 dark:text-violet-300">
                               {unit.passives

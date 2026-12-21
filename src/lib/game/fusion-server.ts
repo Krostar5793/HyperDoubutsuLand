@@ -1,3 +1,4 @@
+import { skillStatText } from "./names";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
@@ -94,6 +95,8 @@ export type FusionPreview = {
     fromParents: boolean;
     /** 選ぶときに内容が分かるように: 説明・パッシブか・消費 MP（パッシブの効果は skillPassives） */
     description?: string | null;
+    /** 攻撃の特技が参照するステータス（「参照: 攻撃 → 相手の防御」） */
+    statText?: string | null;
     passive?: boolean;
     mpCost?: number;
   }[];
@@ -160,7 +163,7 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
   // 覚えられる特技: 両親の特技と、候補の子の初期の特技
   const passiveSkillIds = [...new Set([...skillIds, ...candidates.flatMap((c) => c.defaultSkillIds)])];
   const skills = passiveSkillIds.length
-    ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost").in("id", passiveSkillIds))
+    ? rows(await supabase.from("Skills").select("id, name, slot_cost, description, category, mp_cost, attack_stat, defense_stat, stat_ref_percent, stat_curve").in("id", passiveSkillIds))
     : [];
   const passiveRows = passiveSkillIds.length
     ? rows(await supabase.from("Skill_Passives").select("*").in("skill_id", passiveSkillIds).order("sort_order"))
@@ -181,6 +184,7 @@ export async function previewFusion(supabase: Admin, userId: string, a: string, 
         slotCost: s.slot_cost,
         fromParents: skillIds.includes(s.id),
         description: s.description ?? null,
+        statText: skillStatText(s),
         passive: s.category === "passive",
         mpCost: s.mp_cost,
       })),

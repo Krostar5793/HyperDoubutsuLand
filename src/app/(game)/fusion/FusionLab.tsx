@@ -318,6 +318,7 @@ export function FusionLab({
                             </span>
                           </span>
                           {s.description && <span className="block text-xs opacity-70">{s.description}</span>}
+                          {s.statText && <span className="block text-xs opacity-60">{s.statText}</span>}
                           {s.passive && passiveNames && (preview.skillPassives[s.id]?.length ?? 0) > 0 && (
                             <span className="block text-xs text-violet-700 dark:text-violet-300">
                               {preview.skillPassives[s.id].map((p) => describePassive(p, passiveNames)).join(" / ")}
