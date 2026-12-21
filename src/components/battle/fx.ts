@@ -78,6 +78,9 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, "反射！", "info"]], flash: [e.target, "info"] };
     case "tobacchiri":
       return { popups: [] };
+    case "barrier":
+      // 結界は画面上部の表示で見せる（カードには出さない）
+      return { popups: [] };
     case "dissipated":
       return { popups: [[e.target, "霧散した", "miss"]] };
     case "mp":

@@ -519,6 +519,8 @@ function resistUpOf(s, f) {
 var resistShiftOf = (s, f) => resistUpOf(s, f) - resistDownOf(s, f);
 function typeSealOf(s, f, skill) {
   if (skill.typeId == null) return void 0;
+  const field = barrierEffects(s, "type_seal").find((e) => e.typeId === skill.typeId);
+  if (field) return { def: { name: field.name }, field: true };
   return ailmentsOf(s, f, "type_seal").find((x) => x.def.skillTypeId === skill.typeId);
 }
 function damageTakenOf(s, f) {
@@ -528,8 +530,9 @@ var shiftResist = (level, n) => n !== 0 ? stepResist(level, n) : level;
 function canChoose(s, f) {
   return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
 }
-function critRateOf(actor, skill) {
-  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
+function critRateOf(actor, skill, s) {
+  const field = s ? barrierEffects(s, "crit").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
+  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill) + field));
 }
 function hitRateOf(actor, target, skill) {
   const evade = skill.category === "attack" && actor.side !== target.side ? target.evasion ?? 0 : 0;
@@ -551,6 +554,13 @@ var TACTICS = {
 var CAREFUL_HP_RATE = 0.8;
 var AUTO_FAVOR_RATE = 2;
 var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
+var barrierEffects = (s, kind) => (s.barrier?.effects ?? []).filter((e) => e.kind === kind);
+var healReversed = (s) => barrierEffects(s, "reverse_heal").length > 0;
+var speedReversed = (s) => barrierEffects(s, "reverse_speed").length > 0;
+function maxDamageOf(s) {
+  const caps = barrierEffects(s, "damage_cap").map((e) => Math.max(1, Math.floor(e.value ?? BATTLE.maxDamagePerHit)));
+  return caps.length ? Math.max(...caps) : BATTLE.maxDamagePerHit;
+}
 var isChallengeTarget = (s, f) => !!s.challenge && f.side === "enemy";
 function speak(s, l, log) {
   l.done = true;
@@ -869,7 +879,8 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     if (c?.type === "lineup") applyLineup(s, c.field, side, log);
   }
   const ordered = commands.filter((c) => c.type !== "lineup");
-  ordered.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor) - speedRoll.get(a.actor));
+  const dir = speedReversed(s) ? -1 : 1;
+  ordered.sort((a, b) => priority(a) - priority(b) || dir * (speedRoll.get(b.actor) - speedRoll.get(a.actor)));
   for (const c of ordered) {
     if (s.result) break;
     const actor = get(s, c.actor);
@@ -917,6 +928,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  if (!s.result) countDownBarrier(s, log);
   if (!s.result && s.challenge && s.turn >= s.challenge.turns) {
     s.result = "won";
     log.push(`${s.challenge.turns} ターンが終わった！ 与えたダメージの合計は ${s.challenge.damage.toLocaleString()}！`);
@@ -962,11 +974,49 @@ function adjustForAilments(s, actor, c, log, random) {
   const typeSeal = sk ? typeSealOf(s, actor, sk) : void 0;
   if (c.type === "skill" && sk && typeSeal) {
     log.begin(actor.key, typeSeal.def.name);
-    log.push(`${actor.name} は ${typeSeal.def.name}されていて ${sk.name} が使えない！`);
+    log.push(
+      typeSeal.field ? `${typeSeal.def.name}で ${actor.name} は ${sk.name} が使えない！` : `${actor.name} は ${typeSeal.def.name}されていて ${sk.name} が使えない！`
+    );
     const t = c.target ? get(s, c.target) : void 0;
     return { actor: actor.key, type: "fight", target: t && t.side !== actor.side ? t.key : void 0 };
   }
   return c;
+}
+function countDownBarrier(s, log) {
+  if (!s.barrier) return;
+  s.barrier.turns -= 1;
+  if (s.barrier.turns > 0) return;
+  log.begin(null, null);
+  log.push(`${s.barrier.name}の効果が切れた。`);
+  log.fx({ kind: "barrier", barrier: null });
+  s.barrier = null;
+}
+function applyBarrier(s, actor, skill, log, random) {
+  const parts = skill.effects.flatMap((eff) => {
+    const def = s.statusEffects[eff.status_effect_id];
+    return def?.effect_type === "barrier" && def.barrierKind ? [{ eff, def }] : [];
+  });
+  if (parts.length === 0) return;
+  const chance = Math.min(100, Math.max(...parts.map((p) => p.eff.chance + chanceBonus(actor.skillMods, skill))));
+  if (random() * 100 >= chance) {
+    log.push(`しかし、${skill.name}は張れなかった。`);
+    return;
+  }
+  const turns = Math.max(
+    ...parts.map(({ def }) => {
+      const min = Math.max(1, def.turnsMin ?? 1);
+      return min + Math.floor(random() * (Math.max(min, def.turnsMax ?? min) - min + 1));
+    })
+  );
+  const prev = s.barrier;
+  s.barrier = {
+    name: skill.name,
+    turns,
+    effects: parts.map(({ def }) => ({ statusId: def.id, name: def.name, kind: def.barrierKind, value: def.value ?? null, typeId: def.skillTypeId ?? null }))
+  };
+  if (prev && prev.name !== skill.name) log.push(`${prev.name}が消えた！`);
+  log.push(`${skill.name}が張られた！（${turns} ターン）`);
+  log.fx({ kind: "barrier", barrier: structuredClone(s.barrier) });
 }
 function countDownAilments(s, log, random) {
   for (const f of s.fighters) {
@@ -1016,14 +1066,11 @@ function countDownUps(s, log) {
   }
 }
 var STAT_NAMES = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
-function applyItemTo(f, e, log) {
+function applyItemTo(s, f, e, log, random) {
   switch (e.kind) {
     case "heal_hp": {
       const amount = e.mode === "percent" ? Math.floor(f.stats.hp * e.amount / 100) : e.amount;
-      const healed = Math.max(0, Math.min(amount, f.stats.hp - f.hp));
-      f.hp += healed;
-      log.push(`${f.name} の HP が ${healed} 回復した。`);
-      log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp });
+      restoreHp(s, f, Math.max(0, amount), log, {}, random);
       return;
     }
     case "heal_mp": {
@@ -1134,7 +1181,7 @@ function act(s, actor, c, log, random, extra = false) {
       log.push(`${actor.name} は ${name} を使った！`);
       const alive = targets.filter((t) => !!t && !t.fainted);
       if (alive.length === 0) log.push("しかし、効果がなかった。");
-      for (const t of alive) applyItemTo(t, e, log);
+      for (const t of alive) applyItemTo(s, t, e, log, random);
       return;
     }
     case "fight":
@@ -1163,13 +1210,10 @@ function act(s, actor, c, log, random, extra = false) {
           applySkillTo(s, actor, t, skill, log, random, outcome);
         }
       }
+      applyBarrier(s, actor, skill, log, random);
       if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
-        const healed = Math.min(Math.floor(outcome.dealt * skill.drainPercent / 100), actor.stats.hp - actor.hp);
-        if (healed > 0) {
-          actor.hp += healed;
-          log.push(`${actor.name} は HP を ${healed} 吸収した！`);
-          log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
-        }
+        const amount = Math.floor(outcome.dealt * skill.drainPercent / 100);
+        if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
       }
       const cond = skill.self?.condition ?? "always";
       if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
@@ -1204,12 +1248,7 @@ function applySelfEffects(s, actor, self, log, random) {
   }
   if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
   const pct = self.hpPercent ?? 0;
-  if (pct > 0 && !actor.fainted) {
-    const healed = Math.min(Math.max(1, Math.floor(actor.stats.hp * pct / 100)), actor.stats.hp - actor.hp);
-    actor.hp += healed;
-    log.push(`${actor.name} の HP が ${healed} 回復した。`);
-    log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
-  }
+  if (pct > 0 && !actor.fainted) restoreHp(s, actor, Math.max(1, Math.floor(actor.stats.hp * pct / 100)), log, {}, random);
   if (isChallengeTarget(s, actor)) return;
   if (pct < 0 && !actor.fainted) {
     log.push(`${actor.name} は反動を受けた！`);
@@ -1229,15 +1268,12 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   outcome.hit = true;
   if (skill.category === "heal") {
     const amount = Math.max(1, Math.floor(healAmount(s, actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
-    const healed = Math.min(amount, target.stats.hp - target.hp);
-    target.hp += healed;
-    log.push(`${target.name} の HP が ${healed} 回復した。`);
-    log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
+    restoreHp(s, target, amount, log, {}, random);
   }
   if (skill.category === "attack") {
     let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
-    const crit = random() * 100 < critRateOf(actor, skill);
+    const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
       base *= BATTLE.critMultiplier;
       log.push("会心の一撃！");
@@ -1259,13 +1295,10 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     let landed = false;
     const noWake = inducesSleep(s, actor, skill);
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
-      r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
+      r = { ...r, amount: Math.min(r.amount, maxDamageOf(s)) };
       if (f.key === target.key && r.type === "hit" && !info.via) landed = true;
       if (r.type === "absorb") {
-        const healed = Math.min(r.amount, f.stats.hp - f.hp);
-        f.hp += healed;
-        log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
-        log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
+        restoreHp(s, f, r.amount, log, { absorb: true, message: (n) => `${f.name} は攻撃を吸収して HP が ${n} 回復した！` }, random);
       } else {
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via, noWake }, random);
@@ -1276,7 +1309,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
   }
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
-    if (!def || target.fainted) continue;
+    if (!def || target.fainted || def.effect_type === "barrier") continue;
     if (target.side === actor.side && skill.category !== "attack") {
       const chance2 = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
       if (random() * 100 >= chance2) {
@@ -1472,7 +1505,17 @@ function tickOwnTurn(s, f, kind, log) {
     if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log, kind === "sleep" ? "目を覚ました。" : kind === "charm" ? "我に返った。" : void 0);
   }
 }
-function damage(s, f, amount, log, { unavoidable, noWake, ...extra } = {}, random = Math.random) {
+function damage(s, f, amount, log, {
+  unavoidable,
+  noWake,
+  raw,
+  ...extra
+} = {}, random = Math.random) {
+  if (healReversed(s) && !unavoidable && !raw && !isChallengeTarget(s, f)) {
+    log.push("結界で反転した！");
+    restoreHp(s, f, amount, log, { raw: true }, random);
+    return;
+  }
   if (isChallengeTarget(s, f)) {
     s.challenge.damage += amount;
     log.push(`${f.name} に ${amount} のダメージ！`);
@@ -1505,6 +1548,18 @@ function damage(s, f, amount, log, { unavoidable, noWake, ...extra } = {}, rando
     }
   }
   if (f.hp === 0) faint(s, f, log);
+}
+function restoreHp(s, f, amount, log, opts = {}, random = Math.random) {
+  if (f.fainted) return;
+  if (healReversed(s) && !opts.raw) {
+    log.push("結界で反転した！");
+    damage(s, f, Math.max(0, Math.floor(amount)), log, { raw: true }, random);
+    return;
+  }
+  const healed = Math.max(0, Math.min(Math.floor(amount), f.stats.hp - f.hp));
+  f.hp += healed;
+  log.push(opts.message ? opts.message(healed) : `${f.name} の HP が ${healed} 回復した。`);
+  log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, ...opts.absorb ? { absorb: true } : {} });
 }
 function faint(s, f, log) {
   f.fainted = true;
@@ -1583,7 +1638,7 @@ function healAmount(s, actor, skill) {
 }
 function estimateDamage(s, actor, target, skill) {
   let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
-  base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
+  base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill, actor);
   if (typeOverrides(t)) return base * resistFactor(s, t);
@@ -1595,17 +1650,26 @@ function skillValueParts(s, actor, target, skill) {
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v = { damage: 0, heal: 0, buff: 0, debuff: 0 };
-  if (skill.category === "attack" && foe) {
+  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal") && !isChallengeTarget(s, target)) {
+    const amount = (skill.category === "attack" ? estimateDamage(s, actor, target, skill) : healAmount(s, actor, skill)) * hits;
+    if (foe) {
+      if (skill.category === "attack") v.damage -= Math.min(amount, target.stats.hp - target.hp);
+      else v.damage += Math.min(amount, target.hp) + (amount >= target.hp ? target.stats.hp * 0.5 : 0);
+    } else {
+      if (skill.category === "attack") v.heal += Math.min(amount, target.stats.hp - target.hp);
+      else v.heal -= Math.min(amount, target.hp) * 1.5;
+    }
+  } else if (skill.category === "attack" && foe) {
     const dmg = estimateDamage(s, actor, target, skill) * hits;
     if (isChallengeTarget(s, target)) v.damage += dmg;
     else v.damage += Math.min(dmg, target.hp) + (dmg >= target.hp ? target.stats.hp * 0.5 : 0);
     if (skill.drainPercent) v.heal += Math.min(Math.min(dmg, target.hp) * skill.drainPercent / 100, actor.stats.hp - actor.hp);
   }
-  if (skill.category === "heal" && !foe) {
+  if (skill.category === "heal" && !foe && !healReversed(s)) {
     const amount = healAmount(s, actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
-  if (skill.target === "everyone") {
+  if (skill.target === "everyone" && !healReversed(s)) {
     if (skill.category === "attack" && !foe) v.damage -= Math.min(estimateDamage(s, actor, target, skill) * hits, target.hp) * 1.5;
     if (skill.category === "heal" && foe) v.heal -= Math.min(healAmount(s, actor, skill) * hits, target.stats.hp - target.hp);
     if (foe) v.buff -= buffValue(s, target, skill) * hits;
@@ -1698,6 +1762,43 @@ function sealLossPerTurn(s, target, typeId) {
     valuingSeal = false;
   }
 }
+function barrierValue(s, actor, skill) {
+  const defs = skill.effects.flatMap((e) => {
+    const def = s.statusEffects[e.status_effect_id];
+    return def?.effect_type === "barrier" && def.barrierKind ? [def] : [];
+  });
+  if (defs.length === 0) return 0;
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  const turns = Math.min(3, Math.max(...defs.map((d) => ((d.turnsMin ?? 1) + (d.turnsMax ?? d.turnsMin ?? 1)) / 2)));
+  const worth = (effects, n) => {
+    let v = 0;
+    for (const e of effects) {
+      if (e.kind === "type_seal" && e.typeId != null) {
+        v += foes.reduce((a, f) => a + sealLossPerTurn(s, f, e.typeId), 0) * n;
+        v -= friends.reduce((a, f) => a + sealLossPerTurn(s, f, e.typeId), 0) * n;
+      }
+      if (e.kind === "crit") {
+        const gain = (list) => list.reduce((a, f) => a + fightValueOf(s, f) * ((e.value ?? 0) / 100) * (BATTLE.critMultiplier - 1), 0);
+        v += (gain(friends) - gain(foes)) * n;
+      }
+    }
+    return v;
+  };
+  const current = s.barrier;
+  s.barrier = null;
+  try {
+    const next = worth(defs.map((d) => ({ kind: d.barrierKind, typeId: d.skillTypeId ?? null, value: d.value ?? null })), turns);
+    const prev = current ? worth(current.effects, Math.min(3, current.turns)) : 0;
+    return next - prev;
+  } finally {
+    s.barrier = current;
+  }
+}
+function fightValueOf(s, f) {
+  const foes = fieldOf(s, f.side === "ally" ? "enemy" : "ally");
+  return foes.length ? Math.max(...foes.map((t) => estimateDamage(s, f, t, FIGHT))) : 0;
+}
 function bestUseValue(s, actor, skill) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -1783,7 +1884,12 @@ function autoCommand(s, actor) {
     if (pool2.length === 0) continue;
     const mp = mpCostOf(actor, skill);
     const self = selfValue(s, actor, skill, foes[0]);
-    const withSelf = (p) => ({ ...p, buff: p.buff + self.gain });
+    const field = barrierValue(s, actor, skill);
+    const withSelf = (p) => ({
+      ...p,
+      buff: p.buff + self.gain + Math.min(0, field),
+      debuff: p.debuff + Math.max(0, field)
+    });
     if (skill.target === "enemy" || skill.target === "ally") {
       for (const t of pool2) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
     } else {
@@ -2220,6 +2326,7 @@ function toStatusEffectDef(e) {
     value: e.value == null ? void 0 : Number(e.value),
     chance: e.chance == null ? void 0 : Number(e.chance),
     ...e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {},
+    ...e.effect_type === "barrier" ? { barrierKind: e.barrier_kind ?? null, skillTypeId: e.skill_type_id ?? null } : {},
     ...e.effect_type === "endure" ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs(e.trigger_buffs ?? []) } : {}
   };
 }
@@ -2227,7 +2334,7 @@ async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefs(supabase, skillIds),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle()
   ]);

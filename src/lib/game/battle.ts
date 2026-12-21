@@ -241,8 +241,15 @@ export function resistUpOf(s: Pick<BattleState, "statusEffects">, f: Pick<Fighte
 export const resistShiftOf = (s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments">): number => resistUpOf(s, f) - resistDownOf(s, f);
 
 /** タイプ封印で使えない特技か（特技のタイプが封印されている） */
-export function typeSealOf(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments">, skill: Pick<SkillDef, "typeId">) {
+export function typeSealOf(
+  s: Pick<BattleState, "statusEffects" | "barrier">,
+  f: Pick<Fighter, "ailments">,
+  skill: Pick<SkillDef, "typeId">,
+): { def: { name: string }; field?: boolean } | undefined {
   if (skill.typeId == null) return undefined;
+  // 結界のタイプ封印（場にいる全員）→ その本人にかかっているタイプ封印
+  const field = barrierEffects(s, "type_seal").find((e) => e.typeId === skill.typeId);
+  if (field) return { def: { name: field.name }, field: true };
   return ailmentsOf(s, f, "type_seal").find((x) => x.def.skillTypeId === skill.typeId);
 }
 
@@ -260,8 +267,10 @@ export function canChoose(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter
 }
 
 /** その特技の会心率（%。特技の会心率 + パッシブ特技・装備のぶん。0〜100） */
-export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef): number {
-  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill)));
+export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef, s?: Pick<BattleState, "barrier">): number {
+  // 結界の会心率アップは、敵味方どちらにも効く
+  const field = s ? barrierEffects(s, "crit").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
+  return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill) + field));
 }
 
 /** 命中率（%。攻撃は、相手の回避率のぶん下がる。0〜100） */
@@ -316,10 +325,26 @@ export type SkillBuff =
  */
 export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal";
 
+/**
+ * 結界の効果の種類（戦場全体にかかる。敵味方どちらにも効く）
+ *   type_seal    : そのタイプの特技が使えない（skillTypeId）
+ *   damage_cap   : 1 ヒットあたりのダメージの上限を value にする
+ *   crit         : 会心率 +value %
+ *   reverse_heal : 回復とダメージが反転する（ダメージで HP が回復し、回復で HP が減る。自爆は反転しない）
+ *   reverse_speed: 行動の順番が反転する（遅いほうから動く。防御・交代・アイテムが先なのは同じ）
+ */
+export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "reverse_heal" | "reverse_speed";
+export const BARRIER_KINDS: BarrierKind[] = ["type_seal", "damage_cap", "crit", "reverse_heal", "reverse_speed"];
+export type BarrierEffect = { statusId: number; name: string; kind: BarrierKind; value: number | null; typeId: number | null };
+/** 張られている結界（1 つだけ。別の結界を張ると上書きされる）。name は張った特技の名前、turns は残り */
+export type Barrier = { name: string; turns: number; effects: BarrierEffect[] };
+
 export type StatusEffectDef = {
   id: number;
   name: string;
-  effect_type: "stat_down" | AilmentKind;
+  /** barrier: 結界（相手・味方ではなく戦場にかかる。barrierKind で種類を決める） */
+  effect_type: "stat_down" | AilmentKind | "barrier";
+  barrierKind?: BarrierKind | null;
   stat?: DownStat;
   stages?: number;
   turnsMin?: number | null;
@@ -505,7 +530,38 @@ export type BattleState = {
    * turns ターンたつと終わる（won）。damage は味方が敵に与えたダメージの合計（敵の残り HP で頭打ちにしない）
    */
   challenge?: { turns: number; damage: number };
+  /** 張られている結界（なければ null / なし） */
+  barrier?: Barrier | null;
 };
+
+/** 結界の効果のうち、その種類のもの */
+export const barrierEffects = (s: Pick<BattleState, "barrier">, kind: BarrierKind): BarrierEffect[] =>
+  (s.barrier?.effects ?? []).filter((e) => e.kind === kind);
+/** 結界の効果の説明（画面に出す） */
+export function barrierText(e: Pick<BarrierEffect, "kind" | "value" | "name">): string {
+  switch (e.kind) {
+    case "type_seal":
+      return `${e.name.replace(/の結界$/, "")}（そのタイプの特技が使えない）`;
+    case "damage_cap":
+      return `ダメージの上限 ${Number(e.value ?? 0).toLocaleString()}`;
+    case "crit":
+      return `会心率 ${(e.value ?? 0) >= 0 ? "+" : ""}${e.value ?? 0}%`;
+    case "reverse_heal":
+      return "回復とダメージが反転";
+    case "reverse_speed":
+      return "行動の順番が反転（遅いほうから）";
+  }
+}
+
+/** 回復とダメージが反転しているか */
+export const healReversed = (s: Pick<BattleState, "barrier">) => barrierEffects(s, "reverse_heal").length > 0;
+/** 行動の順番が反転しているか */
+export const speedReversed = (s: Pick<BattleState, "barrier">) => barrierEffects(s, "reverse_speed").length > 0;
+/** 1 ヒットあたりのダメージの上限（結界で変わる） */
+export function maxDamageOf(s: Pick<BattleState, "barrier">): number {
+  const caps = barrierEffects(s, "damage_cap").map((e) => Math.max(1, Math.floor(e.value ?? BATTLE.maxDamagePerHit)));
+  return caps.length ? Math.max(...caps) : BATTLE.maxDamagePerHit;
+}
 
 /** ダメージチャレンジの的（HP が減らない敵）か */
 export const isChallengeTarget = (s: Pick<BattleState, "challenge">, f: Pick<Fighter, "side">) => !!s.challenge && f.side === "enemy";
@@ -573,7 +629,9 @@ export type BattleEffect =
   /** 死に至るダメージを受けたが HP 1 で耐えた（name: 生き残る状態・死亡カウントの名前） */
   | { kind: "endure"; target: string; name: string }
   /** ボスのセリフ（画面ではそのカードだけ明るくしてテキストボックスを出し、閉じるまで止める） */
-  | { kind: "line"; target: string; text: string };
+  | { kind: "line"; target: string; text: string }
+  /** 結界が張られた（barrier）・消えた（null） */
+  | { kind: "barrier"; barrier: Barrier | null };
 
 /** 演出用: 1 体の 1 回の行動（行動したモンスター・技の名前・起きたこと） */
 export type ActionGroup = { actor: string | null; label: string | null; effects: BattleEffect[] };
@@ -1020,7 +1078,9 @@ export function runTurn(
     if (c?.type === "lineup") applyLineup(s, c.field, side, log);
   }
   const ordered = commands.filter((c) => c.type !== "lineup");
-  ordered.sort((a, b) => priority(a) - priority(b) || speedRoll.get(b.actor)! - speedRoll.get(a.actor)!);
+  // 結界で順番が反転しているときは、遅いほうから（防御・交代・アイテムが先なのは同じ）
+  const dir = speedReversed(s) ? -1 : 1;
+  ordered.sort((a, b) => priority(a) - priority(b) || dir * (speedRoll.get(b.actor)! - speedRoll.get(a.actor)!));
 
   for (const c of ordered) {
     if (s.result) break;
@@ -1077,6 +1137,7 @@ export function runTurn(
   for (const f of s.fighters) f.defending = false;
   if (!s.result) countDownUps(s, log);
   if (!s.result) countDownAilments(s, log, random);
+  if (!s.result) countDownBarrier(s, log);
   // ダメージチャレンジ: 決めたターン数が終わったら終わり
   if (!s.result && s.challenge && s.turn >= s.challenge.turns) {
     s.result = "won";
@@ -1133,11 +1194,56 @@ function adjustForAilments(s: BattleState, actor: Fighter, c: Command, log: Reco
   const typeSeal = sk ? typeSealOf(s, actor, sk) : undefined;
   if (c.type === "skill" && sk && typeSeal) {
     log.begin(actor.key, typeSeal.def.name);
-    log.push(`${actor.name} は ${typeSeal.def.name}されていて ${sk.name} が使えない！`);
+    log.push(
+      typeSeal.field ? `${typeSeal.def.name}で ${actor.name} は ${sk.name} が使えない！` : `${actor.name} は ${typeSeal.def.name}されていて ${sk.name} が使えない！`,
+    );
     const t = c.target ? get(s, c.target) : undefined;
     return { actor: actor.key, type: "fight", target: t && t.side !== actor.side ? t.key : undefined };
   }
   return c;
+}
+
+/** ターンの終わりに、結界の残りを 1 減らす。0 になったら消える */
+function countDownBarrier(s: BattleState, log: Recorder) {
+  if (!s.barrier) return;
+  s.barrier.turns -= 1;
+  if (s.barrier.turns > 0) return;
+  log.begin(null, null);
+  log.push(`${s.barrier.name}の効果が切れた。`);
+  log.fx({ kind: "barrier", barrier: null });
+  s.barrier = null;
+}
+
+/**
+ * 結界を張る（特技の効果のうち結界のもの。相手の数にかかわらず 1 回だけ）。
+ * 結界は 1 つだけで、別の結界を張ると前の結界はなくなる（同じ結界を張り直すと、ターンが戻る）
+ */
+function applyBarrier(s: BattleState, actor: Fighter, skill: SkillDef, log: Recorder, random: () => number) {
+  const parts = skill.effects.flatMap((eff) => {
+    const def = s.statusEffects[eff.status_effect_id];
+    return def?.effect_type === "barrier" && def.barrierKind ? [{ eff, def }] : [];
+  });
+  if (parts.length === 0) return;
+  const chance = Math.min(100, Math.max(...parts.map((p) => p.eff.chance + chanceBonus(actor.skillMods, skill))));
+  if (random() * 100 >= chance) {
+    log.push(`しかし、${skill.name}は張れなかった。`);
+    return;
+  }
+  const turns = Math.max(
+    ...parts.map(({ def }) => {
+      const min = Math.max(1, def.turnsMin ?? 1);
+      return min + Math.floor(random() * (Math.max(min, def.turnsMax ?? min) - min + 1));
+    }),
+  );
+  const prev = s.barrier;
+  s.barrier = {
+    name: skill.name,
+    turns,
+    effects: parts.map(({ def }) => ({ statusId: def.id, name: def.name, kind: def.barrierKind!, value: def.value ?? null, typeId: def.skillTypeId ?? null })),
+  };
+  if (prev && prev.name !== skill.name) log.push(`${prev.name}が消えた！`);
+  log.push(`${skill.name}が張られた！（${turns} ターン）`);
+  log.fx({ kind: "barrier", barrier: structuredClone(s.barrier) });
 }
 
 /** ターンの終わりに、混乱は chance % で治り、耐性低下・生き残る状態は残りを 1 減らす */
@@ -1194,14 +1300,11 @@ function countDownUps(s: BattleState, log: Recorder) {
 const STAT_NAMES: Record<DownStat, string> = { atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
 
 /** アイテムの効果を 1 体に与える */
-function applyItemTo(f: Fighter, e: Exclude<ItemEffect, { kind: "recruit_boost" }>, log: Recorder) {
+function applyItemTo(s: BattleState, f: Fighter, e: Exclude<ItemEffect, { kind: "recruit_boost" }>, log: Recorder, random: () => number) {
   switch (e.kind) {
     case "heal_hp": {
       const amount = e.mode === "percent" ? Math.floor((f.stats.hp * e.amount) / 100) : e.amount;
-      const healed = Math.max(0, Math.min(amount, f.stats.hp - f.hp));
-      f.hp += healed;
-      log.push(`${f.name} の HP が ${healed} 回復した。`);
-      log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp });
+      restoreHp(s, f, Math.max(0, amount), log, {}, random);
       return;
     }
     case "heal_mp": {
@@ -1339,7 +1442,7 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       log.push(`${actor.name} は ${name} を使った！`);
       const alive = targets.filter((t): t is Fighter => !!t && !t.fainted);
       if (alive.length === 0) log.push("しかし、効果がなかった。");
-      for (const t of alive) applyItemTo(t, e, log);
+      for (const t of alive) applyItemTo(s, t, e, log, random);
       return;
     }
     case "fight":
@@ -1372,14 +1475,12 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
           applySkillTo(s, actor, t, skill, log, random, outcome);
         }
       }
+      // 結界（相手の数にかかわらず 1 回）
+      applyBarrier(s, actor, skill, log, random);
       // 吸収: 与えたダメージの drainPercent % だけ自分の HP を回復する
       if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
-        const healed = Math.min(Math.floor((outcome.dealt * skill.drainPercent) / 100), actor.stats.hp - actor.hp);
-        if (healed > 0) {
-          actor.hp += healed;
-          log.push(`${actor.name} は HP を ${healed} 吸収した！`);
-          log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
-        }
+        const amount = Math.floor((outcome.dealt * skill.drainPercent) / 100);
+        if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
       }
       const cond = skill.self?.condition ?? "always";
       if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
@@ -1424,12 +1525,7 @@ function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log
   }
   if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
   const pct = self.hpPercent ?? 0;
-  if (pct > 0 && !actor.fainted) {
-    const healed = Math.min(Math.max(1, Math.floor((actor.stats.hp * pct) / 100)), actor.stats.hp - actor.hp);
-    actor.hp += healed;
-    log.push(`${actor.name} の HP が ${healed} 回復した。`);
-    log.fx({ kind: "heal", target: actor.key, amount: healed, hp: actor.hp });
-  }
+  if (pct > 0 && !actor.fainted) restoreHp(s, actor, Math.max(1, Math.floor((actor.stats.hp * pct) / 100)), log, {}, random);
   // ダメージチャレンジの的は、反動・自爆で HP が減らない（与えたダメージにも数えない）
   if (isChallengeTarget(s, actor)) return;
   if (pct < 0 && !actor.fainted) {
@@ -1462,17 +1558,14 @@ function applySkillTo(
 
   if (skill.category === "heal") {
     const amount = Math.max(1, Math.floor(healAmount(s, actor, skill) * (1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2)));
-    const healed = Math.min(amount, target.stats.hp - target.hp);
-    target.hp += healed;
-    log.push(`${target.name} の HP が ${healed} 回復した。`);
-    log.fx({ kind: "heal", target: target.key, amount: healed, hp: target.hp });
+    restoreHp(s, target, amount, log, {}, random);
   }
 
   if (skill.category === "attack") {
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
     let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
-    const crit = random() * 100 < critRateOf(actor, skill);
+    const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
       base *= BATTLE.critMultiplier;
       log.push("会心の一撃！");
@@ -1499,13 +1592,10 @@ function applySkillTo(
     const noWake = inducesSleep(s, actor, skill);
     applyHit(s, actor, target, "damage", base, level, log, random, (f, r, info) => {
       // 1 ヒットあたりの上限（属性の弱点・反射などをかけたあと）
-      r = { ...r, amount: Math.min(r.amount, BATTLE.maxDamagePerHit) };
+      r = { ...r, amount: Math.min(r.amount, maxDamageOf(s)) };
       if (f.key === target.key && r.type === "hit" && !info.via) landed = true;
       if (r.type === "absorb") {
-        const healed = Math.min(r.amount, f.stats.hp - f.hp);
-        f.hp += healed;
-        log.push(`${f.name} は攻撃を吸収して HP が ${healed} 回復した！`);
-        log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, absorb: true });
+        restoreHp(s, f, r.amount, log, { absorb: true, message: (n) => `${f.name} は攻撃を吸収して HP が ${n} 回復した！` }, random);
       } else {
         // 吸収のために、自分以外が実際に減った HP を数える
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
@@ -1520,7 +1610,8 @@ function applySkillTo(
   // 付与する効果（ステータスダウンなど）
   for (const eff of skill.effects) {
     const def = s.statusEffects[eff.status_effect_id];
-    if (!def || target.fainted) continue;
+    // 結界は相手ごとではなく、特技 1 回につき 1 回（applyBarrier）
+    if (!def || target.fainted || def.effect_type === "barrier") continue;
     // 自分・味方にかける効果（身代わり・食いしばりなど）は、状態異常への耐性・特技のタイプへの耐性で防がない（付与率だけ）
     if (target.side === actor.side && skill.category !== "attack") {
       const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill)));
@@ -1789,9 +1880,28 @@ function damage(
   f: Fighter,
   amount: number,
   log: Recorder,
-  { unavoidable, noWake, ...extra }: { crit?: boolean; level?: ResistanceLevelCode; via?: "reflected" | "tobacchiri"; unavoidable?: boolean; noWake?: boolean } = {},
+  {
+    unavoidable,
+    noWake,
+    raw,
+    ...extra
+  }: {
+    crit?: boolean;
+    level?: ResistanceLevelCode;
+    via?: "reflected" | "tobacchiri";
+    unavoidable?: boolean;
+    noWake?: boolean;
+    /** 結界の反転を受けない（反転した回復のダメージ） */
+    raw?: boolean;
+  } = {},
   random: () => number = Math.random,
 ) {
+  // 結界で回復とダメージが反転: ダメージのぶん HP が回復する（自爆は反転しない。ダメージチャレンジの的はそのまま数える）
+  if (healReversed(s) && !unavoidable && !raw && !isChallengeTarget(s, f)) {
+    log.push("結界で反転した！");
+    restoreHp(s, f, amount, log, { raw: true }, random);
+    return;
+  }
   // ダメージチャレンジの的: HP は減らず倒れない。与えたダメージを数えるだけ
   if (isChallengeTarget(s, f)) {
     s.challenge!.damage += amount;
@@ -1828,6 +1938,29 @@ function damage(
     }
   }
   if (f.hp === 0) faint(s, f, log);
+}
+
+/**
+ * HP を回復する（回復の特技・アイテム・吸収・自分への回復）。結界で反転しているときは、そのぶんのダメージになる
+ */
+function restoreHp(
+  s: BattleState,
+  f: Fighter,
+  amount: number,
+  log: Recorder,
+  opts: { absorb?: boolean; raw?: boolean; message?: (healed: number) => string } = {},
+  random: () => number = Math.random,
+) {
+  if (f.fainted) return;
+  if (healReversed(s) && !opts.raw) {
+    log.push("結界で反転した！");
+    damage(s, f, Math.max(0, Math.floor(amount)), log, { raw: true }, random);
+    return;
+  }
+  const healed = Math.max(0, Math.min(Math.floor(amount), f.stats.hp - f.hp));
+  f.hp += healed;
+  log.push(opts.message ? opts.message(healed) : `${f.name} の HP が ${healed} 回復した。`);
+  log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, ...(opts.absorb ? { absorb: true } : {}) });
 }
 
 /** 倒れる。倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve） */
@@ -1940,7 +2073,7 @@ function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
-  base = Math.min(BATTLE.maxDamagePerHit, Math.max(1, base));
+  base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
   const t = typeLevelOf(s, target, skill, actor);
@@ -1957,7 +2090,17 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v: ValueParts = { damage: 0, heal: 0, buff: 0, debuff: 0 };
-  if (skill.category === "attack" && foe) {
+  // 結界で回復とダメージが反転: 攻撃は相手の回復（悪い）、回復は相手へのダメージ・味方へのダメージになる
+  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal") && !isChallengeTarget(s, target)) {
+    const amount = (skill.category === "attack" ? estimateDamage(s, actor, target, skill) : healAmount(s, actor, skill)) * hits;
+    if (foe) {
+      if (skill.category === "attack") v.damage -= Math.min(amount, target.stats.hp - target.hp);
+      else v.damage += Math.min(amount, target.hp) + (amount >= target.hp ? target.stats.hp * 0.5 : 0);
+    } else {
+      if (skill.category === "attack") v.heal += Math.min(amount, target.stats.hp - target.hp);
+      else v.heal -= Math.min(amount, target.hp) * 1.5;
+    }
+  } else if (skill.category === "attack" && foe) {
     // 倒しきれるぶんまで（やりすぎのぶんは数えない）。倒せそうなら、そのぶん高く見る
     const dmg = estimateDamage(s, actor, target, skill) * hits;
     // ダメージチャレンジの的は倒れないので、与えたぶんだけそのまま数える
@@ -1966,12 +2109,12 @@ function skillValueParts(s: BattleState, actor: Fighter, target: Fighter, skill:
     // 吸収: 与えるダメージのぶん、自分の HP が回復する見込み
     if (skill.drainPercent) v.heal += Math.min((Math.min(dmg, target.hp) * skill.drainPercent) / 100, actor.stats.hp - actor.hp);
   }
-  if (skill.category === "heal" && !foe) {
+  if (skill.category === "heal" && !foe && !healReversed(s)) {
     const amount = healAmount(s, actor, skill) * hits;
     v.heal += Math.min(amount, target.stats.hp - target.hp);
   }
-  // 敵味方全体の特技は、味方へのダメージ・相手への回復とステータスアップをマイナスに数える
-  if (skill.target === "everyone") {
+  // 敵味方全体の特技は、味方へのダメージ・相手への回復とステータスアップをマイナスに数える（反転中は上で数えた）
+  if (skill.target === "everyone" && !healReversed(s)) {
     if (skill.category === "attack" && !foe) v.damage -= Math.min(estimateDamage(s, actor, target, skill) * hits, target.hp) * 1.5;
     if (skill.category === "heal" && foe) v.heal -= Math.min(healAmount(s, actor, skill) * hits, target.stats.hp - target.hp);
     if (foe) v.buff -= buffValue(s, target, skill) * hits;
@@ -2096,6 +2239,52 @@ function sealLossPerTurn(s: BattleState, target: Fighter, typeId: number | null)
   } finally {
     valuingSeal = false;
   }
+}
+
+/**
+ * 結界を張る見込み（自動の行動用。単位は skillValueParts と同じ）。張ったときの良さ − いまの結界がなくなるぶんの良さ。
+ * タイプ封印: 相手が失う見込み − 味方が失う見込み（sealLossPerTurn。3 ターンまで）。
+ * 会心率アップ: 場の通常攻撃の見込みの差。反転・ダメージ上限・順番の反転は 0（オートでは「よく使う」にしても選ばない）
+ */
+function barrierValue(s: BattleState, actor: Fighter, skill: SkillDef): number {
+  const defs = skill.effects.flatMap((e) => {
+    const def = s.statusEffects[e.status_effect_id];
+    return def?.effect_type === "barrier" && def.barrierKind ? [def] : [];
+  });
+  if (defs.length === 0) return 0;
+  const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+  const friends = fieldOf(s, actor.side);
+  const turns = Math.min(3, Math.max(...defs.map((d) => ((d.turnsMin ?? 1) + (d.turnsMax ?? d.turnsMin ?? 1)) / 2)));
+  const worth = (effects: Pick<BarrierEffect, "kind" | "typeId" | "value">[], n: number) => {
+    let v = 0;
+    for (const e of effects) {
+      if (e.kind === "type_seal" && e.typeId != null) {
+        v += foes.reduce((a, f) => a + sealLossPerTurn(s, f, e.typeId), 0) * n;
+        v -= friends.reduce((a, f) => a + sealLossPerTurn(s, f, e.typeId), 0) * n;
+      }
+      if (e.kind === "crit") {
+        const gain = (list: Fighter[]) => list.reduce((a, f) => a + fightValueOf(s, f) * ((e.value ?? 0) / 100) * (BATTLE.critMultiplier - 1), 0);
+        v += (gain(friends) - gain(foes)) * n;
+      }
+    }
+    return v;
+  };
+  // いまの結界のぶんは、結界がないものとして数える（封じられている特技も数えるため）
+  const current = s.barrier;
+  s.barrier = null;
+  try {
+    const next = worth(defs.map((d) => ({ kind: d.barrierKind!, typeId: d.skillTypeId ?? null, value: d.value ?? null })), turns);
+    const prev = current ? worth(current.effects, Math.min(3, current.turns)) : 0;
+    return next - prev;
+  } finally {
+    s.barrier = current;
+  }
+}
+
+/** 通常攻撃 1 回の見込み（いちばん効く相手に。自動の行動用） */
+function fightValueOf(s: BattleState, f: Fighter): number {
+  const foes = fieldOf(s, f.side === "ally" ? "enemy" : "ally");
+  return foes.length ? Math.max(...foes.map((t) => estimateDamage(s, f, t, FIGHT))) : 0;
 }
 
 /** 特技を使ったときの見込み（1 体を狙う特技は、いちばん良い相手に使ったとき。全体の特技は合計） */
@@ -2245,7 +2434,13 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
     if (pool.length === 0) continue;
     const mp = mpCostOf(actor, skill);
     const self = selfValue(s, actor, skill, foes[0]);
-    const withSelf = (p: ValueParts): ValueParts => ({ ...p, buff: p.buff + self.gain });
+    // 結界: 張ったときの見込み（前の結界を消すぶんも）。相手に悪いものは debuff、味方に良い・悪いものは buff に入れる
+    const field = barrierValue(s, actor, skill);
+    const withSelf = (p: ValueParts): ValueParts => ({
+      ...p,
+      buff: p.buff + self.gain + Math.min(0, field),
+      debuff: p.debuff + Math.max(0, field),
+    });
     if (skill.target === "enemy" || skill.target === "ally") {
       for (const t of pool) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
     } else {

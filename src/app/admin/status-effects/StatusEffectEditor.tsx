@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import { BuffsEditor } from "../skills/BuffsEditor";
-import { deleteStatusEffectAction, saveStatusEffectAction, type StatusEffectPayload, type StatusEffectType } from "./actions";
+import { deleteStatusEffectAction, saveStatusEffectAction, type BarrierKind, type StatusEffectPayload, type StatusEffectType } from "./actions";
 
 export type EditorStatusEffect = StatusEffectPayload & {
   id: number | null;
@@ -34,6 +34,7 @@ const NEW_EFFECT: EditorStatusEffect = {
   trigger_buffs: [],
   has_resist: true,
   skill_type_id: null,
+  barrier_kind: null,
   resistances: {},
   usedBy: [],
 };
@@ -80,6 +81,20 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     turns: true,
     value: "被ダメージの増減（%。+ で増える、− で減る。−100〜1000）",
   },
+  barrier: {
+    label: "結界",
+    help: "場全体にかかる効果。特技の追加効果に入れると、特技を使ったときに 1 回だけ張られる（対象の数・耐性に関係なし。付与率はかかる確率）。結界は場に 1 つだけで、別の結界を張ると前の結界は消えて上書きされる。ターンの終わりに数える",
+    turns: true,
+  },
+};
+
+/** 結界の種類 */
+const BARRIER_KINDS: Record<BarrierKind, { label: string; help: string; value?: string; min?: number; max?: number }> = {
+  type_seal: { label: "タイプ封印", help: "場の全員（敵も味方も）が、選んだタイプの特技を使えなくなる" },
+  damage_cap: { label: "ダメージ上限", help: "1 回の攻撃のダメージの上限（ふだんは 999）を変える", value: "ダメージの上限（1〜999999）", min: 1, max: 999999 },
+  crit: { label: "会心率アップ", help: "場の全員の会心率が上がる（− で下がる）", value: "会心率（%。−100〜100）", min: -100, max: 100 },
+  reverse_heal: { label: "回復とダメージの反転", help: "ダメージを受けると回復し、回復するとダメージを受ける（自爆と、ダメージチャレンジの的は反転しない）" },
+  reverse_speed: { label: "行動順の反転", help: "素早さの遅い順に行動する（防御・入れ替え・アイテムはこれまでどおり先）" },
 };
 
 /** 種類を変えたときの初期値（空のところだけ埋める） */
@@ -89,7 +104,8 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     ...d,
     effect_type: t,
     // 生き残る状態はバフ寄りなので、はじめは耐性なし
-    has_resist: (t === "endure" || t === "substitute" || t === "resist_up") && d.effect_type !== t ? false : d.has_resist,
+    has_resist: t === "barrier" ? false : (t === "endure" || t === "substitute" || t === "resist_up") && d.effect_type !== t ? false : d.has_resist,
+    barrier_kind: t === "barrier" ? (d.barrier_kind ?? "type_seal") : d.barrier_kind,
     turns_min: spec.turns ? (d.turns_min ?? (t === "substitute" ? 1 : 2)) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? (t === "substitute" ? 1 : 4)) : d.turns_max,
     value: spec.value ? (d.effect_type !== t && t === "damage_taken" ? 30 : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))) : d.value,
@@ -100,6 +116,10 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
 /** 一覧に出す短い説明 */
 function summary(e: EditorStatusEffect) {
   if (e.effect_type === "stat_down") return `${STAT_LABELS[e.stat]}−${e.stages}`;
+  if (e.effect_type === "barrier") {
+    const k = e.barrier_kind ? BARRIER_KINDS[e.barrier_kind] : null;
+    return `結界・${k?.label ?? "?"}${k?.value ? ` ${e.value}` : ""} ${e.turns_min}〜${e.turns_max}T`;
+  }
   const spec = TYPES[e.effect_type];
   const turns = spec.turns ? ` ${e.turns_min}〜${e.turns_max}T` : e.effect_type === "doom" ? ` ${e.value}` : "";
   const rate =
@@ -174,15 +194,16 @@ export function StatusEffectEditor({
       stages: draft.stages,
       turns_min: TYPES[draft.effect_type].turns ? draft.turns_min : null,
       turns_max: TYPES[draft.effect_type].turns ? draft.turns_max : null,
-      value: TYPES[draft.effect_type].value ? draft.value : null,
+      value: TYPES[draft.effect_type].value || (draft.effect_type === "barrier" && draft.barrier_kind && BARRIER_KINDS[draft.barrier_kind].value) ? draft.value : null,
       chance: TYPES[draft.effect_type].chance ? draft.chance : null,
       trigger_status_ids: draft.effect_type === "endure" ? (draft.trigger_status_ids ?? []) : [],
       trigger_buffs: draft.effect_type === "endure" ? (draft.trigger_buffs ?? []) : [],
-      has_resist: draft.has_resist,
-      skill_type_id: draft.effect_type === "type_seal" ? (draft.skill_type_id ?? null) : null,
+      has_resist: draft.effect_type === "barrier" ? false : draft.has_resist,
+      skill_type_id: draft.effect_type === "type_seal" || (draft.effect_type === "barrier" && draft.barrier_kind === "type_seal") ? (draft.skill_type_id ?? null) : null,
+      barrier_kind: draft.effect_type === "barrier" ? (draft.barrier_kind ?? null) : null,
     };
-    if (draft.effect_type === "type_seal" && !draft.skill_type_id) return setMessage({ text: "使えなくするタイプを選んでください", error: true });
-    const resistances = !draft.has_resist ? [] : Object.entries(draft.resistances)
+    if ((draft.effect_type === "type_seal" || payload.barrier_kind === "type_seal") && !draft.skill_type_id) return setMessage({ text: "使えなくするタイプを選んでください", error: true });
+    const resistances = !payload.has_resist ? [] : Object.entries(draft.resistances)
       .filter(([, level]) => level !== "normal")
       .map(([id, level]) => ({ species_id: Number(id), level }));
     startTransition(async () => {
@@ -322,7 +343,7 @@ export function StatusEffectEditor({
               {TYPES[draft.effect_type].chance && (
                 <NumField label={TYPES[draft.effect_type].chance!} value={draft.chance} onChange={(v) => set("chance", v)} min={0} max={100} />
               )}
-              {TYPES[draft.effect_type].turns && (
+              {TYPES[draft.effect_type].turns && draft.effect_type !== "barrier" && (
                 <p className="col-span-2 text-xs opacity-60">
                   もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" || draft.effect_type === "resist_up" ? "（段階は足し算）" : ""}。
                   {draft.effect_type === "resist_down" || draft.effect_type === "resist_up" || draft.effect_type === "endure" || draft.effect_type === "substitute" || draft.effect_type === "damage_taken"
@@ -330,7 +351,38 @@ export function StatusEffectEditor({
                     : "ターンは、かかったモンスター自身の番で数えます。"}
                 </p>
               )}
-              {draft.effect_type === "type_seal" && (
+              {draft.effect_type === "barrier" && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-semibold">結界の種類</span>
+                    <select
+                      value={draft.barrier_kind ?? "type_seal"}
+                      onChange={(e) => {
+                        const k = e.target.value as BarrierKind;
+                        setDraft({ ...draft, barrier_kind: k, value: k === "damage_cap" ? 9999 : k === "crit" ? 30 : null });
+                      }}
+                      className={input}
+                    >
+                      {(Object.keys(BARRIER_KINDS) as BarrierKind[]).map((k) => (
+                        <option key={k} value={k}>{BARRIER_KINDS[k].label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {draft.barrier_kind && BARRIER_KINDS[draft.barrier_kind].value && (
+                    <NumField
+                      label={BARRIER_KINDS[draft.barrier_kind].value!}
+                      value={draft.value}
+                      onChange={(v) => set("value", v)}
+                      min={BARRIER_KINDS[draft.barrier_kind].min}
+                      max={BARRIER_KINDS[draft.barrier_kind].max}
+                    />
+                  )}
+                  <p className="col-span-2 text-xs opacity-60">
+                    {BARRIER_KINDS[draft.barrier_kind ?? "type_seal"].help}。1 つの特技に結界の効果をいくつか入れると、まとめて 1 つの結界になります（名前は特技の名前）。
+                  </p>
+                </>
+              )}
+              {(draft.effect_type === "type_seal" || (draft.effect_type === "barrier" && draft.barrier_kind === "type_seal")) && (
                 <label className="space-y-1">
                   <span className="font-semibold">使えなくするタイプ</span>
                   <select value={draft.skill_type_id ?? ""} onChange={(e) => set("skill_type_id", e.target.value ? Number(e.target.value) : null)} className={input}>
@@ -403,6 +455,7 @@ export function StatusEffectEditor({
             )}
 
             {/* 耐性あり・なし */}
+            {draft.effect_type !== "barrier" && (
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={draft.has_resist} onChange={(e) => set("has_resist", e.target.checked)} className="mt-1" />
               <span>
@@ -413,9 +466,10 @@ export function StatusEffectEditor({
                 </span>
               </span>
             </label>
+            )}
 
             {/* 種族ごとの耐性 */}
-            {draft.has_resist && (
+            {draft.has_resist && draft.effect_type !== "barrier" && (
             <section className="space-y-2 text-sm">
               <h3 className="font-semibold">
                 モンスターごとの耐性{" "}

@@ -13,6 +13,7 @@ import {
   statCurveValue,
   statusBonusRate,
   startLines,
+  typeSealOf,
   type ItemEffect,
   fleeBattle,
   partyState,
@@ -1860,5 +1861,120 @@ describe("ダメージチャレンジ", () => {
     s = runTurn(s, [{ actor: "a1", type: "defend" }], () => 0.5);
     expect(s.fighters.find((f) => f.key === "e1")!.fainted).toBe(false);
     expect(s.challenge!.damage).toBe(0);
+  });
+});
+
+describe("結界", () => {
+  const defs: StatusEffectDef[] = [
+    { id: 40, name: "ほのお封じの結界", effect_type: "barrier", barrierKind: "type_seal", skillTypeId: 5, turnsMin: 3, turnsMax: 3 },
+    { id: 41, name: "限界突破", effect_type: "barrier", barrierKind: "damage_cap", value: 99999, turnsMin: 3, turnsMax: 3 },
+    { id: 42, name: "会心の場", effect_type: "barrier", barrierKind: "crit", value: 100, turnsMin: 3, turnsMax: 3 },
+    { id: 43, name: "あべこべ", effect_type: "barrier", barrierKind: "reverse_heal", turnsMin: 2, turnsMax: 2 },
+    { id: 44, name: "さかさま", effect_type: "barrier", barrierKind: "reverse_speed", turnsMin: 3, turnsMax: 3 },
+  ];
+  const flame: SkillDef = { ...fire, id: 300, name: "かえん", mp_cost: 0, typeId: 5 };
+  const barrier = (id: number, statusId: number, name: string): SkillDef => ({
+    ...weaken, id, name, mp_cost: 0, target: "everyone", effects: [{ status_effect_id: statusId, chance: 100 }],
+  });
+  const sealB = barrier(400, 40, "ほのお封じの結界");
+  const capB = barrier(401, 41, "限界突破の結界");
+  const critB = barrier(402, 42, "会心の結界");
+  const revB = barrier(403, 43, "あべこべの結界");
+  const spdB = barrier(404, 44, "さかさまの結界");
+  const big: SkillDef = { ...fire, id: 405, name: "メテオ", mp_cost: 0, power: 100000, element_id: null };
+  const skills = [flame, sealB, capB, critB, revB, spdB, big, heal];
+  const make = (a: Partial<FighterInput> = {}, e: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99, mp: 999 }), skillIds: [300, 400, 401, 402, 403, 404, 405, 3], ...a })],
+      enemies: [enemy(1, { stats: stats({ hp: 999999, spd: 1, def: 1 }), skillIds: [300], ...e })],
+      skills,
+      statusEffects: defs,
+      boss: false,
+    });
+  const get = (st: ReturnType<typeof make>, key: string) => st.fighters.find((f) => f.key === key)!;
+  const use = (st: ReturnType<typeof make>, skillId: number, target?: string, random = mid) =>
+    runTurn(st, [{ actor: "a1", type: "skill", skillId, target }], random);
+
+  it("張ると戦場にかかり（相手の数にかかわらず 1 回）、ターンが終わると切れる", () => {
+    let st = use(make(), 400);
+    expect(st.barrier).toMatchObject({ name: "ほのお封じの結界", turns: 2, effects: [{ kind: "type_seal", typeId: 5 }] });
+    expect(st.log.at(-1)!.filter((l) => l.includes("張られた"))).toHaveLength(1);
+    // 敵味方どちらもタイプの特技が使えない（「戦う」になる）
+    expect(typeSealOf(st, get(st, "a1"), flame)?.def.name).toBe("ほのお封じの結界");
+    expect(typeSealOf(st, get(st, "e1"), flame)?.def.name).toBe("ほのお封じの結界");
+    st = use(st, 300, "e1");
+    expect(st.log.at(-1)!.join()).toContain("ほのお封じの結界で 味方1 は かえん が使えない");
+    st = runTurn(st, [{ actor: "a1", type: "defend" }], mid);
+    expect(st.barrier ?? null).toBeNull();
+    expect(st.log.at(-1)!.join()).toContain("ほのお封じの結界の効果が切れた");
+  });
+
+  it("別の結界を張ると上書きされる", () => {
+    let st = use(make(), 400);
+    st = use(st, 404);
+    expect(st.barrier!.name).toBe("さかさまの結界");
+    expect(st.log.at(-1)!.join()).toContain("ほのお封じの結界が消えた");
+    expect(typeSealOf(st, get(st, "a1"), flame)).toBeUndefined();
+  });
+
+  it("ダメージ上限: 1 ヒットの上限が変わる", () => {
+    const normal = use(make(), 405, "e1");
+    expect(get(normal, "e1").stats.hp - get(normal, "e1").hp).toBe(999);
+    let st = use(make(), 401);
+    st = use(st, 405, "e1");
+    expect(get(st, "e1").stats.hp - get(st, "e1").hp).toBeGreaterThan(999);
+  });
+
+  it("会心率アップ: 敵味方どちらの攻撃も会心が出やすくなる", () => {
+    let st = use(make(), 402);
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(st.log.at(-1)!.join()).toContain("会心の一撃");
+  });
+
+  it("回復とダメージの反転: 攻撃で相手が回復し、回復の特技で HP が減る（ターンが切れたら元どおり）", () => {
+    // 敵は攻撃が弱く（1 ダメージ）、回復は 30 ほど
+    let st = make({ stats: stats({ spd: 99, mp: 999, hp: 1000 }) }, { skillIds: [], stats: stats({ hp: 999999, spd: 1, def: 1, atk: 1 }) });
+    get(st, "e1").hp = 1000;
+    get(st, "a1").hp = 500;
+    st = use(st, 403);
+    expect(st.barrier!.turns).toBe(1);
+    const hp = get(st, "a1").hp;
+    st = use(st, 3, "a1");
+    expect(get(st, "a1").hp).toBeLessThan(hp - 10);
+    expect(st.log.at(-1)!.join()).toContain("結界で反転した");
+    expect(st.barrier ?? null).toBeNull();
+    // 切れたあとは元どおり
+    const hp2 = get(st, "a1").hp;
+    st = use(st, 3, "a1");
+    expect(get(st, "a1").hp).toBeGreaterThan(hp2 + 10);
+    // 攻撃で相手が回復する
+    let r = make({}, { skillIds: [], stats: stats({ hp: 999999, spd: 1, def: 1, atk: 1 }) });
+    get(r, "e1").hp = 1000;
+    r = use(r, 403);
+    r = runTurn(r, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(get(r, "e1").hp).toBeGreaterThan(1000);
+  });
+
+  it("行動順の反転: 遅いほうから動く", () => {
+    const order = (st: ReturnType<typeof make>) => {
+      const lines = st.log.at(-1)!;
+      return [lines.findIndex((l) => l.startsWith("味方1")), lines.findIndex((l) => l.startsWith("敵1"))];
+    };
+    const [a0, e0] = order(runTurn(make(), [{ actor: "a1", type: "fight", target: "e1" }], mid));
+    expect(a0).toBeLessThan(e0);
+    let st = use(make(), 404);
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    const [a1, e1] = order(st);
+    expect(e1).toBeLessThan(a1);
+  });
+
+  it("オート: 相手だけが困るタイプ封印の結界は張り、張ってある自分に不利な結界は上書きしたい", () => {
+    // 敵はほのおの特技しか持っておらず、味方は持っていない → 封じの結界は相手にだけ効く
+    const st = make({ skillIds: [400] }, { skillIds: [300], stats: stats({ hp: 999999, spd: 1, def: 1, int: 200 }) });
+    expect(autoCommand(st, get(st, "a1"))).toMatchObject({ type: "skill", skillId: 400 });
+    // 味方だけが困る結界（味方がほのおの特技だけ）が張られていれば、別の結界で上書きしたい
+    const mine = make({ skillIds: [300, 402], stats: stats({ spd: 99, int: 200 }) }, { skillIds: [] });
+    mine.barrier = { name: "ほのお封じの結界", turns: 3, effects: [{ statusId: 40, name: "ほのお封じの結界", kind: "type_seal", value: null, typeId: 5 }] };
+    expect(autoCommand(mine, get(mine, "a1"))).toMatchObject({ type: "skill", skillId: 402 });
   });
 });

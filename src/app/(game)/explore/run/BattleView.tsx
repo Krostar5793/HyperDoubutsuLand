@@ -6,7 +6,7 @@ import { LineupPanel } from "@/components/battle/LineupPanel";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, typeSealOf, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -63,6 +63,9 @@ function applyEffect(view: BattleState, e: BattleEffect) {
       if (f) f.mp = e.mp;
       break;
     }
+    case "barrier":
+      view.barrier = e.barrier;
+      break;
     case "down": {
       const f = get(e.target);
       if (f) f.downs = { ...f.downs, [e.stat]: e.stages };
@@ -606,9 +609,18 @@ export function BattleView({
     </div>
   );
 
+  const barrierBar = view.barrier && (
+    <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border-2 border-fuchsia-400 bg-fuchsia-50 px-3 py-1 text-sm text-fuchsia-950 dark:bg-fuchsia-950/80 dark:text-fuchsia-100">
+      <span className="font-bold">◆ {view.barrier.name}</span>
+      <span className="text-xs">{view.barrier.effects.map((e) => barrierText(e)).join("・")}</span>
+      <span className="ml-auto text-xs opacity-80">あと {view.barrier.turns} ターン</span>
+    </div>
+  );
+
   const enemiesPanel = (
     <>
     {challengeBar}
+    {barrierBar}
     <EnemyRow enemies={viewEnemies}>
       {(e) => (
         <FighterCard
@@ -708,7 +720,7 @@ export function BattleView({
                 <li key={sk.id}>
                   <button
                     disabled={mpCostOf(current, sk) > current.mp || !!typeSealOf(cmdState, current, sk)}
-                    title={typeSealOf(cmdState, current, sk) ? `${typeSealOf(cmdState, current, sk)!.def.name}されていて使えない` : undefined}
+                    title={typeSealOf(cmdState, current, sk) ? `${typeSealOf(cmdState, current, sk)!.def.name}${typeSealOf(cmdState, current, sk)!.field ? "で" : "されていて"}使えない` : undefined}
                     onClick={() => {
                       if (sk.target === "enemy" || sk.target === "ally") {
                         setStep({
