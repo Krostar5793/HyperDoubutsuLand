@@ -361,7 +361,7 @@ export function PassiveEffectsEditor({
                 ) : (
                 <span className="w-full text-xs opacity-60">
                   マイナスで下がる。弱点 → 普通 → 耐性 → 適応 → 無効 の順に動き、無効より上にはならない（超えたぶんは下がる段階を打ち消す。例: 無効+1 に −2 → 適応）。
-                  「指定」の耐性があればそこから動かす{p.effect_type === "element_resist_step" ? "（吸収・反射は無効と同じ高さとして数える）" : ""}
+                  「指定」の耐性があればそこから動かす{p.effect_type === "element_resist_step" ? "（吸収・反射は無効の 1 つ上として数える）" : ""}
                 </span>
                 )}
               </>

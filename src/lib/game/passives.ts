@@ -272,7 +272,7 @@ const LADDER: ResistanceLevelCode[] = ["weak", "normal", "resist", "adapt", "imm
  * 耐性の段階変化（*_resist_step。value = 段階。マイナスで下がる。対象の id が空ならすべて）。
  * 指定を反映したあとの耐性から、同じ相手の段階をすべて足して動かす。
  * 上限は無効。無効を超えたぶんは over に数え、下がる段階をそのぶん打ち消す（無効+1 に −2 → 適応）。
- * 反射・吸収は無効と同じ高さとして数える（反射+1 に −2 → 適応）。下限は弱点
+ * 反射・吸収は無効の 1 つ上として数える（反射 に −1 → 無効、反射+1 に −2 → 無効）。下限は弱点
  */
 export function resolvePassiveResist(
   base: Record<string, ResistanceLevelCode>,
@@ -311,12 +311,16 @@ export function applyStatusResistSteps(
   return Object.fromEntries(Object.entries(resolveStatusResist(base, passives, allStatusIds)).map(([id, r]) => [id, r.level]));
 }
 
-/** 耐性を n 段階動かす。無効（反射・吸収も同じ高さ）を超えたぶんは over に数える */
+/**
+ * 耐性を n 段階動かす。反射・吸収は無効の 1 つ上として数える（1 段階下げると無効、2 段階で適応）。
+ * いちばん上（反射・吸収なら反射・吸収、それ以外は無効）を超えたぶんは over に数える
+ */
 export function stepResistDetail(level: ResistanceLevelCode, n: number): { level: ResistanceLevelCode; over: number } {
   const top = level === "reflect" || level === "absorb" ? level : null;
   const max = LADDER.length - 1;
-  const i = (top ? max : LADDER.indexOf(level)) + n;
-  if (i >= max) return { level: top ?? "immune", over: i - max };
+  const i = (top ? max + 1 : LADDER.indexOf(level)) + n;
+  if (top && i > max) return { level: top, over: i - (max + 1) };
+  if (i >= max) return { level: "immune", over: i - max };
   return { level: LADDER[Math.max(0, i)], over: 0 };
 }
 

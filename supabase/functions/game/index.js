@@ -140,8 +140,9 @@ function resolvePassiveResist(base, passives, kind, allIds = []) {
 function stepResistDetail(level, n) {
   const top = level === "reflect" || level === "absorb" ? level : null;
   const max = LADDER.length - 1;
-  const i = (top ? max : LADDER.indexOf(level)) + n;
-  if (i >= max) return { level: top ?? "immune", over: i - max };
+  const i = (top ? max + 1 : LADDER.indexOf(level)) + n;
+  if (top && i > max) return { level: top, over: i - (max + 1) };
+  if (i >= max) return { level: "immune", over: i - max };
   return { level: LADDER[Math.max(0, i)], over: 0 };
 }
 function stepResist(level, n) {

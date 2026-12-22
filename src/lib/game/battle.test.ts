@@ -1849,6 +1849,21 @@ describe("○○ブレイク（自分の特技で、相手の耐性を下げて�
     expect(log({ breaks: [{ kind: "status", id: 23, stages: 3 }] })).toContain("麻痺 になった");
   });
 
+  it("反射・吸収は無効の 1 つ上: 1 段階のブレイクでは無効止まり（デバフもダメージも通らない）、2 段階で適応", () => {
+    const log = (resist: "reflect" | "absorb", stages: number) =>
+      run({ statusResist: { "23": resist } }, { breaks: [{ kind: "status", id: 23, stages }] }, 123, () => 0.01).log[0].join();
+    for (const r of ["reflect", "absorb"] as const) {
+      expect(log(r, 1)).not.toContain("麻痺 になった");
+      expect(log(r, 1)).not.toContain("跳ね返");
+      expect(log(r, 2)).toContain("麻痺 になった");
+    }
+    // タイプが反射・吸収でも同じ（1 段階なら無効でダメージ 0、2 段階で適応のダメージ）
+    for (const r of ["reflect", "absorb"] as const) {
+      expect(dmg({ typeResist: { "1": r } }, { breaks: [{ kind: "type", id: 1, stages: 1 }] }, 12)).toBe(0);
+      expect(dmg({ typeResist: { "1": r } }, { breaks: [{ kind: "type", id: 1, stages: 2 }] }, 12)).toBeGreaterThan(0);
+    }
+  });
+
   it("相手の耐性そのものは変わらない", () => {
     const t = run({ elementResist: { "1": "resist" } }, { breaks: [{ kind: "element", id: 1, stages: 2 }] }, 1);
     expect(t.fighters.find((f) => f.key === "e1")!.elementResist).toEqual({ "1": "resist" });

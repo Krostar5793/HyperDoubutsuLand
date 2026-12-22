@@ -138,13 +138,16 @@ describe("状態異常の耐性の段階変化", () => {
     expect(r).toEqual({ "1": "normal", "2": "adapt", "3": "resist" });
   });
 
-  it("反射は上げてもそのまま。下げると無効から数える。属性の耐性には効かない", () => {
+  it("反射は上げてもそのまま。無効の 1 つ上として数える（1 段階下げると無効）。属性の耐性には効かない", () => {
     expect(stepResistDetail("reflect", 2)).toEqual({ level: "reflect", over: 2 });
-    expect(stepResist("reflect", -1)).toBe("adapt");
-    // 反射+1 に −1 → 反射、−2 → 適応
+    expect(stepResist("reflect", -1)).toBe("immune");
+    expect(stepResist("absorb", -1)).toBe("immune");
+    expect(stepResist("reflect", -2)).toBe("adapt");
+    // 反射+1 に −1 → 反射、−2 → 無効、−3 → 適応
     const r = resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -1)], [1]);
     expect(r["1"]).toEqual({ level: "reflect", over: 0 });
-    expect(resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -2)])["1"].level).toBe("adapt");
+    expect(resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -2)])["1"].level).toBe("immune");
+    expect(resolveStatusResist({ "1": "reflect" }, [step(1, 1), step(1, -3)])["1"].level).toBe("adapt");
     expect(resolveStatusResist({ "1": "immune" }, [step(1, 3)])["1"]).toEqual({ level: "immune", over: 3 });
     expect(applyPassiveResist({ "1": "normal" }, [step(1, 2)], "element_resist")["1"]).toBe("normal");
   });
@@ -294,8 +297,8 @@ describe("属性・特技のタイプへの耐性（段階）", () => {
       "element_resist",
       [1, 2, 3],
     );
-    // 1: 耐性 → +1 −1 = 耐性 / 2: 弱点 −1 → 弱点（下限）/ 3: 反射（無効の高さ）−1 → 適応
-    expect(r).toEqual({ "1": "resist", "2": "weak", "3": "adapt" });
+    // 1: 耐性 → +1 −1 = 耐性 / 2: 弱点 −1 → 弱点（下限）/ 3: 反射（無効の 1 つ上）−1 → 無効
+    expect(r).toEqual({ "1": "resist", "2": "weak", "3": "immune" });
   });
 
   it("タイプ: 無効を超えたぶんは下がる段階を打ち消す。説明", () => {
