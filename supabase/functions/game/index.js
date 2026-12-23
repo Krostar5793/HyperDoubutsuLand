@@ -2096,6 +2096,84 @@ function groupSize(members, battle) {
   return members.filter((m) => m.slot !== null && m.slot <= 4 === battle).reduce((sum, m) => sum + m.size, 0);
 }
 
+// src/lib/game/fishing.ts
+var FISH_LEVELS = {
+  1: { hookMs: 1e3, fight: null, skipRate: 95 },
+  2: { hookMs: 800, fight: null, skipRate: 85 },
+  3: { hookMs: 650, fight: { durationMs: 8e3, stamina: 3, thrashMinMs: 1600, thrashMaxMs: 2600, thrashPower: 22 }, skipRate: 65 },
+  4: { hookMs: 550, fight: { durationMs: 1e4, stamina: 4, thrashMinMs: 1300, thrashMaxMs: 2200, thrashPower: 26 }, skipRate: 45 },
+  5: { hookMs: 450, fight: { durationMs: 12e3, stamina: 4.3, thrashMinMs: 1100, thrashMaxMs: 1900, thrashPower: 30 }, skipRate: 25 }
+};
+var toDifficulty = (n) => {
+  const v = Math.round(Number(n));
+  return v >= 1 && v <= 5 ? v : 1;
+};
+var FISH_WAIT_MIN = 2e3;
+var FISH_WAIT_MAX = 6e3;
+var FIGHT_TICK = 50;
+var TENSION_START = 30;
+var TENSION_MAX = 100;
+var TENSION_UP = 32;
+var TENSION_DOWN = 55;
+var STAMINA_REGEN = 0.15;
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function thrashTimes(spec, seed) {
+  const random = seededRandom(seed);
+  const times = [];
+  let t = 0;
+  for (; ; ) {
+    t += spec.thrashMinMs + Math.floor(random() * (spec.thrashMaxMs - spec.thrashMinMs));
+    if (t >= spec.durationMs) return times;
+    times.push(Math.round(t / FIGHT_TICK) * FIGHT_TICK);
+  }
+}
+function startFight(spec) {
+  return { tick: 0, tension: TENSION_START, stamina: spec.stamina, thrashed: false, result: "ongoing" };
+}
+function stepFight(spec, thrashes, s, holding) {
+  if (s.result !== "ongoing") return s;
+  const dt = FIGHT_TICK / 1e3;
+  const tick = s.tick + 1;
+  const now = tick * FIGHT_TICK;
+  let tension = s.tension + (holding ? TENSION_UP : -TENSION_DOWN) * dt;
+  let stamina = holding ? s.stamina - dt : Math.min(spec.stamina, s.stamina + STAMINA_REGEN * dt);
+  const thrashed = thrashes.includes(now);
+  if (thrashed) tension += spec.thrashPower * (holding ? 1.5 : 1);
+  tension = Math.max(0, tension);
+  tension = Math.round(tension * 1e3) / 1e3;
+  stamina = Math.round(stamina * 1e3) / 1e3;
+  let result = "ongoing";
+  if (tension >= TENSION_MAX) result = "snapped";
+  else if (stamina <= 0) result = "caught";
+  else if (now >= spec.durationMs) result = "escaped";
+  return { tick, tension: Math.min(TENSION_MAX, tension), stamina: Math.max(0, stamina), thrashed, result };
+}
+function holdingAt(inputs, tick) {
+  const start = tick * FIGHT_TICK;
+  let down = false;
+  for (const i of inputs) {
+    if (i.t > start) break;
+    down = i.down;
+  }
+  return down;
+}
+function simulateFight(spec, seed, inputs) {
+  const sorted = [...inputs].filter((i) => Number.isFinite(i.t) && i.t >= 0).sort((a, b) => a.t - b.t);
+  const thrashes = thrashTimes(spec, seed);
+  let s = startFight(spec);
+  while (s.result === "ongoing") s = stepFight(spec, thrashes, s, holdingAt(sorted, s.tick));
+  return s;
+}
+
 // src/lib/game/explore.ts
 function pickWeighted(items, random) {
   const total = items.reduce((sum, i) => sum + Number(i.weight), 0);
@@ -2153,11 +2231,17 @@ function rollHouseEnemies(area, random) {
   return enemies;
 }
 function rollEventLoot(area, kind, random, routeId = null) {
+  return rollEventLootRow(area, kind, random, routeId)?.gain ?? null;
+}
+function rollEventLootRow(area, kind, random, routeId = null) {
   const row = pickWeighted(
     (area.eventLoot ?? []).filter((l) => l.kind === kind && (kind === "special_chest" || l.route_id === routeId)),
     random
   );
   if (!row) return null;
+  return { gain: lootOf(row, random), difficulty: toDifficulty(row.difficulty) };
+}
+function lootOf(row, random) {
   const quantity = randomInt(row.min_quantity, row.max_quantity, random);
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
 }
@@ -2199,8 +2283,22 @@ function planRoute(area, route, position, ctx = {}) {
       gain ? [{ ...gain, source: "chest", special: true }] : []
     );
   }
-  if (kind === "fishing" || kind === "gathering") {
-    const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
+  if (kind === "fishing") {
+    const hooked = rollEventLootRow(area, "fishing", random, route.id);
+    if (!hooked) return done({ type: "route", position: at, route: route.name, kind, gain: null }, []);
+    const seed = Math.floor(random() * 2 ** 31);
+    const waitMs = FISH_WAIT_MIN + Math.floor(random() * (FISH_WAIT_MAX - FISH_WAIT_MIN));
+    return {
+      advance: false,
+      event: { type: "fishing", position: at, route: route.name, difficulty: hooked.difficulty, seed, waitMs },
+      loot: [],
+      encounter: null,
+      fishing: { route: route.name, gain: hooked.gain, difficulty: hooked.difficulty, seed, waitMs },
+      finish: null
+    };
+  }
+  if (kind === "gathering") {
+    const miss = Number(area.gatheringMissRate) || 0;
     const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }
@@ -2896,7 +2994,7 @@ async function loadAreaConfig(supabase, areaId) {
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
-    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId)
+    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty").eq("area_id", areaId)
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
@@ -2950,6 +3048,27 @@ function offerOf(area, pending) {
 async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
   const exp = await loadExpedition(supabase, userId, expeditionId);
   const area = await loadAreaConfig(supabase, exp.area_id);
+  const fishing = await loadFishing(supabase, exp);
+  if (fishing) {
+    const elapsed = Date.now() - fishing.issuedAt;
+    if (!fishing.hookedAt && elapsed < fishing.waitMs) {
+      return {
+        event: {
+          type: "fishing",
+          position: exp.position + 1,
+          route: fishing.route,
+          difficulty: fishing.difficulty,
+          seed: fishing.seed,
+          waitMs: fishing.waitMs - elapsed
+        },
+        finish: null,
+        position: exp.position,
+        totalSquares: area.squares.length,
+        battleId: null
+      };
+    }
+    return resolveFishing(supabase, userId, exp, area, fishing, fishing.hookedAt ? "escaped" : "late");
+  }
   const pending = pendingOf(exp);
   if (pending) {
     const routes = offerOf(area, pending);
@@ -2994,9 +3113,81 @@ async function chooseRoute(supabase, userId, expeditionId, routeId, options = {}
   const route = (area.routes ?? []).find((r) => r.id === routeId);
   if (!route) throw new Error("その道は選べません");
   const plan = planRoute(area, route, exp.position, { random: options.random });
+  if (plan.fishing) {
+    const data = { ...plan.fishing, issuedAt: Date.now(), hookedAt: null };
+    check(await supabase.from("Expedition_Fishing").upsert({ expedition_id: expeditionId, at: exp.position, data }));
+    check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId: null };
+  }
   const result = await executePlan(supabase, userId, exp, area, plan);
   check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
   return result;
+}
+var FISH_EARLY_TOLERANCE = 250;
+var FISH_LATE_TOLERANCE = 5e3;
+async function loadFishing(supabase, exp) {
+  const row = check(await supabase.from("Expedition_Fishing").select("at, data").eq("expedition_id", exp.id).maybeSingle());
+  if (!row || row.at !== exp.position) return null;
+  const d = row.data;
+  return { ...d, difficulty: toDifficulty(d.difficulty) };
+}
+async function resolveFishing(supabase, userId, exp, area, fishing, fail) {
+  const plan = {
+    advance: true,
+    event: {
+      type: "route",
+      position: exp.position + 1,
+      route: fishing.route,
+      kind: "fishing",
+      gain: fail ? null : fishing.gain,
+      ...fail ? { fail } : {}
+    },
+    loot: fail ? [] : [fishing.gain],
+    encounter: null,
+    finish: null
+  };
+  const result = await executePlan(supabase, userId, exp, area, plan);
+  check(await supabase.from("Expedition_Fishing").delete().eq("expedition_id", exp.id));
+  return result;
+}
+async function loadFishingFor(supabase, userId, expeditionId) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const fishing = await loadFishing(supabase, exp);
+  if (!fishing) throw new Error("いまは釣りをしていません");
+  return { exp, fishing };
+}
+async function hookFish(supabase, userId, expeditionId, reactionMs) {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  if (fishing.hookedAt) throw new Error("もう合わせています");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const level = FISH_LEVELS[fishing.difficulty];
+  const elapsed = Date.now() - fishing.issuedAt;
+  const reaction = Number.isFinite(reactionMs) ? reactionMs : Infinity;
+  let fail = null;
+  if (reaction < 0 || elapsed < fishing.waitMs + Math.max(0, reaction) - FISH_EARLY_TOLERANCE) fail = "early";
+  else if (reaction > level.hookMs || elapsed > fishing.waitMs + level.hookMs + FISH_LATE_TOLERANCE) fail = "late";
+  if (fail || !level.fight) return { fight: false, result: await resolveFishing(supabase, userId, exp, area, fishing, fail) };
+  const data = { ...fishing, hookedAt: Date.now() };
+  check(await supabase.from("Expedition_Fishing").update({ data }).eq("expedition_id", exp.id));
+  return { fight: true };
+}
+async function fightFish(supabase, userId, expeditionId, inputs) {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  const spec = FISH_LEVELS[fishing.difficulty].fight;
+  if (!fishing.hookedAt || !spec) throw new Error("ファイト中ではありません");
+  if (!Array.isArray(inputs) || inputs.length > 2e3) throw new Error("記録が不正です");
+  const clean = inputs.map((i) => ({ t: Number(i?.t), down: !!i?.down })).filter((i) => Number.isFinite(i.t));
+  const sim = simulateFight(spec, fishing.seed, clean);
+  const endMs = sim.tick * FIGHT_TICK;
+  if (Date.now() - fishing.hookedAt < endMs - 500) throw new Error("記録が早すぎます。もう一度送ってください");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  return resolveFishing(supabase, userId, exp, area, fishing, sim.result === "caught" ? null : sim.result === "snapped" ? "snapped" : "escaped");
+}
+async function autoFish(supabase, userId, expeditionId, random) {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const ok = random() * 100 < FISH_LEVELS[fishing.difficulty].skipRate;
+  return resolveFishing(supabase, userId, exp, area, fishing, ok ? null : "escaped");
 }
 async function executePlan(supabase, userId, exp, area, plan) {
   const expeditionId = exp.id;
@@ -3116,6 +3307,7 @@ async function skipExpedition(supabase, userId, areaId, options = {}) {
       const routes = step.event.routes;
       step = await chooseRoute(supabase, userId, expeditionId, routes[Math.floor(random() * routes.length)].id, { random });
     }
+    if (step.event.type === "fishing") step = await autoFish(supabase, userId, expeditionId, random);
     if (step.battleId) await win(step.battleId);
   }
   const loot = rows(
@@ -4007,6 +4199,11 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
     }
     case "choose_route":
       return chooseRoute(admin, userId, str(args.expeditionId, "expeditionId"), int(args.routeId, "routeId"));
+    case "fish_hook":
+      return hookFish(admin, userId, str(args.expeditionId, "expeditionId"), Number(args.reactionMs));
+    case "fish_fight":
+      if (!Array.isArray(args.inputs)) throw new Error("inputs が不正です");
+      return fightFish(admin, userId, str(args.expeditionId, "expeditionId"), args.inputs);
     case "retreat": {
       const expeditionId = str(args.expeditionId, "expeditionId");
       await retreatExpedition(admin, userId, expeditionId);

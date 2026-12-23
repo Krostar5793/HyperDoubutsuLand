@@ -21,6 +21,7 @@ import { useText, type TextFn } from "@/components/GameTexts";
 import { BattleView, type RecruitView } from "./BattleView";
 import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { ClearedChests } from "./ClearedChests";
+import { FishingGame } from "./FishingGame";
 import { ExploreItemPanel } from "./ExploreItemPanel";
 import { loadRunItems, type RunItems } from "./items";
 
@@ -55,6 +56,8 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
       return t("log.choice");
     case "choice_offer":
       return t("explore.choose");
+    case "fishing":
+      return t("fishing.title", { route: e.route });
     case "route": {
       const what = e.gain
         ? "item_id" in e.gain
@@ -62,7 +65,8 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
           : `${e.gain.quantity.toLocaleString()} ${names.currencies[e.gain.currency_code] ?? e.gain.currency_code}`
         : "";
       if (e.kind === "special_chest") return t(e.found ? "log.special_chest" : "log.special_chest_empty", { route: e.route });
-      if (e.kind === "fishing") return e.gain ? t("log.fishing", { route: e.route, what }) : t("log.fishing_miss", { route: e.route });
+      if (e.kind === "fishing")
+        return e.gain ? t("log.fishing", { route: e.route, what }) : t(e.fail ? `log.fishing_${e.fail}` : "log.fishing_miss", { route: e.route });
       return e.gain ? t("log.gathering", { route: e.route, what }) : t("log.gathering_miss", { route: e.route });
     }
     case "retreat":
@@ -171,6 +175,8 @@ export function ExpeditionRunner({
   const [needStarter, setNeedStarter] = useState(false);
   // 選択イベント: 選んでもらう道（選ぶまで進まない）
   const [offer, setOffer] = useState<RouteOption[] | null>(null);
+  // 釣りのミニゲーム（終わるまで進まない）
+  const [fishing, setFishing] = useState<Extract<StepEvent, { type: "fishing" }> | null>(null);
   // ポーズ中の編成パネル
   const [board, setBoard] = useState<{ monsters: BoardMonster[]; boxCapacity: number } | null>(null);
   const openBoard = async () => setBoard(await loadBoardAction());
@@ -216,7 +222,7 @@ export function ExpeditionRunner({
 
   // 自動で 1 マスずつ進める（ポーズ中・戦闘中・通信中・エラー時は止める）
   useEffect(() => {
-    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || offer || sceneQueue.length) return;
+    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || offer || fishing || sceneQueue.length) return;
     // 次のマスに着いたときのシーン（マスのできごとの前に見せる）
     const arrive = areaScenes((a) => a.timing === "square" && a.position === position + 1);
     if (arrive.length) {
@@ -243,7 +249,7 @@ export function ExpeditionRunner({
     }, STEP_INTERVAL);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, paused, busy, error, battle, summary, needStarter, offer, sceneQueue.length, position, expeditionId]);
+  }, [status, paused, busy, error, battle, summary, needStarter, offer, fishing, sceneQueue.length, position, expeditionId]);
 
   /** 進んだ結果（advance / choose_route）を画面に反映する */
   async function applyStep(r: AdvanceResult) {
@@ -251,6 +257,10 @@ export function ExpeditionRunner({
     if (ev.type === "need_starter") return;
     if (ev.type === "choice_offer") {
       setOffer(ev.routes);
+      return;
+    }
+    if (ev.type === "fishing") {
+      setFishing(ev);
       return;
     }
     setLog((l) => [...l, ev]);
@@ -493,6 +503,22 @@ export function ExpeditionRunner({
             ))}
           </div>
         </div>
+      )}
+      {fishing && status === "exploring" && (
+        <FishingGame
+          key={`${fishing.position}-${fishing.seed}`}
+          expeditionId={expeditionId}
+          event={fishing}
+          describe={(e) => describe(e, names, t)}
+          onDone={(r) => {
+            setFishing(null);
+            void applyStep(r);
+          }}
+          onError={(m) => {
+            setFishing(null);
+            setError(m);
+          }}
+        />
       )}
       {guideModal}
       {board && status === "exploring" && paused && (

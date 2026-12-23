@@ -164,19 +164,24 @@ describe("選択イベント", () => {
     expect(plan).toMatchObject({ advance: false, event: { type: "choice_offer", position: 1 } });
     expect(plan.choice).toHaveLength(2);
   });
-  it("釣り: 何も釣れない確率で外れる", () => {
+  it("釣り: かかったものと難しさを決め、ミニゲームが終わるまでマスは進まない", () => {
     const river = withRoutes.routes![0];
-    // 2 回目の乱数が外れの判定（0.29 → 29% < 30% で外れ）
-    expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.29) })).event).toMatchObject({ kind: "fishing", gain: null });
-    expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.3, 0) })).event).toMatchObject({ kind: "fishing", gain: { item_id: 5, quantity: 1 } });
+    const plan = planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0, 0.5, 0.5) }));
+    expect(plan.advance).toBe(false);
+    expect(plan.loot).toEqual([]);
+    expect(plan.event).toMatchObject({ type: "fishing", position: 1, route: river.name, difficulty: 1 });
+    expect(plan.event).not.toHaveProperty("gain");
+    expect(plan.fishing).toMatchObject({ gain: { item_id: 5, quantity: 1 }, difficulty: 1, waitMs: 4000 });
   });
   it("釣り・採取はその道の候補だけから選ぶ", () => {
     for (const r of [0, 0.5, 0.99]) {
-      expect(planRoute({ ...withRoutes, fishingMissRate: 0 }, withRoutes.routes![0], 0, ctx({ random: seq(0, 0.5, r) })).event).toMatchObject({ gain: { item_id: 5 } });
+      expect(planRoute(withRoutes, withRoutes.routes![0], 0, ctx({ random: seq(0, r) })).fishing).toMatchObject({ gain: { item_id: 5 } });
     }
     // 候補のない道では何も取れない
     const other = { id: 7, name: "別の川", description: "", events: [{ kind: "fishing" as const, weight: 1 }] };
-    expect(planRoute({ ...withRoutes, fishingMissRate: 0 }, other, 0, ctx({ random: () => 0 })).event).toMatchObject({ kind: "fishing", gain: null });
+    const none = planRoute(withRoutes, other, 0, ctx({ random: () => 0 }));
+    expect(none.event).toMatchObject({ type: "route", kind: "fishing", gain: null });
+    expect(none.advance).toBe(true);
   });
   it("モンスターハウスの敵がいなければ、特別な宝箱だけ", () => {
     const plan = planRoute(withRoutes, withRoutes.routes![3], 0, ctx({ random: () => 0 }));

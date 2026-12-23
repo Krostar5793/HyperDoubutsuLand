@@ -12,12 +12,15 @@ import {
   type AreaEventLoot,
   type AreaLoot,
   type AreaRoute,
+  type FishFail,
+  type LootGain,
   type RouteOption,
   type StepEvent,
   type StepPlan,
 } from "./explore";
 import { partyPericaRate } from "./passives";
 import { loadDish } from "./dish";
+import { FIGHT_TICK, FISH_LEVELS, simulateFight, toDifficulty, type FightInput, type FishDifficulty } from "./fishing";
 
 /**
  * 探索の進行（サーバー専用）。引数の supabase は管理者クライアント（createAdminClient）を渡す。
@@ -43,7 +46,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
-    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
+    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty").eq("area_id", areaId),
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
@@ -145,6 +148,30 @@ export async function advanceExpedition(
   const exp = await loadExpedition(supabase, userId, expeditionId);
   const area = await loadAreaConfig(supabase, exp.area_id);
 
+  // 釣りの最中なら、続きから（ウキが沈む前なら残りの時間で。過ぎていれば逃げられた）
+  const fishing = await loadFishing(supabase, exp);
+  if (fishing) {
+    const elapsed = Date.now() - fishing.issuedAt;
+    if (!fishing.hookedAt && elapsed < fishing.waitMs) {
+      return {
+        event: {
+          type: "fishing",
+          position: exp.position + 1,
+          route: fishing.route,
+          difficulty: fishing.difficulty,
+          seed: fishing.seed,
+          waitMs: fishing.waitMs - elapsed,
+        },
+        finish: null,
+        position: exp.position,
+        totalSquares: area.squares.length,
+        battleId: null,
+      };
+    }
+    // 合わせる前・ファイトの途中で離れたら、逃げられたことにする
+    return resolveFishing(supabase, userId, exp, area, fishing, fishing.hookedAt ? "escaped" : "late");
+  }
+
   // 選択待ちなら、同じルートをもう一度見せる（読み込み直しで選び直せないように）
   const pending = pendingOf(exp);
   if (pending) {
@@ -210,10 +237,124 @@ export async function chooseRoute(
   const route = (area.routes ?? []).find((r) => r.id === routeId);
   if (!route) throw new Error("その道は選べません");
   const plan = planRoute(area, route, exp.position, { random: options.random });
+  if (plan.fishing) {
+    // 釣り: かかったものは釣り上げるまでサーバーだけが持つ（Expedition_Fishing）
+    const data: Fishing = { ...plan.fishing, issuedAt: Date.now(), hookedAt: null };
+    check(await supabase.from("Expedition_Fishing").upsert({ expedition_id: expeditionId, at: exp.position, data: data as never }));
+    check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId: null };
+  }
   const result = await executePlan(supabase, userId, exp, area, plan);
   // 起きたことを保存できてから、選択待ちを消す（途中で失敗しても、もう一度選べる）
   check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
   return result;
+}
+
+/** 釣りの最中の状態（Expedition_Fishing.data） */
+type Fishing = {
+  route: string;
+  gain: LootGain;
+  difficulty: FishDifficulty;
+  seed: number;
+  waitMs: number;
+  /** 釣りを始めた時刻（サーバーの時計。ミリ秒） */
+  issuedAt: number;
+  /** 合わせた時刻（ファイト中。ファイトがなければ使わない） */
+  hookedAt: number | null;
+};
+
+/** 通信の遅れなどで許すずれ（ミリ秒） */
+const FISH_EARLY_TOLERANCE = 250;
+const FISH_LATE_TOLERANCE = 5000;
+
+async function loadFishing(supabase: Admin, exp: ExpeditionRow): Promise<Fishing | null> {
+  const row = check(await supabase.from("Expedition_Fishing").select("at, data").eq("expedition_id", exp.id).maybeSingle());
+  if (!row || row.at !== exp.position) return null;
+  const d = row.data as Fishing;
+  return { ...d, difficulty: toDifficulty(d.difficulty) };
+}
+
+/** 釣りの結果を保存する（釣れたら手に入れてマスを進める。逃げられてもマスは進む） */
+async function resolveFishing(
+  supabase: Admin,
+  userId: string,
+  exp: ExpeditionRow,
+  area: AreaConfig,
+  fishing: Fishing,
+  fail: FishFail | null,
+): Promise<AdvanceResult> {
+  const plan: StepPlan = {
+    advance: true,
+    event: {
+      type: "route",
+      position: exp.position + 1,
+      route: fishing.route,
+      kind: "fishing",
+      gain: fail ? null : fishing.gain,
+      ...(fail ? { fail } : {}),
+    },
+    loot: fail ? [] : [fishing.gain],
+    encounter: null,
+    finish: null,
+  };
+  const result = await executePlan(supabase, userId, exp, area, plan);
+  check(await supabase.from("Expedition_Fishing").delete().eq("expedition_id", exp.id));
+  return result;
+}
+
+/** 釣りの「合わせる」の結果。fight: ファイトが始まった（まだマスは進まない） */
+export type FishHookResult = { fight: true; result?: undefined } | { fight: false; result: AdvanceResult };
+
+async function loadFishingFor(supabase: Admin, userId: string, expeditionId: string) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const fishing = await loadFishing(supabase, exp);
+  if (!fishing) throw new Error("いまは釣りをしていません");
+  return { exp, fishing };
+}
+
+/**
+ * 釣り: ウキが沈んでから「合わせる」を押すまでの時間（reactionMs。沈む前に押したら -1）を送ってもらう。
+ * 時刻はサーバーの時計でも確かめる（沈む前に届いた・受付を大きく過ぎて届いたものは失敗）
+ */
+export async function hookFish(supabase: Admin, userId: string, expeditionId: string, reactionMs: number): Promise<FishHookResult> {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  if (fishing.hookedAt) throw new Error("もう合わせています");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const level = FISH_LEVELS[fishing.difficulty];
+  const elapsed = Date.now() - fishing.issuedAt;
+  const reaction = Number.isFinite(reactionMs) ? reactionMs : Infinity;
+  let fail: FishFail | null = null;
+  if (reaction < 0 || elapsed < fishing.waitMs + Math.max(0, reaction) - FISH_EARLY_TOLERANCE) fail = "early";
+  else if (reaction > level.hookMs || elapsed > fishing.waitMs + level.hookMs + FISH_LATE_TOLERANCE) fail = "late";
+  if (fail || !level.fight) return { fight: false, result: await resolveFishing(supabase, userId, exp, area, fishing, fail) };
+  const data: Fishing = { ...fishing, hookedAt: Date.now() };
+  check(await supabase.from("Expedition_Fishing").update({ data: data as never }).eq("expedition_id", exp.id));
+  return { fight: true };
+}
+
+/**
+ * 釣りのファイト: 押した・離した時刻の記録（ファイトの始まりからのミリ秒）を送ってもらい、サーバーで同じ計算をして結果を決める。
+ * 計算で終わった時刻より実際の時間が短ければ（速く送りすぎ）、受け付けない
+ */
+export async function fightFish(supabase: Admin, userId: string, expeditionId: string, inputs: FightInput[]): Promise<AdvanceResult> {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  const spec = FISH_LEVELS[fishing.difficulty].fight;
+  if (!fishing.hookedAt || !spec) throw new Error("ファイト中ではありません");
+  if (!Array.isArray(inputs) || inputs.length > 2000) throw new Error("記録が不正です");
+  const clean = inputs.map((i) => ({ t: Number(i?.t), down: !!i?.down })).filter((i) => Number.isFinite(i.t));
+  const sim = simulateFight(spec, fishing.seed, clean);
+  const endMs = sim.tick * FIGHT_TICK;
+  if (Date.now() - fishing.hookedAt < endMs - 500) throw new Error("記録が早すぎます。もう一度送ってください");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  return resolveFishing(supabase, userId, exp, area, fishing, sim.result === "caught" ? null : sim.result === "snapped" ? "snapped" : "escaped");
+}
+
+/** 探索スキップの釣り: ミニゲームなしで、難しさに応じた確率で釣れる */
+async function autoFish(supabase: Admin, userId: string, expeditionId: string, random: () => number): Promise<AdvanceResult> {
+  const { exp, fishing } = await loadFishingFor(supabase, userId, expeditionId);
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const ok = random() * 100 < FISH_LEVELS[fishing.difficulty].skipRate;
+  return resolveFishing(supabase, userId, exp, area, fishing, ok ? null : "escaped");
 }
 
 /** 抽選したことを起こす（戦闘を始める・拾ったものとマスを進めたことを保存する） */
@@ -387,6 +528,7 @@ export async function skipExpedition(
       const routes = step.event.routes;
       step = await chooseRoute(supabase, userId, expeditionId, routes[Math.floor(random() * routes.length)].id, { random });
     }
+    if (step.event.type === "fishing") step = await autoFish(supabase, userId, expeditionId, random);
     if (step.battleId) await win(step.battleId);
   }
 

@@ -24,6 +24,8 @@ export type ChoiceLoot = {
   weight: number;
   min_quantity: number;
   max_quantity: number;
+  /** 釣りの難しさ（1〜5。3 以上はファイトあり） */
+  difficulty?: number;
 };
 
 export type AreaPayload = {

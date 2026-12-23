@@ -4,6 +4,7 @@ import { MonsterImage } from "@/components/MonsterImage";
 import { ROUTE_EVENT_KINDS, type RouteEventKind } from "@/lib/game/explore";
 import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
 import type { ChoiceLoot, ChoicePayload } from "../actions";
+import { FISH_DIFFICULTY_NAMES } from "@/lib/game/fishing";
 
 type Species = { id: number; name: string; rank: string | null; image_path: string | null; size: number | null };
 type LootKind = ChoiceLoot["kind"];
@@ -18,7 +19,7 @@ export const ROUTE_EVENT_NAMES: Record<RouteEventKind, string> = {
 
 /** 道ごとの候補（釣り・採取） */
 const ROUTE_LOOT: { kind: "fishing" | "gathering"; title: string }[] = [
-  { kind: "fishing", title: "この道で釣れるもの（いまは確率で決まります。ミニゲームはあとで）" },
+  { kind: "fishing", title: "この道で釣れるもの（何がかかるかは出やすさで決まり、ミニゲームで釣り上げると手に入ります）" },
   { kind: "gathering", title: "この道で採取できるもの" },
 ];
 
@@ -103,10 +104,6 @@ export function ChoiceEventsEditor({
               </option>
             ))}
           </select>
-        </label>
-        <label className="flex items-center gap-2">
-          釣りで何も釣れない確率
-          {num(value.settings.fishing_miss_rate, (v) => onChange((c) => ({ ...c, settings: { ...c.settings, fishing_miss_rate: Math.min(100, Math.max(0, v)) } })), "w-16")}%
         </label>
         <label className="flex items-center gap-2">
           採取で何も取れない確率
@@ -290,6 +287,7 @@ function LootTable({
               <th>出やすさ（比率）</th>
               <th>確率</th>
               <th>個数・額</th>
+              {kind === "fishing" && <th title="3 以上はアタリのあとにファイトがあります">難しさ</th>}
               <th />
             </tr>
           </thead>
@@ -328,6 +326,17 @@ function LootTable({
                   {num(l.min_quantity, (v) => setLoot(i, { min_quantity: Math.max(1, v) }), "w-20", 1)}〜
                   {num(l.max_quantity, (v) => setLoot(i, { max_quantity: Math.max(1, v) }), "w-20", 1)}
                 </td>
+                {kind === "fishing" && (
+                  <td>
+                    <select value={l.difficulty ?? 1} onChange={(ev) => setLoot(i, { difficulty: Number(ev.target.value) })} className={input}>
+                      {([1, 2, 3, 4, 5] as const).map((d) => (
+                        <option key={d} value={d}>
+                          {FISH_DIFFICULTY_NAMES[d]}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                )}
                 <td className="text-right">
                   <button onClick={() => setList((ls) => ls.filter((_, j) => j !== i))} className="text-red-600 underline">
                     削除
@@ -339,7 +348,7 @@ function LootTable({
         </table>
       )}
       <button
-        onClick={() => setList((ls) => [...ls, { kind, item_id: items[0]?.id ?? null, currency_code: items[0] ? null : "perica", weight: 1, min_quantity: 1, max_quantity: 1 }])}
+        onClick={() => setList((ls) => [...ls, { kind, item_id: items[0]?.id ?? null, currency_code: items[0] ? null : "perica", weight: 1, min_quantity: 1, max_quantity: 1, ...(kind === "fishing" ? { difficulty: 1 } : {}) }])}
         className="rounded border px-3 py-1 text-xs"
       >
         ＋ 候補を追加

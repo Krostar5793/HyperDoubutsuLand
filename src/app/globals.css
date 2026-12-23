@@ -109,3 +109,32 @@ body {
   display: inline-block;
   animation: fx-pop-in 0.35s ease-out;
 }
+
+/* 釣り: ウキのゆらぎ・暴れたときの揺れ */
+@keyframes fishing-bob {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+  50% {
+    transform: translate(-50%, 3px);
+  }
+}
+.fishing-bob {
+  animation: fishing-bob 1.6s ease-in-out infinite;
+}
+@keyframes fishing-shake {
+  0%,
+  100% {
+    margin-left: 0;
+  }
+  25% {
+    margin-left: -6px;
+  }
+  75% {
+    margin-left: 6px;
+  }
+}
+.fishing-shake {
+  animation: fishing-shake 0.2s linear 2;
+}

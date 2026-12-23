@@ -9,7 +9,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf } from "./battle";
 import { fleeFromBattle, submitBattleTurn, winExpeditionBattle } from "./battle-server";
-import { advanceExpedition, chooseRoute, retreatExpedition, skipExpedition, startExpedition } from "./expedition";
+import { advanceExpedition, chooseRoute, fightFish, hookFish, retreatExpedition, skipExpedition, startExpedition } from "./expedition";
+import { FIGHT_TICK, FISH_LEVELS, THRASH_WARN_MS, startFight, stepFight, thrashTimes, type FightInput } from "./fishing";
 
 const url = process.env.TEST_SUPABASE_URL;
 const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
@@ -513,5 +514,92 @@ run("探索と戦闘（結合テスト）", () => {
     ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: ticket, p_quantity: 1 }));
     const skipped = await skipExpedition(db, userId, area, { random: always });
     expect(skipped.result.loot).toEqual([{ item_id: item, quantity: 9 }]);
+  });
+
+  it("釣り: 合わせのタイミングはサーバーの時計でも確かめ、難しさ 3 以上はファイトの記録をサーバーで計算し直す", async () => {
+    ok(await db.from("Expeditions").update({ status: "abandoned", battle_id: null }).eq("owner_id", userId).eq("status", "exploring"));
+    const always = () => 0;
+    const area = (await db.from("Areas").insert({ name: "テストの釣り場", route_choices: 2 }).select("id").single()).data!.id;
+    ok(await db.from("Area_Squares").insert([1, 2, 3, 4, 5].map((position) => ({ area_id: area, position, choice_rate: 100 })), { defaultToNull: false }));
+    const routes = (
+      await db
+        .from("Area_Routes")
+        .insert([
+          { area_id: area, sort_order: 1, name: "浅瀬", events: [{ kind: "fishing", weight: 1 }] },
+          { area_id: area, sort_order: 2, name: "深み", events: [{ kind: "fishing", weight: 1 }] },
+        ])
+        .select("id, name")
+    ).data!;
+    const route = (name: string) => routes.find((r) => r.name === name)!.id;
+    ok(await db.from("Area_Event_Loot").insert([
+      { area_id: area, route_id: route("浅瀬"), kind: "fishing", item_id: item, weight: 1, min_quantity: 1, max_quantity: 1, difficulty: 1 },
+      { area_id: area, route_id: route("深み"), kind: "fishing", item_id: item, weight: 1, min_quantity: 5, max_quantity: 5, difficulty: 3 },
+    ]));
+    const { expeditionId } = await startExpedition(db, userId, area);
+    const fishingRow = async () => (await db.from("Expedition_Fishing").select("data").eq("expedition_id", expeditionId).single()).data!.data as Record<string, number>;
+    /** ウキが沈んでから ms 経ったことにする */
+    const passWait = async (ms: number) => {
+      const d = await fishingRow();
+      ok(await db.from("Expedition_Fishing").update({ data: { ...d, issuedAt: Date.now() - d.waitMs - ms } }).eq("expedition_id", expeditionId));
+    };
+    const cast = async (name: string) => {
+      await advanceExpedition(db, userId, expeditionId, { random: always });
+      return chooseRoute(db, userId, expeditionId, route(name), { random: always });
+    };
+
+    // 1 マス目: 何がかかったかは見せない。読み込み直しても同じ釣り（残りの待ち時間）
+    const r1 = await cast("浅瀬");
+    expect(r1.event).toMatchObject({ type: "fishing", position: 1, route: "浅瀬", difficulty: 1 });
+    expect(JSON.stringify(r1.event)).not.toContain(`"item_id"`);
+    expect(r1.position).toBe(0);
+    expect((await advanceExpedition(db, userId, expeditionId)).event).toMatchObject({ type: "fishing", route: "浅瀬" });
+    // 沈む前に「合わせた」と言い張っても、サーバーの時計で早すぎと分かる
+    const early = await hookFish(db, userId, expeditionId, 100);
+    expect(early.result?.event).toMatchObject({ type: "route", kind: "fishing", gain: null, fail: "early" });
+    expect(early.result?.position).toBe(1);
+
+    // 2 マス目: ちょうどよく合わせると釣れる（難しさ 1 はファイトなし）
+    await cast("浅瀬");
+    await passWait(300);
+    const caught = await hookFish(db, userId, expeditionId, 300);
+    expect(caught).toMatchObject({ fight: false, result: { event: { type: "route", kind: "fishing", gain: { item_id: item, quantity: 1 } } } });
+
+    // 3 マス目: 受付（1 秒）を過ぎたら遅すぎ
+    await cast("浅瀬");
+    await passWait(1500);
+    expect((await hookFish(db, userId, expeditionId, 1500)).result?.event).toMatchObject({ fail: "late" });
+
+    // 4 マス目: 難しさ 3 はファイト。押しっぱなしの記録は糸が切れる。記録を速く送りすぎると受け付けない
+    await cast("深み");
+    await passWait(200);
+    expect(await hookFish(db, userId, expeditionId, 200)).toEqual({ fight: true });
+    const spec = FISH_LEVELS[3].fight!;
+    const d4 = await fishingRow();
+    await expect(fightFish(db, userId, expeditionId, [{ t: 0, down: true }])).rejects.toThrow("早すぎ");
+    ok(await db.from("Expedition_Fishing").update({ data: { ...d4, hookedAt: Date.now() - 60000 } }).eq("expedition_id", expeditionId));
+    expect((await fightFish(db, userId, expeditionId, [{ t: 0, down: true }])).event).toMatchObject({ fail: "snapped" });
+
+    // 5 マス目: 暴れる前に離し、テンションを見ながら巻くと釣れる
+    await cast("深み");
+    await passWait(200);
+    await hookFish(db, userId, expeditionId, 200);
+    const d5 = await fishingRow();
+    const thrashes = thrashTimes(spec, d5.seed);
+    const inputs: FightInput[] = [];
+    let st = startFight(spec);
+    let hold = false;
+    while (st.result === "ongoing") {
+      const now = st.tick * FIGHT_TICK;
+      const next = !thrashes.some((t) => t > now && t - now <= THRASH_WARN_MS) && st.tension < 65;
+      if (next !== hold) inputs.push({ t: now, down: next });
+      hold = next;
+      st = stepFight(spec, thrashes, st, hold);
+    }
+    expect(st.result).toBe("caught");
+    ok(await db.from("Expedition_Fishing").update({ data: { ...d5, hookedAt: Date.now() - 60000 } }).eq("expedition_id", expeditionId));
+    const r5 = await fightFish(db, userId, expeditionId, inputs);
+    expect(r5.event).toMatchObject({ type: "route", kind: "fishing", gain: { item_id: item, quantity: 5 } });
+    expect(r5.position).toBe(5);
+    expect((await db.from("Expedition_Fishing").select("expedition_id").eq("expedition_id", expeditionId)).data).toEqual([]);
   });
 });

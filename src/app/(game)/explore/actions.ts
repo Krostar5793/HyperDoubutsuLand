@@ -3,7 +3,8 @@
  */
 import type { BattleState, Command } from "@/lib/game/battle";
 import type { TurnResult } from "@/lib/game/battle-server";
-import type { AdvanceResult } from "@/lib/game/expedition";
+import type { AdvanceResult, FishHookResult } from "@/lib/game/expedition";
+import type { FightInput } from "@/lib/game/fishing";
 import { tryGame } from "@/lib/game/api";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -34,6 +35,14 @@ export async function advanceAction(expeditionId: string): Promise<{ result?: Ad
 /** 選択イベントで道を選ぶ（選んだ道のイベントが起きる） */
 export async function chooseRouteAction(expeditionId: string, routeId: number): Promise<{ result?: AdvanceResult; error?: string }> {
   return tryGame("choose_route", { expeditionId, routeId });
+}
+
+export async function fishHookAction(expeditionId: string, reactionMs: number): Promise<{ result?: FishHookResult; error?: string }> {
+  return tryGame("fish_hook", { expeditionId, reactionMs });
+}
+
+export async function fishFightAction(expeditionId: string, inputs: FightInput[]): Promise<{ result?: AdvanceResult; error?: string }> {
+  return tryGame("fish_fight", { expeditionId, inputs });
 }
 
 export async function retreatAction(expeditionId: string): Promise<{ error?: string }> {

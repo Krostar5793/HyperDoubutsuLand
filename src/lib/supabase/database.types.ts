@@ -103,14 +103,14 @@ isOneToOne: false
                   ]
                 },"Area_Event_Loot": {
                   Row: {
-                    "area_id": number,"currency_code": string | null,"id": number,"item_id": number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id": number | null,"weight": number
+                    "area_id": number,"currency_code": string | null,"difficulty": number,"id": number,"item_id": number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id": number | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id"?: number | null,"weight": number
+                    "area_id": number,"currency_code"?: string | null,"difficulty"?: number,"id"?: number,"item_id"?: number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id"?: number | null,"weight": number
                   }
                   Update: {
-                    "area_id"?: number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind"?: string,"max_quantity"?: number,"min_quantity"?: number,"route_id"?: number | null,"weight"?: number
+                    "area_id"?: number,"currency_code"?: string | null,"difficulty"?: number,"id"?: number,"item_id"?: number | null,"kind"?: string,"max_quantity"?: number,"min_quantity"?: number,"route_id"?: number | null,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -814,6 +814,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"Expedition_Fishing": {
+                  Row: {
+                    "at": number,"created_at": string,"data": NonNullable<Json>,"expedition_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at": number,"created_at"?: string,"data": NonNullable<Json>,"expedition_id": string
+                  }
+                  Update: {
+                    "at"?: number,"created_at"?: string,"data"?: NonNullable<Json>,"expedition_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Expedition_Fishing_expedition_id_fkey"
+      columns: ["expedition_id"]
+isOneToOne: true
+      referencedRelation: "Expeditions"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"Expedition_Loot": {
                   Row: {

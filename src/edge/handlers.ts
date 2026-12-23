@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Command } from "@/lib/game/battle";
 import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
-import { advanceExpedition, chooseRoute, retreatExpedition, skipExpedition, startExpedition } from "@/lib/game/expedition";
+import { advanceExpedition, chooseRoute, fightFish, hookFish, retreatExpedition, skipExpedition, startExpedition } from "@/lib/game/expedition";
+import type { FightInput } from "@/lib/game/fishing";
 import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
 import { performFusion, previewFusion, searchFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
@@ -37,6 +38,8 @@ export type GameActions = {
   skip_expedition: { areaId: number };
   advance: { expeditionId: string };
   choose_route: { expeditionId: string; routeId: number };
+  fish_hook: { expeditionId: string; reactionMs: number };
+  fish_fight: { expeditionId: string; inputs: FightInput[] };
   retreat: { expeditionId: string };
   battle_turn: { battleId: string; commands: Command[] };
   flee: { battleId: string };
@@ -110,6 +113,11 @@ export async function handleGameAction(
     }
     case "choose_route":
       return chooseRoute(admin, userId, str(args.expeditionId, "expeditionId"), int(args.routeId, "routeId"));
+    case "fish_hook":
+      return hookFish(admin, userId, str(args.expeditionId, "expeditionId"), Number(args.reactionMs));
+    case "fish_fight":
+      if (!Array.isArray(args.inputs)) throw new Error("inputs が不正です");
+      return fightFish(admin, userId, str(args.expeditionId, "expeditionId"), args.inputs as FightInput[]);
     case "retreat": {
       const expeditionId = str(args.expeditionId, "expeditionId");
       await retreatExpedition(admin, userId, expeditionId);

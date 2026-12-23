@@ -16,6 +16,7 @@
  */
 
 import { PARTY_SIZE_LIMIT, sizeOf } from "./size";
+import { FISH_WAIT_MAX, FISH_WAIT_MIN, toDifficulty, type FishDifficulty } from "./fishing";
 
 export type SquareEvent = "monster" | "item" | "chest" | "choice" | "nothing";
 
@@ -57,6 +58,8 @@ export type AreaEventLoot = {
   kind: "special_chest" | "fishing" | "gathering";
   /** 釣り・採取の候補の道（特別な宝箱は null） */
   route_id?: number | null;
+  /** 釣りの難しさ（1〜5） */
+  difficulty?: number | null;
   item_id: number | null;
   currency_code: string | null;
   weight: number;
@@ -115,6 +118,8 @@ export type LootGain = (
   special?: boolean;
 };
 
+export type FishFail = "early" | "late" | "snapped" | "escaped";
+
 /** 選択イベントで見せるルート（名前と説明だけ） */
 export type RouteOption = { id: number; name: string; description: string };
 
@@ -126,7 +131,18 @@ export type StepEvent =
    * 選んだルートで起きたこと（特別な宝箱・釣り・採取）。特別な宝箱の中身は記録に残さない（gain は null。found で見つけたか）。
    * モンスターハウスは battle_start（house: true）になる
    */
-  | { type: "route"; position: number; route: string; kind: Exclude<RouteEventKind, "monster_house">; gain: LootGain | null; found?: boolean }
+  | {
+      type: "route";
+      position: number;
+      route: string;
+      kind: Exclude<RouteEventKind, "monster_house">;
+      gain: LootGain | null;
+      found?: boolean;
+      /** 釣りで逃げられた理由（early: 早すぎ / late: 遅すぎ / snapped: 糸が切れた / escaped: 逃げられた） */
+      fail?: FishFail;
+    }
+  /** 釣りの始まり（記録には残さない。釣りの結果が route として残る）。何がかかったかは釣り上げるまで分からない */
+  | { type: "fishing"; position: number; route: string; difficulty: FishDifficulty; seed: number; waitMs: number }
   /**
    * 落とし物・宝箱。宝箱の中身は記録に残さない（gain は null。found で見つけたかどうか）。
    * 以前の記録には、宝箱にも gain が入っている
@@ -164,6 +180,8 @@ export type StepPlan = {
   encounter: { enemies: Enemy[]; boss: boolean; house?: boolean } | null;
   /** 選択イベント: 見せるルート（選ぶまでマスは進まない） */
   choice?: RouteOption[];
+  /** 釣り: かかったもの（ミニゲームで釣り上げたら手に入る。マスは結果が出てから進む） */
+  fishing?: { route: string; gain: LootGain; difficulty: FishDifficulty; seed: number; waitMs: number };
   finish: "cleared" | null;
 };
 
@@ -241,11 +259,25 @@ export function rollHouseEnemies(area: AreaConfig, random: () => number): Enemy[
 
 /** 特別な宝箱・釣り・採取の中身を 1 つ選ぶ（釣り・採取は routeId の道の候補から） */
 export function rollEventLoot(area: AreaConfig, kind: AreaEventLoot["kind"], random: () => number, routeId: number | null = null): LootGain | null {
+  return rollEventLootRow(area, kind, random, routeId)?.gain ?? null;
+}
+
+/** rollEventLoot と同じ。選んだ候補の難しさも返す */
+export function rollEventLootRow(
+  area: AreaConfig,
+  kind: AreaEventLoot["kind"],
+  random: () => number,
+  routeId: number | null = null,
+): { gain: LootGain; difficulty: FishDifficulty } | null {
   const row = pickWeighted(
     (area.eventLoot ?? []).filter((l) => l.kind === kind && (kind === "special_chest" || l.route_id === routeId)),
     random,
   );
   if (!row) return null;
+  return { gain: lootOf(row, random), difficulty: toDifficulty(row.difficulty) };
+}
+
+function lootOf(row: AreaEventLoot, random: () => number): LootGain {
   const quantity = randomInt(row.min_quantity, row.max_quantity, random);
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code!, quantity };
 }
@@ -298,8 +330,23 @@ export function planRoute(area: AreaConfig, route: AreaRoute, position: number, 
       gain ? [{ ...gain, source: "chest", special: true }] : [],
     );
   }
-  if (kind === "fishing" || kind === "gathering") {
-    const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
+  if (kind === "fishing") {
+    // 何がかかるかを先に決めて、ミニゲームで釣り上げたら手に入る（失敗はミニゲームで決まる）
+    const hooked = rollEventLootRow(area, "fishing", random, route.id);
+    if (!hooked) return done({ type: "route", position: at, route: route.name, kind, gain: null }, []);
+    const seed = Math.floor(random() * 2 ** 31);
+    const waitMs = FISH_WAIT_MIN + Math.floor(random() * (FISH_WAIT_MAX - FISH_WAIT_MIN));
+    return {
+      advance: false,
+      event: { type: "fishing", position: at, route: route.name, difficulty: hooked.difficulty, seed, waitMs },
+      loot: [],
+      encounter: null,
+      fishing: { route: route.name, gain: hooked.gain, difficulty: hooked.difficulty, seed, waitMs },
+      finish: null,
+    };
+  }
+  if (kind === "gathering") {
+    const miss = Number(area.gatheringMissRate) || 0;
     const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }

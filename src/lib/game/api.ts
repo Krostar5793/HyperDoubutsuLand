@@ -1,6 +1,6 @@
 import type { ArenaListEntry, ArenaPartyMember } from "@/lib/game/arena-server";
 import type { TurnResult } from "@/lib/game/battle-server";
-import type { AdvanceResult, SkipResult } from "@/lib/game/expedition";
+import type { AdvanceResult, FishHookResult, SkipResult } from "@/lib/game/expedition";
 import type { ExploreParty } from "@/lib/game/explore-items";
 import type { FusionPreview, FusionSearch } from "@/lib/game/fusion-server";
 import type { GameAction, GameActions } from "@/edge/handlers";
@@ -16,6 +16,8 @@ type Results = {
   skip_expedition: { expeditionId: string; result: SkipResult };
   advance: AdvanceResult;
   choose_route: AdvanceResult;
+  fish_hook: FishHookResult;
+  fish_fight: AdvanceResult;
   retreat: Record<string, never>;
   battle_turn: TurnResult;
   flee: TurnResult;
