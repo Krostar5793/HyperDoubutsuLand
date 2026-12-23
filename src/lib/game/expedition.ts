@@ -4,7 +4,18 @@ import type { Database } from "@/lib/supabase/database.types";
 import { buildBattle, winExpeditionBattle } from "./battle-server";
 import type { BattleState } from "./battle";
 import { check, one, rows } from "./db";
-import { planStep, type AreaBossLine, type AreaConfig, type AreaLoot, type StepEvent } from "./explore";
+import {
+  planRoute,
+  planStep,
+  type AreaBossLine,
+  type AreaConfig,
+  type AreaEventLoot,
+  type AreaLoot,
+  type AreaRoute,
+  type RouteOption,
+  type StepEvent,
+  type StepPlan,
+} from "./explore";
 import { partyPericaRate } from "./passives";
 import { loadDish } from "./dish";
 
@@ -20,12 +31,19 @@ type Admin = SupabaseClient<Database>;
 
 export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<AreaConfig> {
   // エリアと、その中身（マス・敵・落とし物・ボス）は同時に読む
-  const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
-    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns").eq("id", areaId).single(),
+  const [areaRow, squares, encounters, loot, bosses, routes, eventEncounters, eventLoot] = await Promise.all([
+    supabase
+      .from("Areas")
+      .select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns, route_choices, fishing_miss_rate, gathering_miss_rate")
+      .eq("id", areaId)
+      .single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
+    supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
@@ -38,6 +56,12 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     squares: rows(squares),
     encounters: rows(encounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
     loot: rows(loot) as AreaLoot[],
+    routes: rows(routes).map((r) => ({ ...r, events: (Array.isArray(r.events) ? r.events : []) as AreaRoute["events"] })),
+    routeChoices: area.route_choices,
+    eventEncounters: rows(eventEncounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
+    eventLoot: rows(eventLoot) as AreaEventLoot[],
+    fishingMissRate: Number(area.fishing_miss_rate),
+    gatheringMissRate: Number(area.gathering_miss_rate),
     bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? (lines as AreaBossLine[]) : null })),
   };
 }
@@ -68,26 +92,90 @@ export type AdvanceResult = {
   battleState?: BattleState;
 };
 
-/** 1 マス進める（モンスターやボスに出会ったら戦闘を始める） */
-export async function advanceExpedition(
-  supabase: Admin,
-  userId: string,
-  expeditionId: string,
-  options: { random?: () => number } = {},
-): Promise<AdvanceResult> {
+type ExpeditionRow = {
+  id: string;
+  owner_id: string;
+  area_id: number;
+  status: string;
+  position: number;
+  battle_id: string | null;
+  party_state: unknown;
+  dish_item_id: number | null;
+  pending_choice: unknown;
+};
+
+/** 選択待ちのルート（Expeditions.pending_choice）。at: そのときの position（違えば古いので使わない） */
+type PendingChoice = { at: number; routes: number[] };
+
+async function loadExpedition(supabase: Admin, userId: string, expeditionId: string): Promise<ExpeditionRow> {
   const exp = one(
     await supabase
       .from("Expeditions")
-      .select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id")
+      .select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id, pending_choice")
       .eq("id", expeditionId)
       .single(),
   );
   if (exp.owner_id !== userId) throw new Error("探索が見つかりません");
   if (exp.status !== "exploring") throw new Error("この探索はすでに終わっています");
   if (exp.battle_id) throw new Error("戦闘中です");
+  return exp;
+}
 
+/** 今の選択待ち（古いものは null） */
+function pendingOf(exp: ExpeditionRow): PendingChoice | null {
+  const p = exp.pending_choice as PendingChoice | null;
+  return p && p.at === exp.position && Array.isArray(p.routes) ? p : null;
+}
+
+/** 選択待ちのルートを、見せる形にする（あとで消されたルートは出さない） */
+function offerOf(area: AreaConfig, pending: PendingChoice): RouteOption[] {
+  return pending.routes.flatMap((id) => {
+    const r = (area.routes ?? []).find((x) => x.id === id);
+    return r ? [{ id: r.id, name: r.name, description: r.description }] : [];
+  });
+}
+
+/** 1 マス進める（モンスターやボスに出会ったら戦闘を始める。選択イベントならルートを見せて待つ） */
+export async function advanceExpedition(
+  supabase: Admin,
+  userId: string,
+  expeditionId: string,
+  options: { random?: () => number } = {},
+): Promise<AdvanceResult> {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
   const area = await loadAreaConfig(supabase, exp.area_id);
+
+  // 選択待ちなら、同じルートをもう一度見せる（読み込み直しで選び直せないように）
+  const pending = pendingOf(exp);
+  if (pending) {
+    const routes = offerOf(area, pending);
+    if (routes.length) {
+      return {
+        event: { type: "choice_offer", position: exp.position + 1, routes },
+        finish: null,
+        position: exp.position,
+        totalSquares: area.squares.length,
+        battleId: null,
+      };
+    }
+  }
+
   const plan = planStep(area, exp.position, { random: options.random });
+
+  if (plan.choice) {
+    const saved: PendingChoice = { at: exp.position, routes: plan.choice.map((r) => r.id) };
+    const { data, error } = await supabase
+      .from("Expeditions")
+      .update({ pending_choice: saved as never })
+      .eq("id", expeditionId)
+      .eq("status", "exploring")
+      .eq("position", exp.position)
+      .is("battle_id", null)
+      .select("id");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("探索の状態が変わっています。もう一度読み込んでください");
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId: null };
+  }
 
   if (plan.encounter && area.isTutorial) {
     // チュートリアル: 初めての戦闘の前に、最初のモンスターを選んでもらう
@@ -103,6 +191,34 @@ export async function advanceExpedition(
     }
   }
 
+  return executePlan(supabase, userId, exp, area, plan);
+}
+
+/** 選択イベントでルートを選ぶ。選んだルートのイベント候補から 1 つ決まって、そのまま起きる */
+export async function chooseRoute(
+  supabase: Admin,
+  userId: string,
+  expeditionId: string,
+  routeId: number,
+  options: { random?: () => number } = {},
+): Promise<AdvanceResult> {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const pending = pendingOf(exp);
+  if (!pending) throw new Error("いまは道を選べません");
+  if (!pending.routes.includes(routeId)) throw new Error("その道は選べません");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const route = (area.routes ?? []).find((r) => r.id === routeId);
+  if (!route) throw new Error("その道は選べません");
+  const plan = planRoute(area, route, exp.position, { random: options.random });
+  const result = await executePlan(supabase, userId, exp, area, plan);
+  // 起きたことを保存できてから、選択待ちを消す（途中で失敗しても、もう一度選べる）
+  check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
+  return result;
+}
+
+/** 抽選したことを起こす（戦闘を始める・拾ったものとマスを進めたことを保存する） */
+async function executePlan(supabase: Admin, userId: string, exp: ExpeditionRow, area: AreaConfig, plan: StepPlan): Promise<AdvanceResult> {
+  const expeditionId = exp.id;
   // 探索に持っていった料理（戦闘の味方全員と、拾ったペリーカに効く）
   const dish = plan.encounter || plan.loot.length ? await loadDish(supabase, exp.dish_item_id) : null;
 
@@ -116,6 +232,7 @@ export async function advanceExpedition(
       dish,
       plan.encounter.boss ? area.challengeTurns : null,
     );
+    if (plan.encounter.house) state.house = true;
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
         p_expedition_id: expeditionId,
@@ -264,7 +381,12 @@ export async function skipExpedition(
   for (let guard = 0; guard < 1000; guard++) {
     const exp = one(await supabase.from("Expeditions").select("status").eq("id", expeditionId).single());
     if (exp.status !== "exploring") break;
-    const step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    let step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    // 選択イベント: 見せられたルートからランダムに選ぶ
+    if (step.event.type === "choice_offer") {
+      const routes = step.event.routes;
+      step = await chooseRoute(supabase, userId, expeditionId, routes[Math.floor(random() * routes.length)].id, { random });
+    }
     if (step.battleId) await win(step.battleId);
   }
 

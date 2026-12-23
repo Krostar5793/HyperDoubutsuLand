@@ -8,8 +8,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/lib/supabase/database.types";
 import { fieldOf } from "./battle";
-import { fleeFromBattle, submitBattleTurn } from "./battle-server";
-import { advanceExpedition, retreatExpedition, skipExpedition, startExpedition } from "./expedition";
+import { fleeFromBattle, submitBattleTurn, winExpeditionBattle } from "./battle-server";
+import { advanceExpedition, chooseRoute, retreatExpedition, skipExpedition, startExpedition } from "./expedition";
 
 const url = process.env.TEST_SUPABASE_URL;
 const key = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
@@ -441,5 +441,75 @@ run("探索と戦闘（結合テスト）", () => {
     expect((await player.rpc("reset_challenge_scores", { p_area_id: ch })).error?.message).toContain("管理者");
     // スキップはできない
     await expect(skipExpedition(db, userId, ch, { random: always })).rejects.toThrow("スキップできません");
+  });
+
+  it("選択イベント: 道を見せて選ぶまで進まない。選んだ道で採取・特別な宝箱・モンスターハウス（勝つと特別な宝箱）が起き、スキップではランダムに選ぶ", async () => {
+    ok(await db.from("Expeditions").update({ status: "abandoned", battle_id: null }).eq("owner_id", userId).eq("status", "exploring"));
+    const always = () => 0;
+    const area = (await db.from("Areas").insert({ name: "テストの分かれ道", route_choices: 3 }).select("id").single()).data!.id;
+    ok(await db.from("Area_Squares").insert([1, 2, 3].map((position) => ({ area_id: area, position, choice_rate: 100 })), { defaultToNull: false }));
+    const routes = (
+      await db
+        .from("Area_Routes")
+        .insert([
+          { area_id: area, sort_order: 1, name: "森の小道", events: [{ kind: "gathering", weight: 1 }] },
+          { area_id: area, sort_order: 2, name: "古い遺跡", events: [{ kind: "special_chest", weight: 1 }] },
+          { area_id: area, sort_order: 3, name: "暗い洞窟", events: [{ kind: "monster_house", weight: 1 }] },
+        ])
+        .select("id, name")
+    ).data!;
+    const route = (name: string) => routes.find((r) => r.name === name)!.id;
+    ok(await db.from("Area_Event_Encounters").insert({ area_id: area, species_id: slime, weight: 1, min_level: 2, max_level: 2 }));
+    ok(await db.from("Area_Event_Loot").insert([
+      { area_id: area, kind: "gathering", item_id: item, weight: 1, min_quantity: 3, max_quantity: 3 },
+      { area_id: area, kind: "special_chest", currency_code: "perica", weight: 1, min_quantity: 777, max_quantity: 777 },
+    ]));
+
+    const { expeditionId } = await startExpedition(db, userId, area);
+    const offer = await advanceExpedition(db, userId, expeditionId, { random: always });
+    expect(offer.event).toEqual({ type: "choice_offer", position: 1, routes: expect.any(Array) });
+    expect(offer.event.type === "choice_offer" && offer.event.routes.map((r) => r.name)).toEqual(["森の小道", "古い遺跡", "暗い洞窟"]);
+    expect(offer.position).toBe(0);
+    // 読み込み直しても、同じ道が出る（選び直せない）
+    expect((await advanceExpedition(db, userId, expeditionId, { random: () => 0.99 })).event).toEqual(offer.event);
+    await expect(chooseRoute(db, userId, expeditionId, -1)).rejects.toThrow("その道は選べません");
+
+    // 採取
+    const r1 = await chooseRoute(db, userId, expeditionId, route("森の小道"), { random: always });
+    expect(r1.event).toEqual({ type: "route", position: 1, route: "森の小道", kind: "gathering", gain: { item_id: item, quantity: 3 } });
+    expect(r1.position).toBe(1);
+    await expect(chooseRoute(db, userId, expeditionId, route("森の小道"))).rejects.toThrow("いまは道を選べません");
+
+    // 特別な宝箱（中身は記録に残らない）
+    await advanceExpedition(db, userId, expeditionId, { random: always });
+    const r2 = await chooseRoute(db, userId, expeditionId, route("古い遺跡"), { random: always });
+    expect(r2.event).toEqual({ type: "route", position: 2, route: "古い遺跡", kind: "special_chest", gain: null, found: true });
+    expect((await db.from("Treasure_Chests").select("special, status").eq("expedition_id", expeditionId)).data).toEqual([{ special: true, status: "carried" }]);
+
+    // モンスターハウス: 敵は詰められるだけ（4 体）。勝つと特別な宝箱
+    await advanceExpedition(db, userId, expeditionId, { random: always });
+    const r3 = await chooseRoute(db, userId, expeditionId, route("暗い洞窟"), { random: always });
+    expect(r3.event).toMatchObject({ type: "battle_start", boss: false, house: true, route: "暗い洞窟" });
+    expect(r3.event.type === "battle_start" && r3.event.enemies).toHaveLength(4);
+    expect(r3.battleState?.house).toBe(true);
+    const won = await winExpeditionBattle(db, userId, r3.battleId!, always);
+    expect(won.details).toMatchObject({ houseChest: true });
+
+    // ボスがいないので、そのままクリア。宝箱は 2 つとも特別な宝箱で未開封
+    expect((await advanceExpedition(db, userId, expeditionId, { random: always })).finish).toBe("cleared");
+    const chests = (await db.from("Treasure_Chests").select("special, status").eq("expedition_id", expeditionId)).data!;
+    expect(chests).toEqual([
+      { special: true, status: "unopened" },
+      { special: true, status: "unopened" },
+    ]);
+    const log = (await db.from("Expeditions").select("log").eq("id", expeditionId).single()).data!.log as { type: string; houseChest?: boolean }[];
+    expect(log.some((e) => e.type === "choice_offer")).toBe(false);
+    expect(log.find((e) => e.type === "battle_end")).toMatchObject({ houseChest: true });
+
+    // スキップ: 見せられた道からランダムに選ぶ（random 0 なら最初の道 = 採取）
+    const ticket = (await db.from("Items").insert({ name: "テストスキップチケット2", effect_type: "explore_skip" }).select("id").single()).data!.id;
+    ok(await db.rpc("grant_item", { p_owner_id: userId, p_item_id: ticket, p_quantity: 1 }));
+    const skipped = await skipExpedition(db, userId, area, { random: always });
+    expect(skipped.result.loot).toEqual([{ item_id: item, quantity: 9 }]);
   });
 });

@@ -530,6 +530,8 @@ export type BattleState = {
    * turns ターンたつと終わる（won）。damage は味方が敵に与えたダメージの合計（敵の残り HP で頭打ちにしない）
    */
   challenge?: { turns: number; damage: number };
+  /** 探索のモンスターハウス（勝つと特別な宝箱） */
+  house?: boolean;
   /** 張られている結界（なければ null / なし） */
   barrier?: Barrier | null;
 };

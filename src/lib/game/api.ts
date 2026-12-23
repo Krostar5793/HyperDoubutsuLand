@@ -15,6 +15,7 @@ type Results = {
   start_expedition: { expeditionId: string; resumed: boolean };
   skip_expedition: { expeditionId: string; result: SkipResult };
   advance: AdvanceResult;
+  choose_route: AdvanceResult;
   retreat: Record<string, never>;
   battle_turn: TurnResult;
   flee: TurnResult;

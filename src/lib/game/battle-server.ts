@@ -21,7 +21,7 @@ import {
 import { check, one, rows } from "./db";
 import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { battleItemEffect } from "./items";
-import type { Enemy } from "./explore";
+import { rollEventLoot, type AreaConfig, type AreaEventLoot, type Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
@@ -645,9 +645,17 @@ async function finishExpeditionBattle(
     }
   }
 
-  const position = one(
-    await supabase.from("Expeditions").select("position").eq("id", battle.expedition_id).single(),
-  ).position;
+  const expRow = one(
+    await supabase.from("Expeditions").select("position, area_id").eq("id", battle.expedition_id).single(),
+  );
+  const position = expRow.position;
+  // モンスターハウスに勝ったら特別な宝箱（中身はここで決める）
+  let houseChest = next.result === "won" && next.house ? await rollHouseChest(supabase, expRow.area_id, random) : null;
+  // 中身のペリーカには、落とし物・宝箱と同じくペリーカの倍率をかける
+  if (houseChest && "currency_code" in houseChest && houseChest.currency_code === "perica") {
+    const rate = await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects);
+    houseChest = { ...houseChest, quantity: Math.max(1, Math.floor(houseChest.quantity * rate)) };
+  }
   const details = check(
     await supabase.rpc("commit_battle_turn", {
       p_battle_id: battleId,
@@ -664,6 +672,7 @@ async function finishExpeditionBattle(
         boss: next.boss,
         outcome: next.result === "won" ? "win" : "lose",
         recruited: recruit,
+        ...(houseChest ? { houseChest: true } : {}),
       } as never,
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
@@ -673,6 +682,21 @@ async function finishExpeditionBattle(
           : 1,
     }),
   ) as Record<string, unknown>;
+
+  // 特別な宝箱は、戦闘の終わりを保存できてから持たせる（二重に保存しようとしたときに増えないように）
+  if (houseChest) {
+    check(
+      await supabase.from("Treasure_Chests").insert({
+        owner_id: userId,
+        expedition_id: battle.expedition_id,
+        area_id: expRow.area_id,
+        item_id: "item_id" in houseChest ? houseChest.item_id : null,
+        currency_code: "currency_code" in houseChest ? houseChest.currency_code : null,
+        quantity: houseChest.quantity,
+        special: true,
+      }),
+    );
+  }
 
   // ダメージチャレンジ: 与えたダメージの合計を記録する（ターン切れでも全滅でも）
   let challenge: unknown = null;
@@ -692,7 +716,15 @@ async function finishExpeditionBattle(
     );
   }
 
-  return { state: next, finished: true, details: { ...details, exp, recruit, challenge } };
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest } };
+}
+
+/** モンスターハウスのごほうびの特別な宝箱の中身（候補がなければ null） */
+async function rollHouseChest(supabase: Admin, areaId: number, random: () => number) {
+  const loot = rows(
+    await supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId).eq("kind", "special_chest"),
+  ) as AreaEventLoot[];
+  return rollEventLoot({ eventLoot: loot } as AreaConfig, "special_chest", random);
 }
 
 /**

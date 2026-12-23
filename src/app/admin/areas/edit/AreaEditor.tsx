@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { BossLinesEditor } from "./BossLinesEditor";
+import { ChoiceEventsEditor, choiceProblems } from "./ChoiceEventsEditor";
 import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { MonsterImage } from "@/components/MonsterImage";
@@ -144,6 +145,7 @@ export function AreaEditor({
   if (data.loot.some((l) => !l.item_id && !l.currency_code)) problems.push("落とし物・宝箱: 中身が選ばれていないものがあります");
   if (data.squares.some((s) => s.item_rate > 0) && lootWeight("field") === 0) problems.push("落とし物のマスがありますが、落とし物の候補がありません");
   if (data.squares.some((s) => s.chest_rate > 0) && lootWeight("chest") === 0) problems.push("宝箱のマスがありますが、宝箱の中身の候補がありません");
+  if (data.choice) problems.push(...choiceProblems(data.choice, data.squares.some((s) => s.choice_rate > 0)));
 
   const save = async () => {
     setBusy(true);
@@ -540,6 +542,17 @@ export function AreaEditor({
               </section>
             );
           })}
+
+          {/* ---------------- 選択イベント ---------------- */}
+          {data.choice && (
+            <ChoiceEventsEditor
+              value={data.choice}
+              onChange={(fn) => edit((d) => ({ ...d, choice: fn(d.choice!) }))}
+              species={species}
+              items={items}
+              currencies={currencies}
+            />
+          )}
 
           {/* ---------------- シーン ---------------- */}
           <section className="rounded-xl bg-white p-4 dark:bg-neutral-950">

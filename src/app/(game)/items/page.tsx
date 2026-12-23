@@ -12,14 +12,14 @@ import { LearnSkillButton } from "./LearnSkillButton";
 import { OwnedEquipments } from "./OwnedEquipments";
 
 /** 未開封の宝箱。開けたあとも、画面を移動するまでは開いた宝箱として残す */
-function UnopenedChests({ ids }: { ids: number[] }) {
+function UnopenedChests({ ids, special }: { ids: number[]; special: number[] }) {
   const [shown] = useState(ids);
   const t = useText();
   if (shown.length === 0) return null;
   return (
     <section className="space-y-2 rounded-xl border-2 border-amber-400 bg-amber-50/60 p-3 dark:bg-amber-950/30">
       <h2 className="font-bold text-amber-900 dark:text-amber-200">{t("chest.unopened", { count: shown.length })}</h2>
-      <TreasureChests chestIds={shown} size={56} />
+      <TreasureChests chestIds={shown} special={special} size={56} />
     </section>
   );
 }
@@ -42,20 +42,20 @@ function ItemsPageContent() {
     // 未開封の宝箱は、開いた直後に一覧から消えないよう、最初に読んだときのものを使い続ける
     const { data: chests } = await supabase
       .from("Treasure_Chests")
-      .select("id")
+      .select("id, special")
       .eq("owner_id", user.id)
       .eq("status", "unopened")
       .order("id");
-    return { owned: owned ?? [], money: money ?? [], chests: (chests ?? []).map((c) => c.id) };
+    return { owned: owned ?? [], money: money ?? [], chests: (chests ?? []).map((c) => c.id), special: (chests ?? []).filter((c) => c.special).map((c) => c.id) };
   });
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">アイテム</h1>
       <Loaded state={state}>
-        {({ owned, money, chests }) => (
+        {({ owned, money, chests, special }) => (
           <>
-            <UnopenedChests ids={chests} />
+            <UnopenedChests ids={chests} special={special} />
             <section>
               <h2 className="mb-2 font-bold">所持金</h2>
               <ul className="flex flex-wrap gap-2">

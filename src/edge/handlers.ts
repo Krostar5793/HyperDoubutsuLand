@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Command } from "@/lib/game/battle";
 import { fleeFromBattle, submitBattleTurn } from "@/lib/game/battle-server";
-import { advanceExpedition, retreatExpedition, skipExpedition, startExpedition } from "@/lib/game/expedition";
+import { advanceExpedition, chooseRoute, retreatExpedition, skipExpedition, startExpedition } from "@/lib/game/expedition";
 import { exploreParty, applyExploreItem } from "@/lib/game/explore-items";
 import { performFusion, previewFusion, searchFusion } from "@/lib/game/fusion-server";
 import { chooseStarter, completeTutorialIfEnded, skipTutorial, startTutorial } from "@/lib/game/tutorial";
@@ -36,6 +36,7 @@ export type GameActions = {
   start_expedition: { areaId: number };
   skip_expedition: { areaId: number };
   advance: { expeditionId: string };
+  choose_route: { expeditionId: string; routeId: number };
   retreat: { expeditionId: string };
   battle_turn: { battleId: string; commands: Command[] };
   flee: { battleId: string };
@@ -107,6 +108,8 @@ export async function handleGameAction(
       if (result.finish) await completeTutorialIfEnded(admin, userId, expeditionId);
       return result;
     }
+    case "choose_route":
+      return chooseRoute(admin, userId, str(args.expeditionId, "expeditionId"), int(args.routeId, "routeId"));
     case "retreat": {
       const expeditionId = str(args.expeditionId, "expeditionId");
       await retreatExpedition(admin, userId, expeditionId);

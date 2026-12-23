@@ -7,7 +7,8 @@
  *                敵のサイズの合計はプレイヤーのバトルメンバーと同じ PARTY_SIZE_LIMIT まで（収まらないモンスターは出ない）
  *     - item   : 落とし物（エリアの field 候補から 1 つ）
  *     - chest  : 宝箱（エリアの chest 候補から 1 つ。中身は隠したまま持ち歩き、クリアしたら開けられる）
- *     - choice : 選択イベント（※内容は未定。今は何も起きない扱い）
+ *     - choice : 選択イベント。エリアのルートから route_choices 本を見せ、選んだルートのイベント候補から重みで 1 つ決まる
+ *                （special_chest: 特別な宝箱 / monster_house: モンスターハウス / fishing: 釣り / gathering: 採取。planRoute）
  *     - nothing: 何も起きない
  *   ・全マスを進んだらボス戦。勝てばクリア（ボスも枠の順にサイズの合計 PARTY_SIZE_LIMIT までが出る）
  *   ・戦闘に負けたら全滅（探索で拾ったものは消える。仲間になったモンスターは残る）
@@ -44,6 +45,23 @@ export type AreaLoot = {
   max_quantity: number;
 };
 
+/** 選択イベントのイベントの種類 */
+export type RouteEventKind = "special_chest" | "monster_house" | "fishing" | "gathering";
+export const ROUTE_EVENT_KINDS: RouteEventKind[] = ["special_chest", "monster_house", "fishing", "gathering"];
+
+/** 選択イベントのルート（エリアエディタで設定。Area_Routes） */
+export type AreaRoute = { id: number; name: string; description: string; events: { kind: RouteEventKind; weight: number }[] };
+
+/** 特別な宝箱・釣り・採取の中身の候補（Area_Event_Loot） */
+export type AreaEventLoot = {
+  kind: "special_chest" | "fishing" | "gathering";
+  item_id: number | null;
+  currency_code: string | null;
+  weight: number;
+  min_quantity: number;
+  max_quantity: number;
+};
+
 /** ボス。skill_ids があれば、図鑑の特技の代わりにその特技（パッシブ特技も）を使う */
 /** ボスのセリフ（エリアエディタで設定。Area_Bosses.lines） */
 export type AreaBossLine = { trigger: "start" | "hp" | "won" | "lost"; hp_percent?: number | null; text: string };
@@ -60,6 +78,16 @@ export type AreaConfig = {
   encounters: AreaEncounter[];
   loot: AreaLoot[];
   bosses: AreaBoss[];
+  /** 選択イベントのルート・一度に見せる数 */
+  routes?: AreaRoute[];
+  routeChoices?: number;
+  /** モンスターハウスの敵の候補 */
+  eventEncounters?: AreaEncounter[];
+  /** 特別な宝箱・釣り・採取の中身の候補 */
+  eventLoot?: AreaEventLoot[];
+  /** 釣り・採取で何も取れない確率（%） */
+  fishingMissRate?: number;
+  gatheringMissRate?: number;
   /** ダメージチャレンジのターン数（ボス戦が、HP の減らない的に決めたターン数で与えたダメージを競う戦闘になる） */
   challengeTurns?: number | null;
 };
@@ -81,17 +109,29 @@ export type LootGain = (
 ) & {
   /** chest: 宝箱の中身（DB では Treasure_Chests に入る） */
   source?: "chest";
+  /** 特別な宝箱 */
+  special?: boolean;
 };
+
+/** 選択イベントで見せるルート（名前と説明だけ） */
+export type RouteOption = { id: number; name: string; description: string };
 
 export type StepEvent =
   | { type: "nothing" | "choice"; position: number }
+  /** 選択イベント: ルートを選んでもらう（記録には残さない。選ぶまでマスは進まない） */
+  | { type: "choice_offer"; position: number; routes: RouteOption[] }
+  /**
+   * 選んだルートで起きたこと（特別な宝箱・釣り・採取）。特別な宝箱の中身は記録に残さない（gain は null。found で見つけたか）。
+   * モンスターハウスは battle_start（house: true）になる
+   */
+  | { type: "route"; position: number; route: string; kind: Exclude<RouteEventKind, "monster_house">; gain: LootGain | null; found?: boolean }
   /**
    * 落とし物・宝箱。宝箱の中身は記録に残さない（gain は null。found で見つけたかどうか）。
    * 以前の記録には、宝箱にも gain が入っている
    */
   | { type: "loot"; source: "field" | "chest"; position: number; gain: LootGain | null; found?: boolean }
-  /** 戦闘の開始 */
-  | { type: "battle_start"; position: number; boss: boolean; enemies: Enemy[] }
+  /** 戦闘の開始（house: モンスターハウス。route: 選んだルートの名前） */
+  | { type: "battle_start"; position: number; boss: boolean; enemies: Enemy[]; house?: boolean; route?: string }
   /** 戦闘の終わり */
   | {
       type: "battle_end";
@@ -100,6 +140,8 @@ export type StepEvent =
       /** flee: 逃げた（探索をあきらめた） */
       outcome: "win" | "lose" | "flee";
       recruited: { species_id: number; level: number } | null;
+      /** モンスターハウスに勝って、特別な宝箱を手に入れた */
+      houseChest?: boolean;
     }
   /** 以前の版の記録（戦闘を自動で勝ちにしていたころ）。表示のためだけに残す */
   | {
@@ -116,8 +158,10 @@ export type StepPlan = {
   advance: boolean;
   event: StepEvent;
   loot: LootGain[];
-  /** 戦闘が始まる場合の敵 */
-  encounter: { enemies: Enemy[]; boss: boolean } | null;
+  /** 戦闘が始まる場合の敵（house: モンスターハウス） */
+  encounter: { enemies: Enemy[]; boss: boolean; house?: boolean } | null;
+  /** 選択イベント: 見せるルート（選ぶまでマスは進まない） */
+  choice?: RouteOption[];
   finish: "cleared" | null;
 };
 
@@ -178,6 +222,83 @@ export function rollEnemies(area: AreaConfig, random: () => number): Enemy[] {
     });
   }
   return enemies;
+}
+
+/** モンスターハウスの敵: サイズの合計が上限に収まるだけ、最大 4 体まで詰める */
+export function rollHouseEnemies(area: AreaConfig, random: () => number): Enemy[] {
+  const enemies: Enemy[] = [];
+  let load = 0;
+  for (let i = 0; i < PARTY_SIZE_LIMIT; i++) {
+    const e = pickWeighted((area.eventEncounters ?? []).filter((x) => load + sizeOf(x) <= PARTY_SIZE_LIMIT), random);
+    if (!e) break;
+    load += sizeOf(e);
+    enemies.push({ id: `e${i + 1}`, species_id: e.species_id, level: randomInt(e.min_level, e.max_level, random), isBoss: false });
+  }
+  return enemies;
+}
+
+/** 特別な宝箱・釣り・採取の中身を 1 つ選ぶ */
+export function rollEventLoot(area: AreaConfig, kind: AreaEventLoot["kind"], random: () => number): LootGain | null {
+  const row = pickWeighted((area.eventLoot ?? []).filter((l) => l.kind === kind), random);
+  if (!row) return null;
+  const quantity = randomInt(row.min_quantity, row.max_quantity, random);
+  return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code!, quantity };
+}
+
+/** イベント候補のあるルート */
+export function usableRoutes(area: AreaConfig): AreaRoute[] {
+  return (area.routes ?? []).filter((r) => r.events.some((e) => Number(e.weight) > 0));
+}
+
+/** 選択イベントで見せるルートを選ぶ（route_choices 本。足りなければあるだけ。順番はエリアエディタの並び） */
+export function pickRoutes(area: AreaConfig, random: () => number): RouteOption[] {
+  const pool = usableRoutes(area);
+  const n = Math.min(Math.max(1, area.routeChoices ?? 2), pool.length);
+  // 先頭から n 本ぶんだけ混ぜて選ぶ（同じ道は 2 回出ない）
+  const order = pool.map((r) => r.id);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(random() * (order.length - i));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const chosen = new Set(order.slice(0, n));
+  return pool.filter((r) => chosen.has(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description }));
+}
+
+/**
+ * 選んだルートで起きることを抽選する
+ * @param position 今までに進んだマス数（このマスは position + 1）
+ */
+export function planRoute(area: AreaConfig, route: AreaRoute, position: number, ctx: StepContext = {}): StepPlan {
+  const random = ctx.random ?? Math.random;
+  const at = position + 1;
+  const kind = pickWeighted(route.events.filter((e) => Number(e.weight) > 0), random)?.kind ?? null;
+  const done = (event: StepEvent, loot: LootGain[]): StepPlan => ({ advance: true, event, loot, encounter: null, finish: null });
+  if (kind === "monster_house") {
+    const enemies = rollHouseEnemies(area, random);
+    // 敵が設定されていなければ、特別な宝箱だけ（エリアエディタで警告する）
+    if (enemies.length) {
+      return {
+        advance: false,
+        event: { type: "battle_start", position: at, boss: false, enemies, house: true, route: route.name },
+        loot: [],
+        encounter: { enemies, boss: false, house: true },
+        finish: null,
+      };
+    }
+  }
+  if (kind === "special_chest" || kind === "monster_house") {
+    const gain = rollEventLoot(area, "special_chest", random);
+    return done(
+      { type: "route", position: at, route: route.name, kind: "special_chest", gain: null, found: !!gain },
+      gain ? [{ ...gain, source: "chest", special: true }] : [],
+    );
+  }
+  if (kind === "fishing" || kind === "gathering") {
+    const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
+    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random);
+    return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
+  }
+  return done({ type: "nothing", position: at }, []);
 }
 
 export function rollLoot(
@@ -274,14 +395,19 @@ export function planStep(area: AreaConfig, position: number, ctx: StepContext = 
         finish: null,
       };
     }
-    case "choice":
+    case "choice": {
+      // ルートが設定されていなければ何も起きない
+      const routes = pickRoutes(area, random);
+      if (!routes.length) break;
       return {
-        advance: true,
-        event: { type: "choice", position: square.position },
+        advance: false,
+        event: { type: "choice_offer", position: square.position, routes },
         loot: [],
         encounter: null,
+        choice: routes,
         finish: null,
       };
+    }
   }
 
   return {

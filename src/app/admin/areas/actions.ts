@@ -1,9 +1,26 @@
 import { notifyChanged } from "@/lib/session";
-import type { AreaBossLine } from "@/lib/game/explore";
+import type { AreaBossLine, RouteEventKind } from "@/lib/game/explore";
 import { createClient } from "@/lib/supabase/client";
 
 /** エリアエディタの画面の URL */
 export const areaEditPath = (id: number) => `/admin/areas/edit?id=${id}`;
+
+/** 選択イベント（分かれ道）の設定（save_area_routes） */
+export type ChoicePayload = {
+  settings: { route_choices: number; fishing_miss_rate: number; gathering_miss_rate: number };
+  routes: { name: string; description: string; events: { kind: RouteEventKind; weight: number }[] }[];
+  /** モンスターハウスの敵 */
+  encounters: { species_id: number; weight: number; min_level: number; max_level: number }[];
+  /** 特別な宝箱・釣り・採取の中身 */
+  loot: {
+    kind: "special_chest" | "fishing" | "gathering";
+    item_id: number | null;
+    currency_code: string | null;
+    weight: number;
+    min_quantity: number;
+    max_quantity: number;
+  }[];
+};
 
 export type AreaPayload = {
   area: {
@@ -37,6 +54,8 @@ export type AreaPayload = {
   }[];
   /** skill_ids: ボスの特技（空なら図鑑の特技） */
   bosses: { species_id: number; level: number; skill_ids?: number[] | null; lines?: AreaBossLine[] | null }[];
+  /** 選択イベントの設定（省略すると変えない） */
+  choice?: ChoicePayload;
   /** エリアの中で出すシーン（省略すると変えない） */
   scenes?: { timing: "start" | "square" | "boss" | "clear"; position: number | null; scene_id: number; once: boolean }[];
 };
@@ -59,6 +78,16 @@ export async function saveAreaAction(id: number | null, payload: AreaPayload): P
     p_bosses: payload.bosses as never,
   });
   if (error) return { error: error.message };
+  if (payload.choice) {
+    const res = await createClient().rpc("save_area_routes", {
+      p_area_id: data as number,
+      p_settings: payload.choice.settings as never,
+      p_routes: payload.choice.routes as never,
+      p_encounters: payload.choice.encounters as never,
+      p_loot: payload.choice.loot as never,
+    });
+    if (res.error) return { error: `選択イベントを保存できませんでした: ${res.error.message}` };
+  }
   if (payload.scenes) {
     const res = await createClient().rpc("save_area_scenes", { p_area_id: data as number, p_scenes: payload.scenes as never });
     if (res.error) return { error: `シーンを保存できませんでした: ${res.error.message}` };

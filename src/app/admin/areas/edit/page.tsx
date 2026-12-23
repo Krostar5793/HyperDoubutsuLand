@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import type { AreaBossLine } from "@/lib/game/explore";
+import type { AreaBossLine, RouteEventKind } from "@/lib/game/explore";
 import { Suspense } from "react";
 import { Loaded, useLoad } from "@/lib/session";
 import { AreaEditor } from "./AreaEditor";
@@ -15,7 +15,7 @@ function AreaEditorContent() {
         supabase
           .from("Areas")
           .select(
-            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines)",
+            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines), routes:Area_Routes(sort_order, name, description, events), eventEncounters:Area_Event_Encounters(species_id, weight, min_level, max_level), eventLoot:Area_Event_Loot(kind, item_id, currency_code, weight, min_quantity, max_quantity)",
           )
           .eq("id", areaId)
           .maybeSingle(),
@@ -73,6 +73,22 @@ function AreaEditorContent() {
             encounters: (area.encounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
             loot: (area.loot ?? []).map((l) => ({ ...l, source: l.source as "field" | "chest", weight: Number(l.weight) })),
             bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level, skill_ids: b.skill_ids ?? null, lines: Array.isArray(b.lines) ? (b.lines as AreaBossLine[]) : [] })),
+            choice: {
+              settings: {
+                route_choices: area.route_choices,
+                fishing_miss_rate: Number(area.fishing_miss_rate),
+                gathering_miss_rate: Number(area.gathering_miss_rate),
+              },
+              routes: [...(area.routes ?? [])]
+                .sort((a, b) => a.sort_order - b.sort_order)
+                .map((r) => ({
+                  name: r.name,
+                  description: r.description,
+                  events: (Array.isArray(r.events) ? (r.events as { kind: RouteEventKind; weight: number }[]) : []).map((e) => ({ kind: e.kind, weight: Number(e.weight) })),
+                })),
+              encounters: (area.eventEncounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
+              loot: (area.eventLoot ?? []).map((l) => ({ ...l, kind: l.kind as "special_chest" | "fishing" | "gathering", weight: Number(l.weight) })),
+            },
             scenes: areaScenes.map((x) => ({ ...x, timing: x.timing as "start" | "square" | "boss" | "clear" })),
           }}
           scenes={scenes}

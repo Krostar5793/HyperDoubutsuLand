@@ -2096,6 +2096,207 @@ function groupSize(members, battle) {
   return members.filter((m) => m.slot !== null && m.slot <= 4 === battle).reduce((sum, m) => sum + m.size, 0);
 }
 
+// src/lib/game/explore.ts
+function pickWeighted(items, random) {
+  const total = items.reduce((sum, i) => sum + Number(i.weight), 0);
+  if (items.length === 0 || total <= 0) return null;
+  let r = random() * total;
+  for (const item of items) {
+    r -= Number(item.weight);
+    if (r < 0) return item;
+  }
+  return items[items.length - 1];
+}
+function randomInt(min, max, random) {
+  return min + Math.floor(random() * (max - min + 1));
+}
+function rollSquareEvent(square, random) {
+  let r = random() * 100;
+  const table = [
+    ["monster", Number(square.monster_rate)],
+    ["item", Number(square.item_rate)],
+    ["chest", Number(square.chest_rate)],
+    ["choice", Number(square.choice_rate)]
+  ];
+  for (const [event, rate] of table) {
+    r -= rate;
+    if (r < 0) return event;
+  }
+  return "nothing";
+}
+function rollEnemies(area, random) {
+  const count = randomInt(area.min_enemies, area.max_enemies, random);
+  const enemies = [];
+  let load = 0;
+  for (let i = 0; i < count; i++) {
+    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf2(x) <= PARTY_SIZE_LIMIT), random);
+    if (!e) break;
+    load += sizeOf2(e);
+    enemies.push({
+      id: `e${i + 1}`,
+      species_id: e.species_id,
+      level: randomInt(e.min_level, e.max_level, random),
+      isBoss: false
+    });
+  }
+  return enemies;
+}
+function rollHouseEnemies(area, random) {
+  const enemies = [];
+  let load = 0;
+  for (let i = 0; i < PARTY_SIZE_LIMIT; i++) {
+    const e = pickWeighted((area.eventEncounters ?? []).filter((x) => load + sizeOf2(x) <= PARTY_SIZE_LIMIT), random);
+    if (!e) break;
+    load += sizeOf2(e);
+    enemies.push({ id: `e${i + 1}`, species_id: e.species_id, level: randomInt(e.min_level, e.max_level, random), isBoss: false });
+  }
+  return enemies;
+}
+function rollEventLoot(area, kind, random) {
+  const row = pickWeighted((area.eventLoot ?? []).filter((l) => l.kind === kind), random);
+  if (!row) return null;
+  const quantity = randomInt(row.min_quantity, row.max_quantity, random);
+  return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
+}
+function usableRoutes(area) {
+  return (area.routes ?? []).filter((r) => r.events.some((e) => Number(e.weight) > 0));
+}
+function pickRoutes(area, random) {
+  const pool = usableRoutes(area);
+  const n = Math.min(Math.max(1, area.routeChoices ?? 2), pool.length);
+  const order = pool.map((r) => r.id);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(random() * (order.length - i));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const chosen = new Set(order.slice(0, n));
+  return pool.filter((r) => chosen.has(r.id)).map((r) => ({ id: r.id, name: r.name, description: r.description }));
+}
+function planRoute(area, route, position, ctx = {}) {
+  const random = ctx.random ?? Math.random;
+  const at = position + 1;
+  const kind = pickWeighted(route.events.filter((e) => Number(e.weight) > 0), random)?.kind ?? null;
+  const done = (event, loot) => ({ advance: true, event, loot, encounter: null, finish: null });
+  if (kind === "monster_house") {
+    const enemies = rollHouseEnemies(area, random);
+    if (enemies.length) {
+      return {
+        advance: false,
+        event: { type: "battle_start", position: at, boss: false, enemies, house: true, route: route.name },
+        loot: [],
+        encounter: { enemies, boss: false, house: true },
+        finish: null
+      };
+    }
+  }
+  if (kind === "special_chest" || kind === "monster_house") {
+    const gain = rollEventLoot(area, "special_chest", random);
+    return done(
+      { type: "route", position: at, route: route.name, kind: "special_chest", gain: null, found: !!gain },
+      gain ? [{ ...gain, source: "chest", special: true }] : []
+    );
+  }
+  if (kind === "fishing" || kind === "gathering") {
+    const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
+    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random);
+    return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
+  }
+  return done({ type: "nothing", position: at }, []);
+}
+function rollLoot(area, source, random) {
+  const row = pickWeighted(area.loot.filter((l) => l.source === source), random);
+  if (!row) return null;
+  const quantity = randomInt(row.min_quantity, row.max_quantity, random);
+  return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
+}
+function encounter(enemies, position, boss) {
+  return {
+    advance: false,
+    event: { type: "battle_start", position, boss, enemies },
+    loot: [],
+    encounter: { enemies, boss },
+    finish: null
+  };
+}
+function planStep(area, position, ctx = {}) {
+  const random = ctx.random ?? Math.random;
+  const squares = [...area.squares].sort((a, b) => a.position - b.position);
+  if (position >= squares.length) {
+    let load = 0;
+    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).filter((b) => {
+      if (load + sizeOf2(b) > PARTY_SIZE_LIMIT) return false;
+      load += sizeOf2(b);
+      return true;
+    }).map((b) => ({
+      id: `boss${b.slot}`,
+      species_id: b.species_id,
+      level: b.level,
+      isBoss: true,
+      ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {},
+      ...b.lines?.length ? { lines: b.lines } : {}
+    }));
+    if (enemies.length === 0) {
+      return {
+        advance: false,
+        event: { type: "nothing", position: squares.length + 1 },
+        loot: [],
+        encounter: null,
+        finish: "cleared"
+      };
+    }
+    return encounter(enemies, squares.length + 1, true);
+  }
+  const square = squares[position];
+  const event = rollSquareEvent(square, random);
+  switch (event) {
+    case "monster": {
+      const enemies = rollEnemies(area, random);
+      if (enemies.length === 0) break;
+      return encounter(enemies, square.position, false);
+    }
+    case "item":
+    case "chest": {
+      const source = event === "item" ? "field" : "chest";
+      const gain = rollLoot(area, source, random);
+      if (source === "chest") {
+        return {
+          advance: true,
+          event: { type: "loot", source, position: square.position, gain: null, found: !!gain },
+          loot: gain ? [{ ...gain, source: "chest" }] : [],
+          encounter: null,
+          finish: null
+        };
+      }
+      return {
+        advance: true,
+        event: { type: "loot", source, position: square.position, gain },
+        loot: gain ? [gain] : [],
+        encounter: null,
+        finish: null
+      };
+    }
+    case "choice": {
+      const routes = pickRoutes(area, random);
+      if (!routes.length) break;
+      return {
+        advance: false,
+        event: { type: "choice_offer", position: square.position, routes },
+        loot: [],
+        encounter: null,
+        choice: routes,
+        finish: null
+      };
+    }
+  }
+  return {
+    advance: true,
+    event: { type: "nothing", position: square.position },
+    loot: [],
+    encounter: null,
+    finish: null
+  };
+}
+
 // src/lib/game/recruit.ts
 var RECRUIT = {
   /** 同じ種族を持っているときの倍率 */
@@ -2572,9 +2773,15 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
       if (r.joined) recruit = { species_id: r.joined.speciesId, level: r.joined.level };
     }
   }
-  const position = one(
-    await supabase.from("Expeditions").select("position").eq("id", battle.expedition_id).single()
-  ).position;
+  const expRow = one(
+    await supabase.from("Expeditions").select("position, area_id").eq("id", battle.expedition_id).single()
+  );
+  const position = expRow.position;
+  let houseChest = next.result === "won" && next.house ? await rollHouseChest(supabase, expRow.area_id, random) : null;
+  if (houseChest && "currency_code" in houseChest && houseChest.currency_code === "perica") {
+    const rate = await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects);
+    houseChest = { ...houseChest, quantity: Math.max(1, Math.floor(houseChest.quantity * rate)) };
+  }
   const details = check(
     await supabase.rpc("commit_battle_turn", {
       p_battle_id: battleId,
@@ -2590,13 +2797,27 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
         position: position + 1,
         boss: next.boss,
         outcome: next.result === "won" ? "win" : "lose",
-        recruited: recruit
+        recruited: recruit,
+        ...houseChest ? { houseChest: true } : {}
       },
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
       p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1
     })
   );
+  if (houseChest) {
+    check(
+      await supabase.from("Treasure_Chests").insert({
+        owner_id: userId,
+        expedition_id: battle.expedition_id,
+        area_id: expRow.area_id,
+        item_id: "item_id" in houseChest ? houseChest.item_id : null,
+        currency_code: "currency_code" in houseChest ? houseChest.currency_code : null,
+        quantity: houseChest.quantity,
+        special: true
+      })
+    );
+  }
   let challenge = null;
   if (next.challenge) {
     const area = one(await supabase.from("Expeditions").select("area_id").eq("id", battle.expedition_id).single()).area_id;
@@ -2610,7 +2831,13 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
       })
     );
   }
-  return { state: next, finished: true, details: { ...details, exp, recruit, challenge } };
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest } };
+}
+async function rollHouseChest(supabase, areaId, random) {
+  const loot = rows(
+    await supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId).eq("kind", "special_chest")
+  );
+  return rollEventLoot({ eventLoot: loot }, "special_chest", random);
 }
 async function winExpeditionBattle(supabase, userId, battleId, random = Math.random) {
   const battle = one(
@@ -2656,149 +2883,17 @@ async function fleeFromBattle(supabase, userId, battleId) {
   return { state: next, finished: true, details: { ...details, exp: [], recruit: null } };
 }
 
-// src/lib/game/explore.ts
-function pickWeighted(items, random) {
-  const total = items.reduce((sum, i) => sum + Number(i.weight), 0);
-  if (items.length === 0 || total <= 0) return null;
-  let r = random() * total;
-  for (const item of items) {
-    r -= Number(item.weight);
-    if (r < 0) return item;
-  }
-  return items[items.length - 1];
-}
-function randomInt(min, max, random) {
-  return min + Math.floor(random() * (max - min + 1));
-}
-function rollSquareEvent(square, random) {
-  let r = random() * 100;
-  const table = [
-    ["monster", Number(square.monster_rate)],
-    ["item", Number(square.item_rate)],
-    ["chest", Number(square.chest_rate)],
-    ["choice", Number(square.choice_rate)]
-  ];
-  for (const [event, rate] of table) {
-    r -= rate;
-    if (r < 0) return event;
-  }
-  return "nothing";
-}
-function rollEnemies(area, random) {
-  const count = randomInt(area.min_enemies, area.max_enemies, random);
-  const enemies = [];
-  let load = 0;
-  for (let i = 0; i < count; i++) {
-    const e = pickWeighted(area.encounters.filter((x) => load + sizeOf2(x) <= PARTY_SIZE_LIMIT), random);
-    if (!e) break;
-    load += sizeOf2(e);
-    enemies.push({
-      id: `e${i + 1}`,
-      species_id: e.species_id,
-      level: randomInt(e.min_level, e.max_level, random),
-      isBoss: false
-    });
-  }
-  return enemies;
-}
-function rollLoot(area, source, random) {
-  const row = pickWeighted(area.loot.filter((l) => l.source === source), random);
-  if (!row) return null;
-  const quantity = randomInt(row.min_quantity, row.max_quantity, random);
-  return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
-}
-function encounter(enemies, position, boss) {
-  return {
-    advance: false,
-    event: { type: "battle_start", position, boss, enemies },
-    loot: [],
-    encounter: { enemies, boss },
-    finish: null
-  };
-}
-function planStep(area, position, ctx = {}) {
-  const random = ctx.random ?? Math.random;
-  const squares = [...area.squares].sort((a, b) => a.position - b.position);
-  if (position >= squares.length) {
-    let load = 0;
-    const enemies = [...area.bosses].sort((a, b) => a.slot - b.slot).filter((b) => {
-      if (load + sizeOf2(b) > PARTY_SIZE_LIMIT) return false;
-      load += sizeOf2(b);
-      return true;
-    }).map((b) => ({
-      id: `boss${b.slot}`,
-      species_id: b.species_id,
-      level: b.level,
-      isBoss: true,
-      ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {},
-      ...b.lines?.length ? { lines: b.lines } : {}
-    }));
-    if (enemies.length === 0) {
-      return {
-        advance: false,
-        event: { type: "nothing", position: squares.length + 1 },
-        loot: [],
-        encounter: null,
-        finish: "cleared"
-      };
-    }
-    return encounter(enemies, squares.length + 1, true);
-  }
-  const square = squares[position];
-  const event = rollSquareEvent(square, random);
-  switch (event) {
-    case "monster": {
-      const enemies = rollEnemies(area, random);
-      if (enemies.length === 0) break;
-      return encounter(enemies, square.position, false);
-    }
-    case "item":
-    case "chest": {
-      const source = event === "item" ? "field" : "chest";
-      const gain = rollLoot(area, source, random);
-      if (source === "chest") {
-        return {
-          advance: true,
-          event: { type: "loot", source, position: square.position, gain: null, found: !!gain },
-          loot: gain ? [{ ...gain, source: "chest" }] : [],
-          encounter: null,
-          finish: null
-        };
-      }
-      return {
-        advance: true,
-        event: { type: "loot", source, position: square.position, gain },
-        loot: gain ? [gain] : [],
-        encounter: null,
-        finish: null
-      };
-    }
-    case "choice":
-      return {
-        advance: true,
-        event: { type: "choice", position: square.position },
-        loot: [],
-        encounter: null,
-        finish: null
-      };
-  }
-  return {
-    advance: true,
-    event: { type: "nothing", position: square.position },
-    loot: [],
-    encounter: null,
-    finish: null
-  };
-}
-
 // src/lib/game/expedition.ts
 async function loadAreaConfig(supabase, areaId) {
-  const [areaRow, squares, encounters, loot, bosses] = await Promise.all([
-    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns").eq("id", areaId).single(),
+  const [areaRow, squares, encounters, loot, bosses, routes, eventEncounters, eventLoot] = await Promise.all([
+    supabase.from("Areas").select("id, min_enemies, max_enemies, is_active, is_tutorial, challenge_turns, route_choices, fishing_miss_rate, gathering_miss_rate").eq("id", areaId).single(),
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId)
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
+    supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId)
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");
@@ -2811,6 +2906,12 @@ async function loadAreaConfig(supabase, areaId) {
     squares: rows(squares),
     encounters: rows(encounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
     loot: rows(loot),
+    routes: rows(routes).map((r) => ({ ...r, events: Array.isArray(r.events) ? r.events : [] })),
+    routeChoices: area.route_choices,
+    eventEncounters: rows(eventEncounters).map(({ species, ...e }) => ({ ...e, size: species?.size ?? null })),
+    eventLoot: rows(eventLoot),
+    fishingMissRate: Number(area.fishing_miss_rate),
+    gatheringMissRate: Number(area.gathering_miss_rate),
     bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? lines : null }))
   };
 }
@@ -2824,15 +2925,49 @@ async function startExpedition(supabase, userId, areaId) {
   const id = check(await supabase.rpc("create_expedition", { p_owner_id: userId, p_area_id: areaId }));
   return { expeditionId: id, resumed: false };
 }
-async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
+async function loadExpedition(supabase, userId, expeditionId) {
   const exp = one(
-    await supabase.from("Expeditions").select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id").eq("id", expeditionId).single()
+    await supabase.from("Expeditions").select("id, owner_id, area_id, status, position, battle_id, party_state, dish_item_id, pending_choice").eq("id", expeditionId).single()
   );
   if (exp.owner_id !== userId) throw new Error("探索が見つかりません");
   if (exp.status !== "exploring") throw new Error("この探索はすでに終わっています");
   if (exp.battle_id) throw new Error("戦闘中です");
+  return exp;
+}
+function pendingOf(exp) {
+  const p = exp.pending_choice;
+  return p && p.at === exp.position && Array.isArray(p.routes) ? p : null;
+}
+function offerOf(area, pending) {
+  return pending.routes.flatMap((id) => {
+    const r = (area.routes ?? []).find((x) => x.id === id);
+    return r ? [{ id: r.id, name: r.name, description: r.description }] : [];
+  });
+}
+async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
   const area = await loadAreaConfig(supabase, exp.area_id);
+  const pending = pendingOf(exp);
+  if (pending) {
+    const routes = offerOf(area, pending);
+    if (routes.length) {
+      return {
+        event: { type: "choice_offer", position: exp.position + 1, routes },
+        finish: null,
+        position: exp.position,
+        totalSquares: area.squares.length,
+        battleId: null
+      };
+    }
+  }
   const plan = planStep(area, exp.position, { random: options.random });
+  if (plan.choice) {
+    const saved = { at: exp.position, routes: plan.choice.map((r) => r.id) };
+    const { data, error } = await supabase.from("Expeditions").update({ pending_choice: saved }).eq("id", expeditionId).eq("status", "exploring").eq("position", exp.position).is("battle_id", null).select("id");
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new Error("探索の状態が変わっています。もう一度読み込んでください");
+    return { event: plan.event, finish: null, position: exp.position, totalSquares: area.squares.length, battleId: null };
+  }
   if (plan.encounter && area.isTutorial) {
     const profile = one(await supabase.from("profiles").select("starter_chosen").eq("id", userId).single());
     if (!profile.starter_chosen) {
@@ -2845,6 +2980,23 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
       };
     }
   }
+  return executePlan(supabase, userId, exp, area, plan);
+}
+async function chooseRoute(supabase, userId, expeditionId, routeId, options = {}) {
+  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const pending = pendingOf(exp);
+  if (!pending) throw new Error("いまは道を選べません");
+  if (!pending.routes.includes(routeId)) throw new Error("その道は選べません");
+  const area = await loadAreaConfig(supabase, exp.area_id);
+  const route = (area.routes ?? []).find((r) => r.id === routeId);
+  if (!route) throw new Error("その道は選べません");
+  const plan = planRoute(area, route, exp.position, { random: options.random });
+  const result = await executePlan(supabase, userId, exp, area, plan);
+  check(await supabase.from("Expeditions").update({ pending_choice: null }).eq("id", expeditionId));
+  return result;
+}
+async function executePlan(supabase, userId, exp, area, plan) {
+  const expeditionId = exp.id;
   const dish = plan.encounter || plan.loot.length ? await loadDish(supabase, exp.dish_item_id) : null;
   if (plan.encounter) {
     const state = await buildBattle(
@@ -2856,6 +3008,7 @@ async function advanceExpedition(supabase, userId, expeditionId, options = {}) {
       dish,
       plan.encounter.boss ? area.challengeTurns : null
     );
+    if (plan.encounter.house) state.house = true;
     const battleId = check(
       await supabase.rpc("begin_expedition_battle", {
         p_expedition_id: expeditionId,
@@ -2955,7 +3108,11 @@ async function skipExpedition(supabase, userId, areaId, options = {}) {
   for (let guard = 0; guard < 1e3; guard++) {
     const exp = one(await supabase.from("Expeditions").select("status").eq("id", expeditionId).single());
     if (exp.status !== "exploring") break;
-    const step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    let step = await advanceExpedition(supabase, userId, expeditionId, { random });
+    if (step.event.type === "choice_offer") {
+      const routes = step.event.routes;
+      step = await chooseRoute(supabase, userId, expeditionId, routes[Math.floor(random() * routes.length)].id, { random });
+    }
     if (step.battleId) await win(step.battleId);
   }
   const loot = rows(
@@ -2974,7 +3131,7 @@ async function skipExpedition(supabase, userId, areaId, options = {}) {
 }
 
 // src/lib/game/explore-items.ts
-async function loadExpedition(supabase, userId, expeditionId) {
+async function loadExpedition2(supabase, userId, expeditionId) {
   const exp = one(
     await supabase.from("Expeditions").select("id, owner_id, status, battle_id, party_state, exp_multiplier").eq("id", expeditionId).single()
   );
@@ -3014,14 +3171,14 @@ async function loadMembers(supabase, userId, state) {
   });
 }
 async function exploreParty(supabase, userId, expeditionId) {
-  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const exp = await loadExpedition2(supabase, userId, expeditionId);
   return {
     members: await loadMembers(supabase, userId, exp.party_state ?? {}),
     expMultiplier: Number(exp.exp_multiplier)
   };
 }
 async function applyExploreItem(supabase, userId, expeditionId, itemId, monsterId) {
-  const exp = await loadExpedition(supabase, userId, expeditionId);
+  const exp = await loadExpedition2(supabase, userId, expeditionId);
   if (exp.status !== "exploring") throw new Error("この探索はすでに終わっています");
   if (exp.battle_id) throw new Error("戦闘中は、戦闘のコマンドからアイテムを使ってください");
   const item = check(
@@ -3845,6 +4002,8 @@ async function handleGameAction(admin, userId, action, args, options = {}) {
       if (result.finish) await completeTutorialIfEnded(admin, userId, expeditionId);
       return result;
     }
+    case "choose_route":
+      return chooseRoute(admin, userId, str(args.expeditionId, "expeditionId"), int(args.routeId, "routeId"));
     case "retreat": {
       const expeditionId = str(args.expeditionId, "expeditionId");
       await retreatExpedition(admin, userId, expeditionId);

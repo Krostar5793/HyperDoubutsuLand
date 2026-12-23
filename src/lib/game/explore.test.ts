@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  pickRoutes,
   pickWeighted,
+  planRoute,
   planStep,
   rollEnemies,
   rollSquareEvent,
@@ -127,5 +129,47 @@ describe("planStep", () => {
     const plan = planStep(area, 2, ctx({ random: () => 0 }));
     expect(plan.event).toMatchObject({ type: "battle_start", boss: true, position: 3 });
     expect(plan.encounter).toMatchObject({ boss: true, enemies: [{ species_id: 9, level: 20, isBoss: true }] });
+  });
+});
+
+describe("選択イベント", () => {
+  const withRoutes: AreaConfig = {
+    ...area,
+    squares: [{ position: 1, monster_rate: 0, item_rate: 0, chest_rate: 0, choice_rate: 100 }],
+    routeChoices: 2,
+    routes: [
+      { id: 1, name: "川", description: "", events: [{ kind: "fishing", weight: 1 }] },
+      { id: 2, name: "森", description: "", events: [{ kind: "gathering", weight: 1 }] },
+      { id: 3, name: "空き地", description: "", events: [] },
+      { id: 4, name: "洞窟", description: "", events: [{ kind: "monster_house", weight: 1 }] },
+    ],
+    eventLoot: [{ kind: "fishing", item_id: 5, currency_code: null, weight: 1, min_quantity: 1, max_quantity: 1 }],
+    fishingMissRate: 30,
+  };
+  it("イベント候補のある道から route_choices 本（重ならず、エディタの並び順）", () => {
+    for (const r of [0, 0.5, 0.99]) {
+      const picked = pickRoutes(withRoutes, () => r);
+      expect(picked).toHaveLength(2);
+      expect(new Set(picked.map((p) => p.id)).size).toBe(2);
+      expect(picked.some((p) => p.id === 3)).toBe(false);
+      expect(picked.map((p) => p.id)).toEqual([...picked.map((p) => p.id)].sort((a, b) => a - b));
+    }
+  });
+  it("道がなければ何も起きない。あれば選ぶまで進まない", () => {
+    expect(planStep({ ...withRoutes, routes: [] }, 0, ctx({ random: () => 0 })).event.type).toBe("nothing");
+    const plan = planStep(withRoutes, 0, ctx({ random: () => 0 }));
+    expect(plan).toMatchObject({ advance: false, event: { type: "choice_offer", position: 1 } });
+    expect(plan.choice).toHaveLength(2);
+  });
+  it("釣り: 何も釣れない確率で外れる", () => {
+    const river = withRoutes.routes![0];
+    // 2 回目の乱数が外れの判定（0.29 → 29% < 30% で外れ）
+    expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.29) })).event).toMatchObject({ kind: "fishing", gain: null });
+    expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.3, 0) })).event).toMatchObject({ kind: "fishing", gain: { item_id: 5, quantity: 1 } });
+  });
+  it("モンスターハウスの敵がいなければ、特別な宝箱だけ", () => {
+    const plan = planRoute(withRoutes, withRoutes.routes![3], 0, ctx({ random: () => 0 }));
+    expect(plan.encounter).toBeNull();
+    expect(plan.event).toMatchObject({ type: "route", kind: "special_chest", found: false });
   });
 });

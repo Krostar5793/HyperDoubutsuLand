@@ -31,6 +31,11 @@ export async function advanceAction(expeditionId: string): Promise<{ result?: Ad
   return res;
 }
 
+/** 選択イベントで道を選ぶ（選んだ道のイベントが起きる） */
+export async function chooseRouteAction(expeditionId: string, routeId: number): Promise<{ result?: AdvanceResult; error?: string }> {
+  return tryGame("choose_route", { expeditionId, routeId });
+}
+
 export async function retreatAction(expeditionId: string): Promise<{ error?: string }> {
   const res = await tryGame("retreat", { expeditionId });
   if (!res.error) notifyChanged();

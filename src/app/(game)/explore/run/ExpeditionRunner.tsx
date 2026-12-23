@@ -5,7 +5,8 @@ import { cachedMaster } from "@/lib/master-cache";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { BattleState } from "@/lib/game/battle";
-import type { StepEvent } from "@/lib/game/explore";
+import type { RouteOption, StepEvent } from "@/lib/game/explore";
+import type { AdvanceResult } from "@/lib/game/expedition";
 import type { ScreenLayout } from "@/lib/ui/types";
 import type { Guide } from "@/components/GuideModal";
 import { ScenePlayer } from "@/components/scene/ScenePlayer";
@@ -15,7 +16,7 @@ import { StarterPicker, type StarterOption } from "@/components/StarterPicker";
 import { chooseStarterAction } from "../../welcome/actions";
 import { loadBoardAction } from "../../monsters/actions";
 import { MonsterBoard, type BoardMonster } from "../../monsters/MonsterBoard";
-import { advanceAction, loadBattleAction, retreatAction } from "../actions";
+import { advanceAction, chooseRouteAction, loadBattleAction, retreatAction } from "../actions";
 import { useText, type TextFn } from "@/components/GameTexts";
 import { BattleView, type RecruitView } from "./BattleView";
 import { toRankTable, type RankData } from "@/lib/game/ranks";
@@ -52,6 +53,18 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
       return t("log.nothing");
     case "choice":
       return t("log.choice");
+    case "choice_offer":
+      return t("explore.choose");
+    case "route": {
+      const what = e.gain
+        ? "item_id" in e.gain
+          ? `${names.items[e.gain.item_id] ?? "アイテム"} ×${e.gain.quantity}`
+          : `${e.gain.quantity.toLocaleString()} ${names.currencies[e.gain.currency_code] ?? e.gain.currency_code}`
+        : "";
+      if (e.kind === "special_chest") return t(e.found ? "log.special_chest" : "log.special_chest_empty", { route: e.route });
+      if (e.kind === "fishing") return e.gain ? t("log.fishing", { route: e.route, what }) : t("log.fishing_miss", { route: e.route });
+      return e.gain ? t("log.gathering", { route: e.route, what }) : t("log.gathering_miss", { route: e.route });
+    }
     case "retreat":
       return t("log.retreat");
     case "loot": {
@@ -67,12 +80,14 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
       return t("log.field", { what });
     }
     case "battle_start":
+      if (e.house) return t("log.house", { route: e.route ?? "", enemies: enemiesOf(e.enemies) });
       return t(e.boss ? "log.boss" : "log.battle", { enemies: enemiesOf(e.enemies) });
     case "battle_end": {
       if (e.outcome === "lose") return t("log.lose");
       if (e.outcome === "flee") return t("log.flee");
       const join = e.recruited ? ` ${t("log.recruited", { monster: `${sp(e.recruited.species_id)} Lv${e.recruited.level}` })}` : "";
-      return `${t("log.win")}${join}`;
+      const chest = e.houseChest ? ` ${t("log.house_chest")}` : "";
+      return `${t("log.win")}${join}${chest}`;
     }
     case "battle":
       // 以前の版の記録（表示のためだけに残す）
@@ -154,6 +169,8 @@ export function ExpeditionRunner({
     queueScenes(next.flatMap((k) => tutorialScene(k)));
   };
   const [needStarter, setNeedStarter] = useState(false);
+  // 選択イベント: 選んでもらう道（選ぶまで進まない）
+  const [offer, setOffer] = useState<RouteOption[] | null>(null);
   // ポーズ中の編成パネル
   const [board, setBoard] = useState<{ monsters: BoardMonster[]; boxCapacity: number } | null>(null);
   const openBoard = async () => setBoard(await loadBoardAction());
@@ -199,7 +216,7 @@ export function ExpeditionRunner({
 
   // 自動で 1 マスずつ進める（ポーズ中・戦闘中・通信中・エラー時は止める）
   useEffect(() => {
-    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || sceneQueue.length) return;
+    if (status !== "exploring" || paused || busy || error || battle || summary || needStarter || offer || sceneQueue.length) return;
     // 次のマスに着いたときのシーン（マスのできごとの前に見せる）
     const arrive = areaScenes((a) => a.timing === "square" && a.position === position + 1);
     if (arrive.length) {
@@ -221,27 +238,50 @@ export function ExpeditionRunner({
         showGuides("starter");
         return;
       }
-      const ev = r.event;
-      setLog((l) => [...l, ev]);
-      if (ev.type === "loot") showGuides("loot");
-      setPosition(r.position);
-      if (r.finish) setStatus(r.finish);
-      if (r.battleId) {
-        // 戦闘の状態は進んだ結果と一緒に届く（届かなければ読み直す）
-        const b = r.battleState ? { state: r.battleState, error: undefined } : await loadBattleAction(r.battleId);
-        if (b.state) {
-          setBattle({ id: r.battleId, state: b.state });
-          showGuides("battle");
-          // ボスの前のシーン
-          if (b.state.boss) queueScenes(areaScenes((a) => a.timing === "boss"));
-        }
-        else setError(b.error ?? "戦闘を読み込めませんでした");
-      }
+      await applyStep(r);
       setBusy(false);
     }, STEP_INTERVAL);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, paused, busy, error, battle, summary, needStarter, sceneQueue.length, position, expeditionId]);
+  }, [status, paused, busy, error, battle, summary, needStarter, offer, sceneQueue.length, position, expeditionId]);
+
+  /** 進んだ結果（advance / choose_route）を画面に反映する */
+  async function applyStep(r: AdvanceResult) {
+    const ev = r.event;
+    if (ev.type === "need_starter") return;
+    if (ev.type === "choice_offer") {
+      setOffer(ev.routes);
+      return;
+    }
+    setLog((l) => [...l, ev]);
+    if (ev.type === "loot") showGuides("loot");
+    setPosition(r.position);
+    if (r.finish) setStatus(r.finish);
+    if (r.battleId) {
+      // 戦闘の状態は進んだ結果と一緒に届く（届かなければ読み直す）
+      const b = r.battleState ? { state: r.battleState, error: undefined } : await loadBattleAction(r.battleId);
+      if (b.state) {
+        setBattle({ id: r.battleId, state: b.state });
+        showGuides("battle");
+        // ボスの前のシーン
+        if (b.state.boss) queueScenes(areaScenes((a) => a.timing === "boss"));
+      } else setError(b.error ?? "戦闘を読み込めませんでした");
+    }
+  }
+
+  /** 選択イベントで道を選ぶ */
+  const chooseRoute = async (routeId: number) => {
+    setBusy(true);
+    const res = await chooseRouteAction(expeditionId, routeId);
+    if (res.error || !res.result) {
+      setBusy(false);
+      setError(res.error ?? "通信に失敗しました");
+      return;
+    }
+    setOffer(null);
+    await applyStep(res.result);
+    setBusy(false);
+  };
 
   // チュートリアルの終わり・クリアしたときのシーン
   useEffect(() => {
@@ -258,6 +298,7 @@ export function ExpeditionRunner({
     const won = state.result === "won";
     const fled = state.result === "fled";
     const recruit = details.recruit as { species_id: number; level: number } | null;
+    const houseChest = won && !!details.houseChest;
     const levels = (details.levels_gained ?? {}) as Record<string, number>;
     const exp = (details.exp ?? []) as { monster_id: string; amount: number }[];
     if (details.challenge) setChallenge(details.challenge as ChallengeResult);
@@ -270,7 +311,14 @@ export function ExpeditionRunner({
     });
     setLog((l) => [
       ...l,
-      { type: "battle_end", position: position + 1, boss: state.boss, outcome: won ? "win" : fled ? "flee" : "lose", recruited: recruit },
+      {
+        type: "battle_end",
+        position: position + 1,
+        boss: state.boss,
+        outcome: won ? "win" : fled ? "flee" : "lose",
+        recruited: recruit,
+        ...(houseChest ? { houseChest: true } : {}),
+      },
     ]);
     if (fled) setStatus("abandoned");
     else if (!won) setStatus("failed");
@@ -329,7 +377,12 @@ export function ExpeditionRunner({
   };
 
   // この探索で見つけた宝箱の数（記録から数える）
-  const chestsFound = log.filter((e) => e.type === "loot" && e.source === "chest" && !e.gain && e.found).length;
+  const chestsFound = log.filter(
+    (e) =>
+      (e.type === "loot" && e.source === "chest" && !e.gain && e.found) ||
+      (e.type === "route" && e.kind === "special_chest" && e.found) ||
+      (e.type === "battle_end" && e.houseChest),
+  ).length;
 
   const progress = totalSquares > 0 ? Math.min(position / totalSquares, 1) : 1;
   const atBoss = position >= totalSquares;
@@ -369,7 +422,7 @@ export function ExpeditionRunner({
           initial={battle.state}
           items={runItems.battle}
           layout={layouts.battle}
-          title={`${areaName} — ${battle.state.challenge ? "ダメージチャレンジ" : battle.state.boss ? "ボス戦" : "戦闘"}`}
+          title={`${areaName} — ${battle.state.challenge ? "ダメージチャレンジ" : battle.state.boss ? "ボス戦" : battle.state.house ? "モンスターハウス" : "戦闘"}`}
           result={resultPanel}
           canFlee={!tutorial}
           hold={!!current}
@@ -423,6 +476,24 @@ export function ExpeditionRunner({
         </div>
       )}
 
+      {offer && status === "exploring" && (
+        <div className="space-y-2 rounded-xl border-2 border-violet-400 bg-violet-50/70 p-3 dark:bg-violet-950/40">
+          <p className="font-bold text-violet-900 dark:text-violet-200">{t("explore.choose")}</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {offer.map((r) => (
+              <button
+                key={r.id}
+                disabled={busy}
+                onClick={() => chooseRoute(r.id)}
+                className="rounded-lg border border-violet-500 bg-white px-4 py-3 text-left hover:bg-violet-100 disabled:opacity-50 dark:bg-black/30 dark:hover:bg-violet-900/50"
+              >
+                <span className="block font-semibold">{r.name}</span>
+                {r.description && <span className="mt-0.5 block text-xs opacity-70">{r.description}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {guideModal}
       {board && status === "exploring" && paused && (
         <div className="max-h-[360px] overflow-y-auto rounded-xl border border-emerald-500 p-3">

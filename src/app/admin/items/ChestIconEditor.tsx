@@ -9,14 +9,16 @@ export function ChestIconEditor({ initial }: { initial: StatusIconMap }) {
   return (
     <IconSlotEditor
       title="宝箱のアイコン"
-      note="探索をクリアしたあと、宝箱を開けるまでは「閉じた箱」、開けると「開いた箱」と中身が出ます"
-      columns={2}
+      note="探索をクリアしたあと、宝箱を開けるまでは「閉じた箱」、開けると「開いた箱」と中身が出ます。特別な宝箱は選択イベント（特別な宝箱・モンスターハウス）で手に入ります"
+      columns={4}
       slots={[
         { key: "chest_closed", label: "閉じた宝箱" },
         { key: "chest_open", label: "開いた宝箱" },
+        { key: "special_chest_closed", label: "閉じた特別な宝箱" },
+        { key: "special_chest_open", label: "開いた特別な宝箱" },
       ]}
       initial={initial}
-      renderPreview={(key, path) => <ChestIcon open={key === "chest_open"} size={40} imagePath={path} />}
+      renderPreview={(key, path) => <ChestIcon open={key.endsWith("_open")} special={key.startsWith("special_")} size={40} imagePath={path} />}
     />
   );
 }

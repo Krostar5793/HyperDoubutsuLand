@@ -28,13 +28,22 @@ const V = {
   unit: { desc: "通貨の単位（例: P）", sample: "P" },
   position: { desc: "マスの番号", sample: "3" },
   total: { desc: "全部のマスの数", sample: "5" },
+  route: { desc: "選んだ道の名前", sample: "川沿いの道" },
 } as const;
 
 export const TEXTS = {
   // ---- 探索の記録（探索の画面に 1 行ずつ出る）
   "log.start": { group: "探索の記録", label: "探索の始まり（まだ何も起きていないとき）", default: "探索を始めます…" },
   "log.nothing": { group: "探索の記録", label: "何も起きなかったマス", default: "何も見つからなかった。" },
-  "log.choice": { group: "探索の記録", label: "分かれ道（選択イベント）のマス", default: "分かれ道があった。（選択イベントは準備中）" },
+  "log.choice": { group: "探索の記録", label: "分かれ道（以前の記録。選択イベントができる前）", default: "分かれ道があった。" },
+  "log.special_chest": { group: "探索の記録", label: "選択イベント: 特別な宝箱を見つけた", default: "{route}を進むと、特別な宝箱を見つけた！ 中身はクリアしてからのお楽しみ。", vars: { route: V.route } },
+  "log.special_chest_empty": { group: "探索の記録", label: "選択イベント: 特別な宝箱が空っぽだった", default: "{route}を進むと、特別な宝箱を見つけた！ …しかし空っぽだった。", vars: { route: V.route } },
+  "log.house": { group: "探索の記録", label: "選択イベント: モンスターハウス", default: "{route}を進むと、モンスターハウスだった！ {enemies} が襲いかかってきた！", vars: { route: V.route, enemies: V.enemies } },
+  "log.house_chest": { group: "探索の記録", label: "モンスターハウスに勝ったあと（勝った文のうしろに続く）", default: "特別な宝箱を手に入れた！" },
+  "log.fishing": { group: "探索の記録", label: "選択イベント: 釣りで手に入れた", default: "{route}で釣りをした。{what} が釣れた！", vars: { route: V.route, what: V.what } },
+  "log.fishing_miss": { group: "探索の記録", label: "選択イベント: 釣りで何も釣れなかった", default: "{route}で釣りをした。…何も釣れなかった。", vars: { route: V.route } },
+  "log.gathering": { group: "探索の記録", label: "選択イベント: 採取で手に入れた", default: "{route}で採取をした。{what} を手に入れた！", vars: { route: V.route, what: V.what } },
+  "log.gathering_miss": { group: "探索の記録", label: "選択イベント: 採取で何も取れなかった", default: "{route}で採取をした。…何も見つからなかった。", vars: { route: V.route } },
   "log.field": { group: "探索の記録", label: "落とし物を拾った", default: "何か落ちている！ {what} を手に入れた。", vars: { what: V.what } },
   "log.field_empty": { group: "探索の記録", label: "落とし物のマスだが何もなかった", default: "何か落ちている！ …中身は空っぽだった。" },
   "log.chest": { group: "探索の記録", label: "宝箱を見つけた", default: "宝箱を見つけた！ 中身はクリアしてからのお楽しみ。" },
@@ -59,6 +68,7 @@ export const TEXTS = {
   "explore.items": { group: "探索の操作", label: "アイテムのボタン", default: "アイテム" },
   "explore.items_close": { group: "探索の操作", label: "アイテムを閉じるボタン", default: "アイテムを閉じる" },
   "explore.retreat": { group: "探索の操作", label: "引き返すボタン", default: "引き返す" },
+  "explore.choose": { group: "探索の操作", label: "選択イベント: 道を選ぶときの見出し", default: "分かれ道だ。どの道を進む？" },
   "explore.retreat_confirm": {
     group: "探索の操作",
     label: "引き返すときの確認",
@@ -95,6 +105,7 @@ export const TEXTS = {
   "chest.title": { group: "宝箱", label: "クリアしたときの宝箱の見出し", default: "宝箱が {count} 個！ 押して開けよう", vars: { count: V.count } },
   "chest.later": { group: "宝箱", label: "クリアしたときの宝箱の注意書き", default: "開けずに閉じても、アイテム画面からあとで開けられます。" },
   "chest.unknown": { group: "宝箱", label: "開ける前の宝箱の下の文字", default: "？？？" },
+  "chest.special": { group: "宝箱", label: "特別な宝箱の下に出る印", default: "特別な宝箱" },
   "chest.hint": { group: "宝箱", label: "開ける前の宝箱にカーソルを合わせたとき", default: "押して開ける" },
   "chest.opening": { group: "宝箱", label: "開けている途中", default: "開けています…" },
   "chest.item": { group: "宝箱", label: "中身（アイテム）", default: "{item} ×{quantity}", vars: { item: V.item, quantity: V.quantity } },

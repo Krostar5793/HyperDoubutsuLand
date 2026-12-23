@@ -75,6 +75,64 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Area_Event_Encounters": {
+                  Row: {
+                    "area_id": number,"id": number,"max_level": number,"min_level": number,"species_id": number,"weight": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id": number,"id"?: number,"max_level": number,"min_level": number,"species_id": number,"weight": number
+                  }
+                  Update: {
+                    "area_id"?: number,"id"?: number,"max_level"?: number,"min_level"?: number,"species_id"?: number,"weight"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Area_Event_Encounters_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Area_Event_Encounters_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Area_Event_Loot": {
+                  Row: {
+                    "area_id": number,"currency_code": string | null,"id": number,"item_id": number | null,"kind": string,"max_quantity": number,"min_quantity": number,"weight": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id": number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind": string,"max_quantity": number,"min_quantity": number,"weight": number
+                  }
+                  Update: {
+                    "area_id"?: number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind"?: string,"max_quantity"?: number,"min_quantity"?: number,"weight"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Area_Event_Loot_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Area_Event_Loot_currency_code_fkey"
+      columns: ["currency_code"]
+isOneToOne: false
+      referencedRelation: "Currencies"
+      referencedColumns: ["code"]
+    },{
+      foreignKeyName: "Area_Event_Loot_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Area_Loot": {
                   Row: {
                     "area_id": number,"currency_code": string | null,"id": number,"item_id": number | null,"max_quantity": number,"min_quantity": number,"source": string,"weight": number
@@ -104,6 +162,26 @@ isOneToOne: false
       columns: ["item_id"]
 isOneToOne: false
       referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Area_Routes": {
+                  Row: {
+                    "area_id": number,"description": string,"events": NonNullable<Json>,"id": number,"name": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id": number,"description"?: string,"events"?: NonNullable<Json>,"id"?: number,"name": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "area_id"?: number,"description"?: string,"events"?: NonNullable<Json>,"id"?: number,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Area_Routes_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "Areas"
       referencedColumns: ["id"]
     }
                   ]
@@ -155,14 +233,14 @@ isOneToOne: false
                   ]
                 },"Areas": {
                   Row: {
-                    "challenge_turns": number | null,"chapter_id": number | null,"clear_amount": number,"clear_currency_code": string,"description": string | null,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"sort_order": number,"weekdays": (number)[] | null
+                    "challenge_turns": number | null,"chapter_id": number | null,"clear_amount": number,"clear_currency_code": string,"description": string | null,"fishing_miss_rate": number,"gathering_miss_rate": number,"id": number,"image_path": string | null,"is_active": boolean,"is_tutorial": boolean,"kind": string,"max_enemies": number,"min_enemies": number,"name": string,"route_choices": number,"sort_order": number,"weekdays": (number)[] | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"sort_order"?: number,"weekdays"?: (number)[] | null
+                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"fishing_miss_rate"?: number,"gathering_miss_rate"?: number,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name": string,"route_choices"?: number,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Update: {
-                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"sort_order"?: number,"weekdays"?: (number)[] | null
+                    "challenge_turns"?: number | null,"chapter_id"?: number | null,"clear_amount"?: number,"clear_currency_code"?: string,"description"?: string | null,"fishing_miss_rate"?: number,"gathering_miss_rate"?: number,"id"?: number,"image_path"?: string | null,"is_active"?: boolean,"is_tutorial"?: boolean,"kind"?: string,"max_enemies"?: number,"min_enemies"?: number,"name"?: string,"route_choices"?: number,"sort_order"?: number,"weekdays"?: (number)[] | null
                   }
                   Relationships: [
                     {
@@ -765,14 +843,14 @@ isOneToOne: false
                   ]
                 },"Expeditions": {
                   Row: {
-                    "area_id": number,"battle_id": string | null,"dish_item_id": number | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"position": number,"skip_result": Json | null,"skipped": boolean,"started_at": string,"status": string
+                    "area_id": number,"battle_id": string | null,"dish_item_id": number | null,"ended_at": string | null,"exp_multiplier": number,"id": string,"log": NonNullable<Json>,"owner_id": string,"party_state": NonNullable<Json>,"pending_choice": Json | null,"position": number,"skip_result": Json | null,"skipped": boolean,"started_at": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
+                    "area_id": number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id": string,"party_state"?: NonNullable<Json>,"pending_choice"?: Json | null,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
                   }
                   Update: {
-                    "area_id"?: number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
+                    "area_id"?: number,"battle_id"?: string | null,"dish_item_id"?: number | null,"ended_at"?: string | null,"exp_multiplier"?: number,"id"?: string,"log"?: NonNullable<Json>,"owner_id"?: string,"party_state"?: NonNullable<Json>,"pending_choice"?: Json | null,"position"?: number,"skip_result"?: Json | null,"skipped"?: boolean,"started_at"?: string,"status"?: string
                   }
                   Relationships: [
                     {
@@ -1775,14 +1853,14 @@ isOneToOne: false
                   ]
                 },"Treasure_Chests": {
                   Row: {
-                    "area_id": number | null,"created_at": string,"currency_code": string | null,"expedition_id": string | null,"id": number,"item_id": number | null,"opened_at": string | null,"owner_id": string,"quantity": number,"status": string
+                    "area_id": number | null,"created_at": string,"currency_code": string | null,"expedition_id": string | null,"id": number,"item_id": number | null,"opened_at": string | null,"owner_id": string,"quantity": number,"special": boolean,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id": string,"quantity": number,"status"?: string
+                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id": string,"quantity": number,"special"?: boolean,"status"?: string
                   }
                   Update: {
-                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id"?: string,"quantity"?: number,"status"?: string
+                    "area_id"?: number | null,"created_at"?: string,"currency_code"?: string | null,"expedition_id"?: string | null,"id"?: never,"item_id"?: number | null,"opened_at"?: string | null,"owner_id"?: string,"quantity"?: number,"special"?: boolean,"status"?: string
                   }
                   Relationships: [
                     {
@@ -2133,6 +2211,9 @@ isOneToOne: false
                            },
 "save_area":
 { Args: { "p_area": Json,"p_area_id": number,"p_bosses": Json,"p_encounters": Json,"p_loot": Json,"p_squares": Json }; Returns: number
+                           },
+"save_area_routes":
+{ Args: { "p_area_id": number,"p_encounters": Json,"p_loot": Json,"p_routes": Json,"p_settings": Json }; Returns: undefined
                            },
 "save_area_scenes":
 { Args: { "p_area_id": number,"p_scenes": Json }; Returns: undefined
