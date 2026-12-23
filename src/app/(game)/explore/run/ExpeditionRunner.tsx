@@ -22,6 +22,7 @@ import { BattleView, type RecruitView } from "./BattleView";
 import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { ClearedChests } from "./ClearedChests";
 import { FishingGame } from "./FishingGame";
+import { RouteReveal, revealKindOf, type RevealKind } from "./RouteReveal";
 import { ExploreItemPanel } from "./ExploreItemPanel";
 import { loadRunItems, type RunItems } from "./items";
 
@@ -175,6 +176,8 @@ export function ExpeditionRunner({
   const [needStarter, setNeedStarter] = useState(false);
   // 選択イベント: 選んでもらう道（選ぶまで進まない）
   const [offer, setOffer] = useState<RouteOption[] | null>(null);
+  // 道を選んだ直後: 何に当たったかを見せてから、イベントを起こす
+  const [reveal, setReveal] = useState<{ kind: RevealKind; route: string; done: () => void } | null>(null);
   // 釣りのミニゲーム（終わるまで進まない）
   const [fishing, setFishing] = useState<Extract<StepEvent, { type: "fishing" }> | null>(null);
   // ポーズ中の編成パネル
@@ -288,7 +291,21 @@ export function ExpeditionRunner({
       setError(res.error ?? "通信に失敗しました");
       return;
     }
+    const kind = revealKindOf(res.result);
+    const route = offer?.find((r) => r.id === routeId)?.name ?? "";
     setOffer(null);
+    if (kind) {
+      await new Promise<void>((resolve) => {
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          setReveal(null);
+          resolve();
+        };
+        setReveal({ kind, route, done });
+      });
+    }
     await applyStep(res.result);
     setBusy(false);
   };
@@ -504,6 +521,7 @@ export function ExpeditionRunner({
           </div>
         </div>
       )}
+      {reveal && status === "exploring" && <RouteReveal kind={reveal.kind} route={reveal.route} onDone={reveal.done} />}
       {fishing && status === "exploring" && (
         <FishingGame
           key={`${fishing.position}-${fishing.seed}`}

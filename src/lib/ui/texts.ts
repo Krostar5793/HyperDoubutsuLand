@@ -86,6 +86,12 @@ export const TEXTS = {
     label: "説明（ファイトあり）",
     default: "かかったら、押している間リールを巻きます。テンションが赤に届くと糸が切れるので、「暴れるぞ！」が出たら離しましょう。時間内に魚の体力を 0 にすれば釣り上げです。",
   },
+  "reveal.route": { group: "分かれ道", label: "何に当たったかの上に出る道の名前", default: "{route}を進むと…", vars: { route: V.route } },
+  "reveal.special_chest": { group: "分かれ道", label: "特別な宝箱に当たった", default: "特別な宝箱だ！" },
+  "reveal.monster_house": { group: "分かれ道", label: "モンスターハウスに当たった", default: "モンスターハウスだ！" },
+  "reveal.fishing": { group: "分かれ道", label: "釣りに当たった", default: "釣りができそうだ！" },
+  "reveal.gathering": { group: "分かれ道", label: "採取に当たった", default: "採取ができそうだ！" },
+  "reveal.nothing": { group: "分かれ道", label: "何もない道だった", default: "何もなかった…" },
   "explore.choose": { group: "探索の操作", label: "選択イベント: 道を選ぶときの見出し", default: "分かれ道だ。どの道を進む？" },
   "explore.retreat_confirm": {
     group: "探索の操作",
