@@ -13,7 +13,7 @@ export type SkillRows = {
   effects: { skill_id: number; status_effect_id: number; chance: number; to_self: boolean }[];
   buffs: BuffRow[];
   gamble: { skill_id: number; kind: string; face: number | null; symbol_id: number | null; count: number | null; weight: number; result_skill_id: number | null }[];
-  symbols: { id: number; name: string; label: string; color: string | null }[];
+  symbols: { id: number; name: string; label: string; color: string | null; image_path?: string | null }[];
 };
 
 export function toSkillDefs(r: SkillRows): SkillDef[] {
@@ -35,7 +35,7 @@ export function toSkillDefs(r: SkillRows): SkillDef[] {
           .filter((r) => r.kind === "symbol" && r.symbol_id && symbols.has(r.symbol_id))
           .map((r) => {
             const sym = symbols.get(r.symbol_id!)!;
-            return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r.count ?? 1, skillId: r.result_skill_id };
+            return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...(sym.image_path ? { imagePath: sym.image_path } : {}), count: r.count ?? 1, skillId: r.result_skill_id };
           }),
         miss: g.filter((r) => r.kind === "miss" && r.result_skill_id).map((r) => ({ skillId: r.result_skill_id!, weight: Number(r.weight) })),
       };

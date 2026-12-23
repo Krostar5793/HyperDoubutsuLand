@@ -1765,14 +1765,14 @@ isOneToOne: false
                   ]
                 },"Slot_Symbols": {
                   Row: {
-                    "color": string | null,"id": number,"label": string,"name": string,"sort_order": number
+                    "color": string | null,"id": number,"image_path": string | null,"label": string,"name": string,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string | null,"id"?: never,"label": string,"name": string,"sort_order"?: number
+                    "color"?: string | null,"id"?: never,"image_path"?: string | null,"label": string,"name": string,"sort_order"?: number
                   }
                   Update: {
-                    "color"?: string | null,"id"?: never,"label"?: string,"name"?: string,"sort_order"?: number
+                    "color"?: string | null,"id"?: never,"image_path"?: string | null,"label"?: string,"name"?: string,"sort_order"?: number
                   }
                   Relationships: [
                     

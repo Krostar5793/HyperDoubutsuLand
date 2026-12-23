@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { publicImageUrl } from "@/lib/game/storage";
 import { matchedSymbol, reelOffset, reelPosition, reelStrip, slotSpeed, symbolCounts, type GambleMods, type GambleSpec } from "@/lib/game/gamble";
 
 const CELL = 56;
@@ -112,7 +113,12 @@ export function SlotMachine({
                       className="absolute left-0 flex w-full items-center justify-center text-2xl font-black"
                       style={{ height: CELL, top: CELL * (1 + d) + frac * CELL, color: sym?.color ?? "#111" }}
                     >
-                      {sym?.label ?? "？"}
+                      {sym?.imagePath ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={publicImageUrl(sym.imagePath)!} alt={sym.label} draggable={false} className="pointer-events-none object-contain" style={{ width: CELL - 8, height: CELL - 8 }} />
+                      ) : (
+                        (sym?.label ?? "？")
+                      )}
                     </div>
                   );
                 })}

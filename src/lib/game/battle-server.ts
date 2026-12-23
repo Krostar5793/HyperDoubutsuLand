@@ -68,7 +68,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
     supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
-    supabase.from("Slot_Symbols").select("id, name, label, color"),
+    supabase.from("Slot_Symbols").select("id, name, label, color, image_path"),
   ]);
   return toSkillDefs({
     skills: rows(skills),

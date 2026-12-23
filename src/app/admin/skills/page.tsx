@@ -20,7 +20,7 @@ export default function SkillsPage() {
         supabase.from("Skill_Buffs").select("*").order("sort_order"),
         supabase.from("Skill_Types").select("id, name").order("sort_order"),
         supabase.from("Skill_Gamble").select("*").order("sort_order"),
-        supabase.from("Slot_Symbols").select("id, name, label, color").order("sort_order"),
+        supabase.from("Slot_Symbols").select("id, name, label, color, image_path").order("sort_order"),
       ]);
 
     const list: EditorSkill[] = (skills ?? []).map((s) => ({

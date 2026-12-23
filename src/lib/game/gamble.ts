@@ -10,7 +10,8 @@
 import { seededRandom } from "./fishing";
 
 export type DiceFace = { face: number; weight: number; skillId: number | null };
-export type SlotSymbol = { id: number; name: string; label: string; color: string | null; count: number; skillId: number | null };
+/** imagePath: 絵柄の画像（Images バケットのパス。なければ label の文字を出す） */
+export type SlotSymbol = { id: number; name: string; label: string; color: string | null; imagePath?: string | null; count: number; skillId: number | null };
 
 export type GambleSpec =
   | { kind: "dice"; faces: DiceFace[] }

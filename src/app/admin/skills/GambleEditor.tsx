@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { NumberInput } from "@/components/NumberInput";
 import { gambleOutcomes, type GambleSpec } from "@/lib/game/gamble";
 import { saveSlotSymbolsAction } from "./actions";
+import { publicImageUrl } from "@/lib/game/storage";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
+import { createClient } from "@/lib/supabase/client";
 
 /** ダイス・スロットの設定（Skill_Gamble） */
 export type GamblePayload = {
@@ -11,7 +14,24 @@ export type GamblePayload = {
   symbols: { symbol_id: number; count: number; skill_id: number | null }[];
   miss: { skill_id: number; weight: number }[];
 };
-export type SlotSymbolRow = { id: number; name: string; label: string; color: string | null };
+export type SlotSymbolRow = { id: number; name: string; label: string; color: string | null; image_path?: string | null };
+
+/** 絵柄の見た目（画像があれば画像、なければ文字） */
+export function SymbolFace({ s, size = 24 }: { s: Pick<SlotSymbolRow, "label" | "color" | "image_path"> | undefined; size?: number }) {
+  if (s?.image_path)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={publicImageUrl(s.image_path)!} alt={s.label} className="inline-block object-contain align-middle" style={{ width: size, height: size }} />;
+  return <span style={{ color: s?.color ?? undefined }}>{s?.label ?? "？"}</span>;
+}
+
+/** 絵柄の画像を Images バケットの slots/ にアップロードして、パスを返す */
+async function uploadSymbolImage(file: File): Promise<string> {
+  const img = await compressImage(file, IMAGE_MAX_SIDE.slots);
+  const path = `slots/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${img.ext}`;
+  const { error } = await createClient().storage.from("Images").upload(path, img.blob, { cacheControl: "3600", upsert: false, contentType: img.type || undefined });
+  if (error) throw new Error(error.message);
+  return path;
+}
 
 export const EMPTY_GAMBLE: GamblePayload = { faces: [], symbols: [], miss: [] };
 export const defaultFaces = (n: number, old: GamblePayload["faces"] = []) =>
@@ -137,8 +157,9 @@ export function GambleEditor({
           const sym = symbols.find((x) => x.id === s.symbol_id);
           return (
             <div key={s.symbol_id} className="flex items-center gap-2">
-              <span className="w-24 shrink-0 truncate font-bold" style={{ color: sym?.color ?? undefined }}>
-                {sym ? `${sym.label} ${sym.name}` : "？"}
+              <span className="flex w-24 shrink-0 items-center gap-1 truncate font-bold">
+                <SymbolFace s={sym} />
+                {sym?.name ?? ""}
               </span>
               <span className="shrink-0 text-xs">×</span>
               <NumberInput
@@ -228,6 +249,20 @@ export function GambleEditor({
 function SlotSymbolsEditor({ symbols }: { symbols: SlotSymbolRow[] }) {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<(Omit<SlotSymbolRow, "id"> & { id: number | null })[]>(symbols);
+  const [uploading, setUploading] = useState<number | null>(null);
+  const pickImage = async (i: number, file: File | undefined) => {
+    if (!file) return;
+    setUploading(i);
+    setMessage(null);
+    try {
+      const path = await uploadSymbolImage(file);
+      setRows((rs) => rs.map((x, j) => (j === i ? { ...x, image_path: path } : x)));
+    } catch (e) {
+      setMessage({ text: `画像をアップロードできませんでした: ${e instanceof Error ? e.message : e}`, error: true });
+    } finally {
+      setUploading(null);
+    }
+  };
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
   if (!open) {
@@ -251,23 +286,35 @@ function SlotSymbolsEditor({ symbols }: { symbols: SlotSymbolRow[] }) {
   return (
     <div className="space-y-1 rounded border border-black/10 p-2 dark:border-white/10">
       <h4 className="font-semibold">
-        絵柄の一覧 <span className="text-xs font-normal opacity-60">（すべてのスロットで共通。消すと、使っているスロット・パッシブからも消える）</span>
+        絵柄の一覧 <span className="text-xs font-normal opacity-60">（すべてのスロットで共通。画像があればリールに画像を出す。文字は戦闘ログと、画像がないときに使う。消すと、使っているスロット・パッシブからも消える）</span>
       </h4>
       {rows.map((r, i) => (
         <div key={i} className="flex items-center gap-2">
           <input value={r.label} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="７" className={`${box} w-16`} title="リールに出す文字" />
           <input value={r.name} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="セブン" className={`${box} min-w-0 flex-1`} />
-          <input type="color" value={r.color ?? "#000000"} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} className="h-8 w-10" />
+          <input type="color" value={r.color ?? "#000000"} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} className="h-8 w-10" title="文字の色" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-black/10 bg-white text-lg font-black dark:border-white/15">
+            <SymbolFace s={r} size={32} />
+          </span>
+          <label className="cursor-pointer text-xs underline">
+            {uploading === i ? "アップロード中…" : r.image_path ? "画像を変える" : "画像を選ぶ"}
+            <input type="file" accept="image/*" className="hidden" disabled={uploading !== null} onChange={(e) => pickImage(i, e.target.files?.[0])} />
+          </label>
+          {r.image_path && (
+            <button onClick={() => setRows(rows.map((x, j) => (j === i ? { ...x, image_path: null } : x)))} className="text-xs underline opacity-70">
+              画像を外す
+            </button>
+          )}
           <button onClick={() => setRows(rows.filter((_, j) => j !== i))} className="text-xs text-red-600 underline">
             消す
           </button>
         </div>
       ))}
       <div className="flex items-center gap-2">
-        <button onClick={() => setRows([...rows, { id: null, name: "", label: "", color: null }])} className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400">
+        <button onClick={() => setRows([...rows, { id: null, name: "", label: "", color: null, image_path: null }])} className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400">
           ＋ 絵柄
         </button>
-        <button onClick={save} disabled={pending} className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50">
+        <button onClick={save} disabled={pending || uploading !== null} className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50">
           {pending ? "保存中…" : "絵柄を保存"}
         </button>
         {message && <span className={`text-xs ${message.error ? "text-red-600" : "text-emerald-700"}`}>{message.text}</span>}

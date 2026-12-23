@@ -2266,7 +2266,7 @@ function toSkillDefs(r) {
         chanceRate: Number(s.slot_chance_rate),
         symbols: g.filter((r2) => r2.kind === "symbol" && r2.symbol_id && symbols.has(r2.symbol_id)).map((r2) => {
           const sym = symbols.get(r2.symbol_id);
-          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r2.count ?? 1, skillId: r2.result_skill_id };
+          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...sym.image_path ? { imagePath: sym.image_path } : {}, count: r2.count ?? 1, skillId: r2.result_skill_id };
         }),
         miss: g.filter((r2) => r2.kind === "miss" && r2.result_skill_id).map((r2) => ({ skillId: r2.result_skill_id, weight: Number(r2.weight) }))
       };
@@ -2801,7 +2801,7 @@ async function loadSkillDefs(supabase, skillIds) {
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
     supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
-    supabase.from("Slot_Symbols").select("id, name, label, color")
+    supabase.from("Slot_Symbols").select("id, name, label, color, image_path")
   ]);
   return toSkillDefs({
     skills: rows(skills),
