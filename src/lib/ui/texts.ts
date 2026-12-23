@@ -35,6 +35,7 @@ export const TEXTS = {
   // ---- 探索の記録（探索の画面に 1 行ずつ出る）
   "log.start": { group: "探索の記録", label: "探索の始まり（まだ何も起きていないとき）", default: "探索を始めます…" },
   "log.nothing": { group: "探索の記録", label: "何も起きなかったマス", default: "何も見つからなかった。" },
+  "log.route_nothing": { group: "探索の記録", label: "選択イベント: イベント候補のない道を進んだ", default: "{route}を進んだ。…何も起きなかった。", vars: { route: V.route } },
   "log.choice": { group: "探索の記録", label: "分かれ道（以前の記録。選択イベントができる前）", default: "分かれ道があった。" },
   "log.special_chest": { group: "探索の記録", label: "選択イベント: 特別な宝箱を見つけた", default: "{route}を進むと、特別な宝箱を見つけた！ 中身はクリアしてからのお楽しみ。", vars: { route: V.route } },
   "log.special_chest_empty": { group: "探索の記録", label: "選択イベント: 特別な宝箱が空っぽだった", default: "{route}を進むと、特別な宝箱を見つけた！ …しかし空っぽだった。", vars: { route: V.route } },

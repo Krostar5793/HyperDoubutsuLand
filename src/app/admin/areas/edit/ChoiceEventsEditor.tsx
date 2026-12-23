@@ -29,8 +29,7 @@ const pct = (w: number, total: number) => (total > 0 ? `${Math.round((w / total)
 /** 選択イベントの設定に足りないもの（保存できない理由） */
 export function choiceProblems(choice: ChoicePayload, hasChoiceSquares: boolean): string[] {
   const problems: string[] = [];
-  const usable = choice.routes.filter((r) => r.events.length > 0);
-  if (hasChoiceSquares && usable.length === 0) problems.push("選択イベントのマスがありますが、イベント候補のある道がありません");
+  if (hasChoiceSquares && choice.routes.length === 0) problems.push("選択イベントのマスがありますが、道がありません");
   if (choice.routes.some((r) => !r.name.trim())) problems.push("選択イベント: 名前のない道があります");
   const used = new Set(choice.routes.flatMap((r) => r.events.map((e) => e.kind)));
   if (used.has("monster_house") && choice.encounters.length === 0) problems.push("選択イベント: モンスターハウスの敵が登録されていません");
@@ -87,7 +86,7 @@ export function ChoiceEventsEditor({
       <div>
         <h2 className="font-bold">選択イベント（分かれ道）</h2>
         <p className="text-xs opacity-70">
-          選択イベントのマスに着くと、下の道から「一度に見せる道の数」だけ選んで見せます。プレイヤーが選んだ道の「イベント候補」から、出やすさの比率でイベントが 1 つ決まります。探索スキップでは、見せた道からランダムに選びます。
+          選択イベントのマスに着くと、下の道から「一度に見せる道の数」だけ選んで見せます。プレイヤーが選んだ道の「イベント候補」から、出やすさの比率でイベントが 1 つ決まります（イベント候補のない道は、選ぶと何も起きません）。探索スキップでは、見せた道からランダムに選びます。
         </p>
       </div>
 

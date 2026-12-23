@@ -149,13 +149,21 @@ describe("選択イベント", () => {
     ],
     fishingMissRate: 30,
   };
-  it("イベント候補のある道から route_choices 本（重ならず、エディタの並び順）", () => {
+  it("道から route_choices 本（重ならず、エディタの並び順。イベント候補のない道も出る）", () => {
+    const seen = new Set<number>();
     for (const r of [0, 0.5, 0.99]) {
       const picked = pickRoutes(withRoutes, () => r);
       expect(picked).toHaveLength(2);
       expect(new Set(picked.map((p) => p.id)).size).toBe(2);
-      expect(picked.some((p) => p.id === 3)).toBe(false);
+      picked.forEach((p) => seen.add(p.id));
       expect(picked.map((p) => p.id)).toEqual([...picked.map((p) => p.id)].sort((a, b) => a - b));
+    }
+    expect(seen.has(3)).toBe(true);
+  });
+  it("イベント候補のない道を選ぶと、何も起きずに進む", () => {
+    for (const events of [[], [{ kind: "fishing" as const, weight: 0 }]]) {
+      const plan = planRoute(withRoutes, { id: 3, name: "空き地", description: "", events }, 0, ctx({ random: () => 0 }));
+      expect(plan).toMatchObject({ advance: true, loot: [], encounter: null, event: { type: "nothing", position: 1, route: "空き地" } });
     }
   });
   it("道がなければ何も起きない。あれば選ぶまで進まない", () => {

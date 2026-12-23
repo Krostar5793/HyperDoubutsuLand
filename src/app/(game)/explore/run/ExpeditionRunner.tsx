@@ -51,7 +51,7 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
   const enemiesOf = (list: { species_id: number; level: number }[]) => list.map((x) => `${sp(x.species_id)} Lv${x.level}`).join("、");
   switch (e.type) {
     case "nothing":
-      return t("log.nothing");
+      return e.route ? t("log.route_nothing", { route: e.route }) : t("log.nothing");
     case "choice":
       return t("log.choice");
     case "choice_offer":

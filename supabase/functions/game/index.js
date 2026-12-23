@@ -2246,7 +2246,7 @@ function lootOf(row, random) {
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
 }
 function usableRoutes(area) {
-  return (area.routes ?? []).filter((r) => r.events.some((e) => Number(e.weight) > 0));
+  return area.routes ?? [];
 }
 function pickRoutes(area, random) {
   const pool = usableRoutes(area);
@@ -2302,7 +2302,7 @@ function planRoute(area, route, position, ctx = {}) {
     const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }
-  return done({ type: "nothing", position: at }, []);
+  return done({ type: "nothing", position: at, route: route.name }, []);
 }
 function rollLoot(area, source, random) {
   const row = pickWeighted(area.loot.filter((l) => l.source === source), random);

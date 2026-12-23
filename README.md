@@ -776,7 +776,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
 4. 戦闘から逃げると、探索をあきらめます（`Expeditions.status = abandoned`、`Battles.status = fled`）。全滅と同じく拾ったものは消え、仲間になったモンスターは残ります。
 
 **選択イベント（分かれ道）**
-- 選択イベントのマス（`Area_Squares.choice_rate`）に着くと、エリアの道（`Area_Routes`）から `Areas.route_choices` 本（1〜4。イベント候補のある道だけ。足りなければあるだけ）をランダムに選んで見せ、プレイヤーが選ぶまで進みません。道が 1 本もなければ「何も起きない」になります。
+- 選択イベントのマス（`Area_Squares.choice_rate`）に着くと、エリアの道（`Area_Routes`）から `Areas.route_choices` 本（1〜4。足りなければあるだけ）をランダムに選んで見せ、プレイヤーが選ぶまで進みません。道が 1 本もなければ「何も起きない」になります。**イベント候補のない道**（出やすさがすべて 0 の道も）も出て、選ぶと「{道}を進んだ。…何も起きなかった。」で進みます（ハズレの道）。
   - 見せた道は `Expeditions.pending_choice`（`{at: そのときの position, routes: [道の id…]}`）に残すので、読み込み直しても同じ道が出ます（選び直しはできない）。選んだことが保存できてから消します。
   - 選んだ道の **イベント候補**（`Area_Routes.events`: `[{kind, weight}]`）から、重みでイベントが 1 つ決まります。
     | `kind` | 中身 |

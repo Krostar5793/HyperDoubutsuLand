@@ -124,7 +124,8 @@ export type FishFail = "early" | "late" | "snapped" | "escaped";
 export type RouteOption = { id: number; name: string; description: string };
 
 export type StepEvent =
-  | { type: "nothing" | "choice"; position: number }
+  /** route: 選択イベントで、イベント候補のない道を選んだ（何も起きない） */
+  | { type: "nothing" | "choice"; position: number; route?: string }
   /** 選択イベント: ルートを選んでもらう（記録には残さない。選ぶまでマスは進まない） */
   | { type: "choice_offer"; position: number; routes: RouteOption[] }
   /**
@@ -282,9 +283,9 @@ function lootOf(row: AreaEventLoot, random: () => number): LootGain {
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code!, quantity };
 }
 
-/** イベント候補のあるルート */
+/** 選択イベントで見せられるルート（イベント候補のない道も出る。選ぶと何も起きない） */
 export function usableRoutes(area: AreaConfig): AreaRoute[] {
-  return (area.routes ?? []).filter((r) => r.events.some((e) => Number(e.weight) > 0));
+  return area.routes ?? [];
 }
 
 /** 選択イベントで見せるルートを選ぶ（route_choices 本。足りなければあるだけ。順番はエリアエディタの並び） */
@@ -350,7 +351,8 @@ export function planRoute(area: AreaConfig, route: AreaRoute, position: number, 
     const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }
-  return done({ type: "nothing", position: at }, []);
+  // イベント候補のない道（出やすさがすべて 0 の道も）: 何も起きない
+  return done({ type: "nothing", position: at, route: route.name }, []);
 }
 
 export function rollLoot(
