@@ -456,8 +456,29 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
   );
   if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
   // パッシブ特技・装備の効果は今の定義で（対戦と同じ）
-  const snapshot = await refreshArenaSnapshot(supabase, party.snapshot as unknown as ArenaSnapshotFighter[]);
+  const raw = party.snapshot as unknown as ArenaSnapshotFighter[];
+  const snapshot = await refreshArenaSnapshot(supabase, raw);
   const preview = (party.preview ?? []) as unknown as PreviewMember[];
+  // 装備の効果も今の定義で（名前・強化値は公開したときのもの）
+  const eqIds = [...new Set(raw.flatMap((f) => (f.build?.equipment ?? []).map((e) => e.equipmentId)))];
+  const eqDefs = eqIds.length
+    ? rows(await supabase.from("Equipments").select("id, name, image_path, growth_per_level, effects:Equipment_Effects(*)").in("id", eqIds))
+    : [];
+  const currentEquipment = (slot: number): PreviewEquipment | null | undefined => {
+    const build = raw.find((f) => f.slot === slot)?.build;
+    if (!build) return undefined;
+    const held = build.equipment[0];
+    const def = held && eqDefs.find((d) => d.id === held.equipmentId);
+    if (!held || !def) return null;
+    return {
+      name: def.name,
+      plus: held.plus,
+      imagePath: def.image_path,
+      effects: [...(def.effects ?? [])]
+        .sort((x, y) => x.sort_order - y.sort_order)
+        .map((x) => scaleEquipmentEffect({ ...(x as unknown as PassiveRow), skill_id: 0 }, held.plus, Number(def.growth_per_level))),
+    };
+  };
   const members: ArenaPartyMember[] = snapshot
     .map((f) => {
       const p = preview.find((x) => x.slot === f.slot);
@@ -468,7 +489,7 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
         rank: p?.rank ?? f.rank,
         imagePath: p?.imagePath ?? f.imagePath ?? null,
         size: p?.size ?? f.size ?? 1,
-        equipment: p ? p.equipment : undefined,
+        equipment: currentEquipment(f.slot) ?? (p ? p.equipment : undefined),
         level: f.level,
         stats: f.stats,
         skillIds: f.skillIds ?? [],

@@ -3742,8 +3742,24 @@ async function arenaPartyDetail(supabase, partyId) {
     await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot, preview, listed_at").eq("id", partyId).maybeSingle()
   );
   if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
-  const snapshot = await refreshArenaSnapshot(supabase, party.snapshot);
+  const raw = party.snapshot;
+  const snapshot = await refreshArenaSnapshot(supabase, raw);
   const preview = party.preview ?? [];
+  const eqIds = [...new Set(raw.flatMap((f) => (f.build?.equipment ?? []).map((e) => e.equipmentId)))];
+  const eqDefs = eqIds.length ? rows(await supabase.from("Equipments").select("id, name, image_path, growth_per_level, effects:Equipment_Effects(*)").in("id", eqIds)) : [];
+  const currentEquipment = (slot) => {
+    const build = raw.find((f) => f.slot === slot)?.build;
+    if (!build) return void 0;
+    const held = build.equipment[0];
+    const def = held && eqDefs.find((d) => d.id === held.equipmentId);
+    if (!held || !def) return null;
+    return {
+      name: def.name,
+      plus: held.plus,
+      imagePath: def.image_path,
+      effects: [...def.effects ?? []].sort((x, y) => x.sort_order - y.sort_order).map((x) => scaleEquipmentEffect({ ...x, skill_id: 0 }, held.plus, Number(def.growth_per_level)))
+    };
+  };
   const members = snapshot.map((f) => {
     const p = preview.find((x) => x.slot === f.slot);
     return {
@@ -3753,7 +3769,7 @@ async function arenaPartyDetail(supabase, partyId) {
       rank: p?.rank ?? f.rank,
       imagePath: p?.imagePath ?? f.imagePath ?? null,
       size: p?.size ?? f.size ?? 1,
-      equipment: p ? p.equipment : void 0,
+      equipment: currentEquipment(f.slot) ?? (p ? p.equipment : void 0),
       level: f.level,
       stats: f.stats,
       skillIds: f.skillIds ?? [],
