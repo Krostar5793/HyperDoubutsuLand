@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { normalizeCommands, runTurn, surrenderBattle, type BattleState, type Command } from "./battle";
-import { buildArenaBattle, buildArenaGhostBattle, buildArenaSnapshot } from "./battle-server";
+import { buildArenaBattle, buildArenaGhostBattle, buildArenaSnapshot, refreshArenaSnapshot, type ArenaSnapshotFighter } from "./battle-server";
 import type { FighterInput } from "./battle";
 import { check, one, rows } from "./db";
 import { scaleEquipmentEffect, type PassiveRow } from "./passives";
@@ -455,7 +455,8 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
     await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot, preview, listed_at").eq("id", partyId).maybeSingle(),
   );
   if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
-  const snapshot = party.snapshot as unknown as FighterInput[];
+  // パッシブ特技・装備の効果は今の定義で（対戦と同じ）
+  const snapshot = await refreshArenaSnapshot(supabase, party.snapshot as unknown as ArenaSnapshotFighter[]);
   const preview = (party.preview ?? []) as unknown as PreviewMember[];
   const members: ArenaPartyMember[] = snapshot
     .map((f) => {
@@ -504,7 +505,7 @@ export async function arenaChallenge(supabase: Admin, userId: string, partyId: n
   const mine = rows(await supabase.from("Arena_Party").select("slot").eq("owner_id", userId));
   if (!mine.some((r) => r.slot <= 4)) throw new Error("対戦用パーティのバトルメンバーを登録してください");
 
-  const state = await buildArenaGhostBattle(supabase, userId, party.snapshot as unknown as FighterInput[]);
+  const state = await buildArenaGhostBattle(supabase, userId, party.snapshot as unknown as ArenaSnapshotFighter[]);
   const [hostName, opponentName] = await Promise.all([displayName(supabase, userId), displayName(supabase, party.owner_id)]);
   const res = one(
     await supabase

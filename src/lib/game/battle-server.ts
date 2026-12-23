@@ -184,8 +184,10 @@ type Unit = {
   /** プレイヤーのモンスター（LP・合成のボーナス・個体の特技を使う）。探索の敵は null */
   monster: MonsterRow | null;
   isBoss?: boolean;
-  /** 図鑑の特技の代わりに使う特技（ボス） */
+  /** 図鑑の特技の代わりに使う特技（ボス・闘技場の公開パーティ） */
   skillIds?: number[];
+  /** いま身に着けている装備の代わりに使う装備（闘技場の公開パーティ） */
+  equipment?: { equipmentId: number; plus: number }[];
   hp?: number;
   mp?: number;
   /** パッシブ特技・装備のほかにかかる効果（探索に持っていった料理） */
@@ -198,7 +200,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
   // 使う特技とパッシブ特技（個体の特技が 1 つでもあれば、そちらを優先）。ほかの読み込みと同時に進める
   const unitSkillsP = loadUnitSkills(
     supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds })),
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds, equipment: u.equipment })),
   );
   const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
@@ -456,18 +458,77 @@ export async function buildArenaBattle(supabase: Admin, hostId: string, guestId:
   return assembleArena(supabase, host, guest, { ally: hostManual, enemy: guestManual });
 }
 
+/** 公開したパーティの 1 体。build は公開したときの育成状態（個体・特技・装備）で、対戦のたびにここから組み立て直す */
+export type ArenaSnapshotFighter = FighterInput & {
+  build?: { monster: MonsterRow; skillIds: number[]; equipment: { equipmentId: number; plus: number }[] };
+};
+
 /**
- * 保存したパーティを公開するときの、戦闘用のモンスター（相手側）。このときの状態のまま固定する
- * （あとで育てても・リリースしても、公開したパーティは変わらない）
+ * 保存したパーティを公開するときの、戦闘用のモンスター（相手側）。育成状態（レベル・LP・特技・装備）はこのときのまま固定する
+ * （あとで育てても・リリースしても、公開したパーティは変わらない）。
+ * パッシブ特技・装備の効果は固定せず、対戦のたびに今の定義で組み立て直す（refreshArenaSnapshot）
  */
-export async function buildArenaSnapshot(supabase: Admin, ownerId: string, slots: ArenaSlot[]): Promise<FighterInput[]> {
-  return arenaFighters(supabase, ownerId, slots, "enemy");
+export async function buildArenaSnapshot(supabase: Admin, ownerId: string, slots: ArenaSlot[]): Promise<ArenaSnapshotFighter[]> {
+  const fighters = await arenaFighters(supabase, ownerId, slots, "enemy");
+  const ids = fighters.flatMap((f) => (f.monsterId ? [f.monsterId] : []));
+  const [monsters, equipped] = ids.length
+    ? await Promise.all([
+        supabase.from("Player_Monsters").select("*").eq("owner_id", ownerId).in("id", ids),
+        supabase.from("Player_Equipments").select("monster_id, equipment_id, plus").in("monster_id", ids),
+      ])
+    : [{ data: [] as MonsterRow[], error: null }, { data: [] as { monster_id: string | null; equipment_id: number; plus: number }[], error: null }];
+  return fighters.map((f) => {
+    const monster = rows(monsters).find((m) => m.id === f.monsterId);
+    if (!monster) return f;
+    return {
+      ...f,
+      build: {
+        monster,
+        skillIds: [...f.skillIds, ...(f.passiveSkillIds ?? [])],
+        equipment: rows(equipped)
+          .filter((e) => e.monster_id === f.monsterId)
+          .map((e) => ({ equipmentId: e.equipment_id, plus: e.plus })),
+      },
+    };
+  });
+}
+
+/**
+ * 公開したパーティを、今のパッシブ特技・装備・種族の定義で組み立て直す（育成状態は公開したときのまま）。
+ * build のない古い公開パーティは、公開したときの値をそのまま使う
+ */
+export async function refreshArenaSnapshot(supabase: Admin, snapshot: ArenaSnapshotFighter[]): Promise<FighterInput[]> {
+  const units: Unit[] = snapshot.flatMap((f) =>
+    f.build
+      ? [
+          {
+            key: f.key,
+            side: "enemy" as const,
+            slot: f.slot,
+            speciesId: f.build.monster.species_id,
+            level: f.level,
+            monster: f.build.monster,
+            skillIds: f.build.skillIds,
+            equipment: f.build.equipment,
+          },
+        ]
+      : [],
+  );
+  const rebuilt = units.length ? await buildFighters(supabase, units) : [];
+  return snapshot.map((f) => {
+    const old: ArenaSnapshotFighter = { ...f };
+    delete old.build;
+    return rebuilt.find((r) => r.key === f.key) ?? old;
+  });
 }
 
 /** 公開されたパーティ（固定した相手）との対戦。ホスト（自分）は今の対戦用パーティ */
-export async function buildArenaGhostBattle(supabase: Admin, hostId: string, snapshot: FighterInput[]): Promise<BattleState> {
-  const host = await arenaFighters(supabase, hostId, await currentArenaSlots(supabase, hostId), "ally");
-  const foes = snapshot.map((f) => ({ ...f, side: "enemy" as const }));
+export async function buildArenaGhostBattle(supabase: Admin, hostId: string, snapshot: ArenaSnapshotFighter[]): Promise<BattleState> {
+  const [host, refreshed] = await Promise.all([
+    currentArenaSlots(supabase, hostId).then((s) => arenaFighters(supabase, hostId, s, "ally")),
+    refreshArenaSnapshot(supabase, snapshot),
+  ]);
+  const foes = refreshed.map((f) => ({ ...f, side: "enemy" as const }));
   // 相手（AI）は自動で入れ替える
   return assembleArena(supabase, host, foes, { ally: await manualReplaceOf(supabase, hostId) });
 }

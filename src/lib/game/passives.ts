@@ -419,8 +419,11 @@ type Client = SupabaseClient<Database>;
  */
 export async function loadUnitSkills(
   supabase: Client,
-  /** skillIds があれば、個体・図鑑の特技の代わりにそれを使う（ボスなど） */
-  units: { key: string; monsterId: string | null; speciesId: number; skillIds?: number[] }[],
+  /**
+   * skillIds があれば、個体・図鑑の特技の代わりにそれを使う（ボス・闘技場の公開パーティ）。
+   * equipment があれば、いま身に着けている装備の代わりにそれを使う（闘技場の公開パーティ。効果は今の定義）
+   */
+  units: { key: string; monsterId: string | null; speciesId: number; skillIds?: number[]; equipment?: { equipmentId: number; plus: number }[] }[],
 ): Promise<Map<string, { active: number[]; passive: number[]; passives: PassiveRow[] }>> {
   const monsterIds = [...new Set(units.flatMap((u) => (u.monsterId ? [u.monsterId] : [])))];
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
@@ -440,7 +443,8 @@ export async function loadUnitSkills(
     return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
   };
   const allIds = [...new Set(units.flatMap(idsOf))];
-  const [skills, passives, equipped] = await Promise.all([
+  const fixedEquipmentIds = [...new Set(units.flatMap((u) => (u.equipment ?? []).map((e) => e.equipmentId)))];
+  const [skills, passives, equipped, fixedEquipments] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
     allIds.length
       ? supabase
@@ -458,7 +462,17 @@ export async function loadUnitSkills(
           )
           .in("monster_id", monsterIds)
       : Promise.resolve({ data: [], error: null }),
+    // 決めた装備（効果は今の定義で読む）
+    fixedEquipmentIds.length
+      ? supabase
+          .from("Equipments")
+          .select(
+            "id, growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order)",
+          )
+          .in("id", fixedEquipmentIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
+  if (fixedEquipments.error) throw new Error(fixedEquipments.error.message);
   if (skills.error) throw new Error(skills.error.message);
   if (passives.error) throw new Error(passives.error.message);
   if (equipped.error) throw new Error(equipped.error.message);
@@ -470,6 +484,14 @@ export async function loadUnitSkills(
           .sort((a, b) => a.sort_order - b.sort_order)
           .map((x) => scaleEquipmentEffect({ ...x, skill_id: 0 }, e.plus, Number(e.equipment!.growth_per_level))),
       );
+  const fixedEquipmentOf = (list: { equipmentId: number; plus: number }[]): PassiveRow[] =>
+    list.flatMap((x) => {
+      const eq = (fixedEquipments.data ?? []).find((e) => e.id === x.equipmentId);
+      if (!eq) return [];
+      return [...(eq.effects ?? [])]
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map((e) => scaleEquipmentEffect({ ...e, skill_id: 0 }, x.plus, Number(eq.growth_per_level)));
+    });
   const isPassive = new Set((skills.data ?? []).filter((s) => s.category === "passive").map((s) => s.id));
   return new Map(
     units.map((u) => {
@@ -480,7 +502,10 @@ export async function loadUnitSkills(
         {
           active: ids.filter((id) => !isPassive.has(id)),
           passive,
-          passives: [...((passives.data ?? []).filter((p) => passive.includes(p.skill_id)) as PassiveRow[]), ...equipmentOf(u.monsterId)],
+          passives: [
+            ...((passives.data ?? []).filter((p) => passive.includes(p.skill_id)) as PassiveRow[]),
+            ...(u.equipment ? fixedEquipmentOf(u.equipment) : equipmentOf(u.monsterId)),
+          ],
         },
       ];
     }),

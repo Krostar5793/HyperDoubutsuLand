@@ -221,20 +221,31 @@ async function loadUnitSkills(supabase, units) {
     return mine.length ? mine : (species.data ?? []).filter((r) => r.species_id === u.speciesId).map((r) => r.skill_id);
   };
   const allIds = [...new Set(units.flatMap(idsOf))];
-  const [skills, passives, equipped] = await Promise.all([
+  const fixedEquipmentIds = [...new Set(units.flatMap((u) => (u.equipment ?? []).map((e) => e.equipmentId)))];
+  const [skills, passives, equipped, fixedEquipments] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
     allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
     // 身に着けている装備の効果（パッシブ特技の効果と同じように扱う）
     monsterIds.length ? supabase.from("Player_Equipments").select(
       "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order))"
-    ).in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null })
+    ).in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null }),
+    // 決めた装備（効果は今の定義で読む）
+    fixedEquipmentIds.length ? supabase.from("Equipments").select(
+      "id, growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order)"
+    ).in("id", fixedEquipmentIds) : Promise.resolve({ data: [], error: null })
   ]);
+  if (fixedEquipments.error) throw new Error(fixedEquipments.error.message);
   if (skills.error) throw new Error(skills.error.message);
   if (passives.error) throw new Error(passives.error.message);
   if (equipped.error) throw new Error(equipped.error.message);
   const equipmentOf = (monsterId) => (equipped.data ?? []).filter((e) => monsterId && e.monster_id === monsterId && e.equipment).flatMap(
     (e) => [...e.equipment.effects ?? []].sort((a, b) => a.sort_order - b.sort_order).map((x) => scaleEquipmentEffect({ ...x, skill_id: 0 }, e.plus, Number(e.equipment.growth_per_level)))
   );
+  const fixedEquipmentOf = (list) => list.flatMap((x) => {
+    const eq = (fixedEquipments.data ?? []).find((e) => e.id === x.equipmentId);
+    if (!eq) return [];
+    return [...eq.effects ?? []].sort((a, b) => a.sort_order - b.sort_order).map((e) => scaleEquipmentEffect({ ...e, skill_id: 0 }, x.plus, Number(eq.growth_per_level)));
+  });
   const isPassive = new Set((skills.data ?? []).filter((s) => s.category === "passive").map((s) => s.id));
   return new Map(
     units.map((u) => {
@@ -245,7 +256,10 @@ async function loadUnitSkills(supabase, units) {
         {
           active: ids.filter((id) => !isPassive.has(id)),
           passive,
-          passives: [...(passives.data ?? []).filter((p) => passive.includes(p.skill_id)), ...equipmentOf(u.monsterId)]
+          passives: [
+            ...(passives.data ?? []).filter((p) => passive.includes(p.skill_id)),
+            ...u.equipment ? fixedEquipmentOf(u.equipment) : equipmentOf(u.monsterId)
+          ]
         }
       ];
     })
@@ -2250,7 +2264,7 @@ async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
   const unitSkillsP = loadUnitSkills(
     supabase,
-    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds }))
+    units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds, equipment: u.equipment }))
   );
   const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
@@ -2438,11 +2452,53 @@ async function buildArenaBattle(supabase, hostId, guestId) {
   return assembleArena(supabase, host, guest, { ally: hostManual, enemy: guestManual });
 }
 async function buildArenaSnapshot(supabase, ownerId, slots) {
-  return arenaFighters(supabase, ownerId, slots, "enemy");
+  const fighters = await arenaFighters(supabase, ownerId, slots, "enemy");
+  const ids = fighters.flatMap((f) => f.monsterId ? [f.monsterId] : []);
+  const [monsters, equipped] = ids.length ? await Promise.all([
+    supabase.from("Player_Monsters").select("*").eq("owner_id", ownerId).in("id", ids),
+    supabase.from("Player_Equipments").select("monster_id, equipment_id, plus").in("monster_id", ids)
+  ]) : [{ data: [], error: null }, { data: [], error: null }];
+  return fighters.map((f) => {
+    const monster = rows(monsters).find((m) => m.id === f.monsterId);
+    if (!monster) return f;
+    return {
+      ...f,
+      build: {
+        monster,
+        skillIds: [...f.skillIds, ...f.passiveSkillIds ?? []],
+        equipment: rows(equipped).filter((e) => e.monster_id === f.monsterId).map((e) => ({ equipmentId: e.equipment_id, plus: e.plus }))
+      }
+    };
+  });
+}
+async function refreshArenaSnapshot(supabase, snapshot) {
+  const units = snapshot.flatMap(
+    (f) => f.build ? [
+      {
+        key: f.key,
+        side: "enemy",
+        slot: f.slot,
+        speciesId: f.build.monster.species_id,
+        level: f.level,
+        monster: f.build.monster,
+        skillIds: f.build.skillIds,
+        equipment: f.build.equipment
+      }
+    ] : []
+  );
+  const rebuilt = units.length ? await buildFighters(supabase, units) : [];
+  return snapshot.map((f) => {
+    const old = { ...f };
+    delete old.build;
+    return rebuilt.find((r) => r.key === f.key) ?? old;
+  });
 }
 async function buildArenaGhostBattle(supabase, hostId, snapshot) {
-  const host = await arenaFighters(supabase, hostId, await currentArenaSlots(supabase, hostId), "ally");
-  const foes = snapshot.map((f) => ({ ...f, side: "enemy" }));
+  const [host, refreshed] = await Promise.all([
+    currentArenaSlots(supabase, hostId).then((s) => arenaFighters(supabase, hostId, s, "ally")),
+    refreshArenaSnapshot(supabase, snapshot)
+  ]);
+  const foes = refreshed.map((f) => ({ ...f, side: "enemy" }));
   return assembleArena(supabase, host, foes, { ally: await manualReplaceOf(supabase, hostId) });
 }
 async function submitBattleTurn(supabase, userId, battleId, commands, random = Math.random) {
@@ -3686,7 +3742,7 @@ async function arenaPartyDetail(supabase, partyId) {
     await supabase.from("Arena_Saved_Parties").select("id, owner_id, name, listed, snapshot, preview, listed_at").eq("id", partyId).maybeSingle()
   );
   if (!party?.listed || !party.snapshot) throw new Error("そのパーティは公開されていません");
-  const snapshot = party.snapshot;
+  const snapshot = await refreshArenaSnapshot(supabase, party.snapshot);
   const preview = party.preview ?? [];
   const members = snapshot.map((f) => {
     const p = preview.find((x) => x.slot === f.slot);

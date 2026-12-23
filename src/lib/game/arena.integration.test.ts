@@ -162,6 +162,39 @@ run("闘技場（結合テスト）", () => {
     await db.from("Arena_Shop_Items").delete().eq("id", shop);
   });
 
+  it("公開したパーティ: 育成状態（特技・装備）は公開したときのまま、パッシブ特技・装備の効果は対戦のたびに今の定義で", async () => {
+    const mon = (await db.from("Arena_Party").select("monster_id").eq("owner_id", guest).eq("slot", 1).single()).data!.monster_id;
+    // パッシブ特技（防御 +100）と装備（素早さ +50）を付けて公開する
+    const skill = (await db.from("Skills").insert({ name: `闘技場テストのパッシブ${Date.now()}`, category: "passive" }).select("id").single()).data!.id;
+    const passive = (await db.from("Skill_Passives").insert({ skill_id: skill, effect_type: "stat", stat: "def", mode: "fixed", value: 100 }).select("id").single()).data!.id;
+    await db.from("Monster_Skills").delete().eq("monster_id", mon);
+    expect((await db.from("Monster_Skills").insert({ monster_id: mon, slot: 1, skill_id: skill })).error).toBeNull();
+    const eq = (await db.from("Equipments").insert({ name: `闘技場テストの装備${Date.now()}` }).select("id").single()).data!.id;
+    const effect = (await db.from("Equipment_Effects").insert({ equipment_id: eq, effect_type: "stat", stat: "spd", mode: "fixed", value: 50 }).select("id").single()).data!.id;
+    const held = (await db.from("Player_Equipments").insert({ owner_id: guest, equipment_id: eq, monster_id: mon }).select("id").single()).data!.id;
+    const { partyId } = await arenaSaveParty(db, guest, null, "定義が変わる");
+    await arenaPublish(db, guest, partyId, true);
+
+    const enemyB1 = async () => {
+      const { matchId } = await arenaChallenge(db, host, partyId);
+      const f = (await match(matchId)).state as unknown as BattleState;
+      await arenaSurrender(db, host, matchId);
+      return f.fighters.find((x) => x.key === "b1")!;
+    };
+    const before = await enemyB1();
+
+    // 定義を変える（防御 +300・素早さ +80）。個体のほうは特技を忘れて装備も外す（公開したパーティには関係ない）
+    await db.from("Skill_Passives").update({ value: 300 }).eq("id", passive);
+    await db.from("Equipment_Effects").update({ value: 80 }).eq("id", effect);
+    await db.from("Monster_Skills").delete().eq("monster_id", mon);
+    await db.from("Player_Equipments").update({ monster_id: null }).eq("id", held);
+
+    const after = await enemyB1();
+    expect(after.stats.def - before.stats.def).toBe(200);
+    expect(after.stats.spd - before.stats.spd).toBe(30);
+    expect(after.passiveSkillIds).toEqual([skill]);
+  });
+
   it("保存は ARENA_SAVED_LIMIT 件まで。上書きすると並びが変わる", async () => {
     const { partyId } = await arenaSaveParty(db, host, null, "1");
     await arenaSaveParty(db, host, partyId, "");
