@@ -2152,8 +2152,11 @@ function rollHouseEnemies(area, random) {
   }
   return enemies;
 }
-function rollEventLoot(area, kind, random) {
-  const row = pickWeighted((area.eventLoot ?? []).filter((l) => l.kind === kind), random);
+function rollEventLoot(area, kind, random, routeId = null) {
+  const row = pickWeighted(
+    (area.eventLoot ?? []).filter((l) => l.kind === kind && (kind === "special_chest" || l.route_id === routeId)),
+    random
+  );
   if (!row) return null;
   const quantity = randomInt(row.min_quantity, row.max_quantity, random);
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code, quantity };
@@ -2198,7 +2201,7 @@ function planRoute(area, route, position, ctx = {}) {
   }
   if (kind === "fishing" || kind === "gathering") {
     const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
-    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random);
+    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }
   return done({ type: "nothing", position: at }, []);
@@ -2893,7 +2896,7 @@ async function loadAreaConfig(supabase, areaId) {
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
-    supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId)
+    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId)
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");

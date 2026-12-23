@@ -3,10 +3,11 @@
 import { MonsterImage } from "@/components/MonsterImage";
 import { ROUTE_EVENT_KINDS, type RouteEventKind } from "@/lib/game/explore";
 import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
-import type { ChoicePayload } from "../actions";
+import type { ChoiceLoot, ChoicePayload } from "../actions";
 
 type Species = { id: number; name: string; rank: string | null; image_path: string | null; size: number | null };
-type LootKind = ChoicePayload["loot"][number]["kind"];
+type LootKind = ChoiceLoot["kind"];
+type Currency = { code: string; name: string; short_name: string };
 
 export const ROUTE_EVENT_NAMES: Record<RouteEventKind, string> = {
   special_chest: "特別な宝箱",
@@ -15,10 +16,10 @@ export const ROUTE_EVENT_NAMES: Record<RouteEventKind, string> = {
   gathering: "採取",
 };
 
-const LOOT_SECTIONS: { kind: LootKind; title: string; note: string }[] = [
-  { kind: "special_chest", title: "特別な宝箱の中身の候補", note: "「特別な宝箱」と、モンスターハウスに勝ったときの宝箱の中身。ふつうの宝箱と同じく、クリアしたときだけ受け取れます" },
-  { kind: "fishing", title: "釣りの候補", note: "釣れるもの（いまは採取と同じく確率で決まります。ミニゲームはあとで）" },
-  { kind: "gathering", title: "採取の候補", note: "採取で手に入るもの" },
+/** 道ごとの候補（釣り・採取） */
+const ROUTE_LOOT: { kind: "fishing" | "gathering"; title: string }[] = [
+  { kind: "fishing", title: "この道で釣れるもの（いまは確率で決まります。ミニゲームはあとで）" },
+  { kind: "gathering", title: "この道で採取できるもの" },
 ];
 
 const pct = (w: number, total: number) => (total > 0 ? `${Math.round((w / total) * 1000) / 10}%` : "-");
@@ -30,14 +31,20 @@ export function choiceProblems(choice: ChoicePayload, hasChoiceSquares: boolean)
   if (hasChoiceSquares && usable.length === 0) problems.push("選択イベントのマスがありますが、イベント候補のある道がありません");
   if (choice.routes.some((r) => !r.name.trim())) problems.push("選択イベント: 名前のない道があります");
   const used = new Set(choice.routes.flatMap((r) => r.events.map((e) => e.kind)));
-  const lootOf = (k: LootKind) => choice.loot.filter((l) => l.kind === k);
   if (used.has("monster_house") && choice.encounters.length === 0) problems.push("選択イベント: モンスターハウスの敵が登録されていません");
-  if ((used.has("special_chest") || used.has("monster_house")) && lootOf("special_chest").length === 0) problems.push("選択イベント: 特別な宝箱の中身の候補がありません");
-  if (used.has("fishing") && lootOf("fishing").length === 0) problems.push("選択イベント: 釣りの候補がありません");
-  if (used.has("gathering") && lootOf("gathering").length === 0) problems.push("選択イベント: 採取の候補がありません");
+  if ((used.has("special_chest") || used.has("monster_house")) && choice.loot.length === 0) problems.push("選択イベント: 特別な宝箱の中身の候補がありません");
+  for (const r of choice.routes) {
+    for (const { kind, label } of [
+      { kind: "fishing", label: "釣れるもの" },
+      { kind: "gathering", label: "採取できるもの" },
+    ] as const) {
+      if (r.events.some((e) => e.kind === kind) && !r.loot.some((l) => l.kind === kind)) problems.push(`選択イベント: 道「${r.name}」の${label}がありません`);
+    }
+  }
   if (choice.encounters.some((e) => e.min_level > e.max_level)) problems.push("モンスターハウス: レベルの最小が最大より大きいものがあります");
-  if (choice.loot.some((l) => l.min_quantity > l.max_quantity)) problems.push("選択イベント: 個数の最小が最大より大きい候補があります");
-  if (choice.loot.some((l) => !l.item_id && !l.currency_code)) problems.push("選択イベント: 中身が選ばれていない候補があります");
+  const allLoot = [...choice.loot, ...choice.routes.flatMap((r) => r.loot)];
+  if (allLoot.some((l) => l.min_quantity > l.max_quantity)) problems.push("選択イベント: 個数の最小が最大より大きい候補があります");
+  if (allLoot.some((l) => !l.item_id && !l.currency_code)) problems.push("選択イベント: 中身が選ばれていない候補があります");
   return problems;
 }
 
@@ -153,11 +160,26 @@ export function ChoiceEventsEditor({
                   ＋ 候補
                 </button>
               </div>
+              {ROUTE_LOOT.filter(({ kind }) => r.events.some((e) => e.kind === kind)).map(({ kind, title }) => (
+                <div key={kind} className="rounded bg-black/[0.03] p-2 dark:bg-white/5">
+                  <p className="text-xs font-semibold">{title}</p>
+                  <LootTable
+                    kind={kind}
+                    list={r.loot}
+                    setList={(fn) => setRoute(i, { loot: fn(r.loot) })}
+                    items={items}
+                    currencies={currencies}
+                  />
+                </div>
+              ))}
+              {r.loot.some((l) => !r.events.some((e) => e.kind === l.kind)) && (
+                <p className="text-xs text-amber-700 dark:text-amber-400">イベント候補にない釣り・採取の候補は使われません（保存すると消えます）</p>
+              )}
             </div>
           );
         })}
         <button
-          onClick={() => onChange((c) => ({ ...c, routes: [...c.routes, { name: `道 ${c.routes.length + 1}`, description: "", events: [{ kind: "gathering", weight: 1 }] }] }))}
+          onClick={() => onChange((c) => ({ ...c, routes: [...c.routes, { name: `道 ${c.routes.length + 1}`, description: "", events: [{ kind: "gathering", weight: 1 }], loot: [] }] }))}
           className="rounded border px-3 py-1"
         >
           ＋ 道を追加
@@ -225,84 +247,103 @@ export function ChoiceEventsEditor({
         </button>
       </div>
 
-      {/* ---------------- 特別な宝箱・釣り・採取の中身 ---------------- */}
-      {LOOT_SECTIONS.map(({ kind, title, note }) => {
-        const rows = value.loot.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === kind);
-        const total = rows.reduce((s, { l }) => s + l.weight, 0);
-        const setLoot = (i: number, patch: Partial<ChoicePayload["loot"][number]>) =>
-          onChange((c) => ({ ...c, loot: c.loot.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
-        return (
-          <div key={kind} className="space-y-2">
-            <h3 className="font-semibold">{title}</h3>
-            <p className="text-xs opacity-70">{note}</p>
-            <table className="w-full">
-              <thead className="text-left text-xs opacity-70">
-                <tr>
-                  <th className="py-1">中身</th>
-                  <th>出やすさ（比率）</th>
-                  <th>確率</th>
-                  <th>個数・額</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(({ l, i }) => (
-                  <tr key={i} className="border-t border-black/5 dark:border-white/10">
-                    <td className="py-1">
-                      <select
-                        value={l.item_id ? `item:${l.item_id}` : l.currency_code ? `cur:${l.currency_code}` : ""}
-                        onChange={(ev) => {
-                          const [k, v] = ev.target.value.split(":");
-                          setLoot(i, k === "item" ? { item_id: Number(v), currency_code: null } : { item_id: null, currency_code: v });
-                        }}
-                        className={input}
-                      >
-                        <option value="">選んでください</option>
-                        <optgroup label="アイテム">
-                          {items.map((it) => (
-                            <option key={it.id} value={`item:${it.id}`}>
-                              {it.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="通貨">
-                          {currencies.map((c) => (
-                            <option key={c.code} value={`cur:${c.code}`}>
-                              {c.name}（{c.short_name}）
-                            </option>
-                          ))}
-                        </optgroup>
-                      </select>
-                    </td>
-                    <td>{num(l.weight, (v) => setLoot(i, { weight: Math.max(0.1, v) }))}</td>
-                    <td className="tabular-nums">{pct(l.weight, total)}</td>
-                    <td>
-                      {num(l.min_quantity, (v) => setLoot(i, { min_quantity: Math.max(1, v) }), "w-20", 1)}〜
-                      {num(l.max_quantity, (v) => setLoot(i, { max_quantity: Math.max(1, v) }), "w-20", 1)}
-                    </td>
-                    <td className="text-right">
-                      <button onClick={() => onChange((c) => ({ ...c, loot: c.loot.filter((_, j) => j !== i) }))} className="text-red-600 underline">
-                        削除
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button
-              onClick={() =>
-                onChange((c) => ({
-                  ...c,
-                  loot: [...c.loot, { kind, item_id: items[0]?.id ?? null, currency_code: items[0] ? null : "perica", weight: 1, min_quantity: 1, max_quantity: 1 }],
-                }))
-              }
-              className="rounded border px-3 py-1"
-            >
-              ＋ 候補を追加
-            </button>
-          </div>
-        );
-      })}
+      {/* ---------------- 特別な宝箱の中身 ---------------- */}
+      <div className="space-y-2">
+        <h3 className="font-semibold">特別な宝箱の中身の候補</h3>
+        <p className="text-xs opacity-70">
+          「特別な宝箱」と、モンスターハウスに勝ったときの宝箱の中身（エリアで共通）。ふつうの宝箱と同じく、クリアしたときだけ受け取れます。釣り・採取の候補は、それぞれの道で設定します
+        </p>
+        <LootTable kind="special_chest" list={value.loot} setList={(fn) => onChange((c) => ({ ...c, loot: fn(c.loot) }))} items={items} currencies={currencies} />
+      </div>
     </section>
+  );
+}
+
+/** 中身の候補の表（list のうち kind のものを編集する） */
+function LootTable({
+  kind,
+  list,
+  setList,
+  items,
+  currencies,
+}: {
+  kind: LootKind;
+  list: ChoiceLoot[];
+  setList: (fn: (l: ChoiceLoot[]) => ChoiceLoot[]) => void;
+  items: { id: number; name: string }[];
+  currencies: Currency[];
+}) {
+  const input = "rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20";
+  const num = (v: number, set: (n: number) => void, w = "w-20", min = 0) => (
+    <input type="number" min={min} value={v} onChange={(e) => set(Number(e.target.value) || 0)} className={`${input} ${w}`} />
+  );
+  const rows = list.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === kind);
+  const total = rows.reduce((s, { l }) => s + l.weight, 0);
+  const setLoot = (i: number, patch: Partial<ChoiceLoot>) => setList((ls) => ls.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <div className="space-y-1">
+      {rows.length > 0 && (
+        <table className="w-full">
+          <thead className="text-left text-xs opacity-70">
+            <tr>
+              <th className="py-1">中身</th>
+              <th>出やすさ（比率）</th>
+              <th>確率</th>
+              <th>個数・額</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ l, i }) => (
+              <tr key={i} className="border-t border-black/5 dark:border-white/10">
+                <td className="py-1">
+                  <select
+                    value={l.item_id ? `item:${l.item_id}` : l.currency_code ? `cur:${l.currency_code}` : ""}
+                    onChange={(ev) => {
+                      const [k, v] = ev.target.value.split(":");
+                      setLoot(i, k === "item" ? { item_id: Number(v), currency_code: null } : { item_id: null, currency_code: v });
+                    }}
+                    className={input}
+                  >
+                    <option value="">選んでください</option>
+                    <optgroup label="アイテム">
+                      {items.map((it) => (
+                        <option key={it.id} value={`item:${it.id}`}>
+                          {it.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="通貨">
+                      {currencies.map((c) => (
+                        <option key={c.code} value={`cur:${c.code}`}>
+                          {c.name}（{c.short_name}）
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </td>
+                <td>{num(l.weight, (v) => setLoot(i, { weight: Math.max(0.1, v) }))}</td>
+                <td className="tabular-nums">{pct(l.weight, total)}</td>
+                <td>
+                  {num(l.min_quantity, (v) => setLoot(i, { min_quantity: Math.max(1, v) }), "w-20", 1)}〜
+                  {num(l.max_quantity, (v) => setLoot(i, { max_quantity: Math.max(1, v) }), "w-20", 1)}
+                </td>
+                <td className="text-right">
+                  <button onClick={() => setList((ls) => ls.filter((_, j) => j !== i))} className="text-red-600 underline">
+                    削除
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button
+        onClick={() => setList((ls) => [...ls, { kind, item_id: items[0]?.id ?? null, currency_code: items[0] ? null : "perica", weight: 1, min_quantity: 1, max_quantity: 1 }])}
+        className="rounded border px-3 py-1 text-xs"
+      >
+        ＋ 候補を追加
+      </button>
+    </div>
   );
 }

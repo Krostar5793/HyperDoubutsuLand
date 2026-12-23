@@ -461,9 +461,11 @@ run("探索と戦闘（結合テスト）", () => {
     const route = (name: string) => routes.find((r) => r.name === name)!.id;
     ok(await db.from("Area_Event_Encounters").insert({ area_id: area, species_id: slime, weight: 1, min_level: 2, max_level: 2 }));
     ok(await db.from("Area_Event_Loot").insert([
-      { area_id: area, kind: "gathering", item_id: item, weight: 1, min_quantity: 3, max_quantity: 3 },
+      { area_id: area, route_id: route("森の小道"), kind: "gathering", item_id: item, weight: 1, min_quantity: 3, max_quantity: 3 },
       { area_id: area, kind: "special_chest", currency_code: "perica", weight: 1, min_quantity: 777, max_quantity: 777 },
     ]));
+    // 釣り・採取の候補は道ごと（特別な宝箱だけエリアごと）
+    expect((await db.from("Area_Event_Loot").insert({ area_id: area, kind: "gathering", item_id: item, weight: 1, min_quantity: 1, max_quantity: 1 })).error).not.toBeNull();
 
     const { expeditionId } = await startExpedition(db, userId, area);
     const offer = await advanceExpedition(db, userId, expeditionId, { random: always });

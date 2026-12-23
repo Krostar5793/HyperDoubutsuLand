@@ -43,7 +43,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
-    supabase.from("Area_Event_Loot").select("kind, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
+    supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
   ]);
   const area = one(areaRow);
   if (!area.is_active && !area.is_tutorial) throw new Error("このエリアは現在探索できません");

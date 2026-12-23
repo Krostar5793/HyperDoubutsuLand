@@ -143,7 +143,10 @@ describe("選択イベント", () => {
       { id: 3, name: "空き地", description: "", events: [] },
       { id: 4, name: "洞窟", description: "", events: [{ kind: "monster_house", weight: 1 }] },
     ],
-    eventLoot: [{ kind: "fishing", item_id: 5, currency_code: null, weight: 1, min_quantity: 1, max_quantity: 1 }],
+    eventLoot: [
+      { kind: "fishing", route_id: 1, item_id: 5, currency_code: null, weight: 1, min_quantity: 1, max_quantity: 1 },
+      { kind: "fishing", route_id: 9, item_id: 6, currency_code: null, weight: 100, min_quantity: 1, max_quantity: 1 },
+    ],
     fishingMissRate: 30,
   };
   it("イベント候補のある道から route_choices 本（重ならず、エディタの並び順）", () => {
@@ -166,6 +169,14 @@ describe("選択イベント", () => {
     // 2 回目の乱数が外れの判定（0.29 → 29% < 30% で外れ）
     expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.29) })).event).toMatchObject({ kind: "fishing", gain: null });
     expect(planRoute(withRoutes, river, 0, ctx({ random: seq(0, 0.3, 0) })).event).toMatchObject({ kind: "fishing", gain: { item_id: 5, quantity: 1 } });
+  });
+  it("釣り・採取はその道の候補だけから選ぶ", () => {
+    for (const r of [0, 0.5, 0.99]) {
+      expect(planRoute({ ...withRoutes, fishingMissRate: 0 }, withRoutes.routes![0], 0, ctx({ random: seq(0, 0.5, r) })).event).toMatchObject({ gain: { item_id: 5 } });
+    }
+    // 候補のない道では何も取れない
+    const other = { id: 7, name: "別の川", description: "", events: [{ kind: "fishing" as const, weight: 1 }] };
+    expect(planRoute({ ...withRoutes, fishingMissRate: 0 }, other, 0, ctx({ random: () => 0 })).event).toMatchObject({ kind: "fishing", gain: null });
   });
   it("モンスターハウスの敵がいなければ、特別な宝箱だけ", () => {
     const plan = planRoute(withRoutes, withRoutes.routes![3], 0, ctx({ random: () => 0 }));

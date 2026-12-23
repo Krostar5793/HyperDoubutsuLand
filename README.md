@@ -783,11 +783,11 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
     | --- | --- |
     | `special_chest` | **特別な宝箱**。中身は `Area_Event_Loot`（`kind = special_chest`）から。ふつうの宝箱と同じく、中身を隠して持ち歩き、クリアしたときだけ開けられる（`Treasure_Chests.special = true`。紫の箱で「特別な宝箱」と出る） |
     | `monster_house` | **モンスターハウス**。敵は `Area_Event_Encounters` から、サイズの合計が 4 になるまで（最大 4 体）詰める。勝つと特別な宝箱が 1 つ手に入る（`BattleState.house`。中身は戦闘の終わりに決める）。仲間になる判定・経験値はふつうの戦闘と同じ。敵が登録されていなければ特別な宝箱だけ |
-    | `fishing` | **釣り**。`Area_Event_Loot`（`kind = fishing`）から 1 つ。`Areas.fishing_miss_rate` %の確率で何も釣れない（**ミニゲームはまだ**。今は採取と同じく確率だけ） |
-    | `gathering` | **採取**。`Area_Event_Loot`（`kind = gathering`）から 1 つ。`Areas.gathering_miss_rate` %の確率で何も取れない |
+    | `fishing` | **釣り**。その道の候補（`Area_Event_Loot` の `kind = fishing`、`route_id` = その道）から 1 つ。`Areas.fishing_miss_rate` %の確率で何も釣れない（**ミニゲームはまだ**。今は採取と同じく確率だけ） |
+    | `gathering` | **採取**。その道の候補（`Area_Event_Loot` の `kind = gathering`、`route_id` = その道）から 1 つ。`Areas.gathering_miss_rate` %の確率で何も取れない |
   - 釣り・採取で手に入れたものは落とし物と同じ扱い（引き返しても受け取れ、全滅・逃げると消える）。ペリーカにはパッシブ特技・料理のペリーカの倍率がかかります。
   - 探索スキップでは、見せた道からランダムに選びます（モンスターハウスも勝ちになり、特別な宝箱がもらえる）。
-- 設定はエリアエディタの「選択イベント（分かれ道）」で、道（名前・説明・イベント候補と出やすさ・並び順）、一度に見せる道の数、モンスターハウスの敵、特別な宝箱 / 釣り / 採取の候補、釣り・採取の外れの確率を編集します（`save_area_routes`）。使っているイベントの候補がないときは保存できません。
+- 設定はエリアエディタの「選択イベント（分かれ道）」で、道（名前・説明・イベント候補と出やすさ・並び順）、一度に見せる道の数、モンスターハウスの敵、特別な宝箱の候補（エリアで共通）、釣り・採取の外れの確率を編集します。**釣り・採取の候補は道ごと**で、その道のイベント候補に釣り・採取を入れると、道のカードに候補の表が出ます（イベント候補から外した釣り・採取の候補は、保存すると消えます）（`save_area_routes`）。使っているイベントの候補がないときは保存できません。
 - 特別な宝箱の絵は、アイテムエディタの「宝箱のアイコン」で登録できます（なければ紫と金の仮の絵）。
 - 処理は `src/lib/game/explore.ts`（`pickRoutes`・`planRoute`）と `expedition.ts`（`advanceExpedition`・`chooseRoute`）。Edge Function の `choose_route` で道を選びます。
 

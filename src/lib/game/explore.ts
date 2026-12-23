@@ -52,9 +52,11 @@ export const ROUTE_EVENT_KINDS: RouteEventKind[] = ["special_chest", "monster_ho
 /** 選択イベントのルート（エリアエディタで設定。Area_Routes） */
 export type AreaRoute = { id: number; name: string; description: string; events: { kind: RouteEventKind; weight: number }[] };
 
-/** 特別な宝箱・釣り・採取の中身の候補（Area_Event_Loot） */
+/** 特別な宝箱（エリアごと）・釣りと採取（道ごと。route_id）の中身の候補（Area_Event_Loot） */
 export type AreaEventLoot = {
   kind: "special_chest" | "fishing" | "gathering";
+  /** 釣り・採取の候補の道（特別な宝箱は null） */
+  route_id?: number | null;
   item_id: number | null;
   currency_code: string | null;
   weight: number;
@@ -237,9 +239,12 @@ export function rollHouseEnemies(area: AreaConfig, random: () => number): Enemy[
   return enemies;
 }
 
-/** 特別な宝箱・釣り・採取の中身を 1 つ選ぶ */
-export function rollEventLoot(area: AreaConfig, kind: AreaEventLoot["kind"], random: () => number): LootGain | null {
-  const row = pickWeighted((area.eventLoot ?? []).filter((l) => l.kind === kind), random);
+/** 特別な宝箱・釣り・採取の中身を 1 つ選ぶ（釣り・採取は routeId の道の候補から） */
+export function rollEventLoot(area: AreaConfig, kind: AreaEventLoot["kind"], random: () => number, routeId: number | null = null): LootGain | null {
+  const row = pickWeighted(
+    (area.eventLoot ?? []).filter((l) => l.kind === kind && (kind === "special_chest" || l.route_id === routeId)),
+    random,
+  );
   if (!row) return null;
   const quantity = randomInt(row.min_quantity, row.max_quantity, random);
   return row.item_id !== null ? { item_id: row.item_id, quantity } : { currency_code: row.currency_code!, quantity };
@@ -295,7 +300,7 @@ export function planRoute(area: AreaConfig, route: AreaRoute, position: number, 
   }
   if (kind === "fishing" || kind === "gathering") {
     const miss = Number(kind === "fishing" ? area.fishingMissRate : area.gatheringMissRate) || 0;
-    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random);
+    const gain = random() * 100 < miss ? null : rollEventLoot(area, kind, random, route.id);
     return done({ type: "route", position: at, route: route.name, kind, gain }, gain ? [gain] : []);
   }
   return done({ type: "nothing", position: at }, []);

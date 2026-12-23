@@ -15,7 +15,7 @@ function AreaEditorContent() {
         supabase
           .from("Areas")
           .select(
-            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines), routes:Area_Routes(sort_order, name, description, events), eventEncounters:Area_Event_Encounters(species_id, weight, min_level, max_level), eventLoot:Area_Event_Loot(kind, item_id, currency_code, weight, min_quantity, max_quantity)",
+            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines), routes:Area_Routes(id, sort_order, name, description, events), eventEncounters:Area_Event_Encounters(species_id, weight, min_level, max_level), eventLoot:Area_Event_Loot(kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity)",
           )
           .eq("id", areaId)
           .maybeSingle(),
@@ -85,9 +85,14 @@ function AreaEditorContent() {
                   name: r.name,
                   description: r.description,
                   events: (Array.isArray(r.events) ? (r.events as { kind: RouteEventKind; weight: number }[]) : []).map((e) => ({ kind: e.kind, weight: Number(e.weight) })),
+                  loot: (area.eventLoot ?? [])
+                    .filter((l) => l.route_id === r.id)
+                    .map((l) => ({ kind: l.kind as "fishing" | "gathering", item_id: l.item_id, currency_code: l.currency_code, weight: Number(l.weight), min_quantity: l.min_quantity, max_quantity: l.max_quantity })),
                 })),
               encounters: (area.eventEncounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
-              loot: (area.eventLoot ?? []).map((l) => ({ ...l, kind: l.kind as "special_chest" | "fishing" | "gathering", weight: Number(l.weight) })),
+              loot: (area.eventLoot ?? [])
+                .filter((l) => l.kind === "special_chest")
+                .map((l) => ({ kind: "special_chest" as const, item_id: l.item_id, currency_code: l.currency_code, weight: Number(l.weight), min_quantity: l.min_quantity, max_quantity: l.max_quantity })),
             },
             scenes: areaScenes.map((x) => ({ ...x, timing: x.timing as "start" | "square" | "boss" | "clear" })),
           }}

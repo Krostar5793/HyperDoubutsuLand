@@ -8,18 +8,22 @@ export const areaEditPath = (id: number) => `/admin/areas/edit?id=${id}`;
 /** 選択イベント（分かれ道）の設定（save_area_routes） */
 export type ChoicePayload = {
   settings: { route_choices: number; fishing_miss_rate: number; gathering_miss_rate: number };
-  routes: { name: string; description: string; events: { kind: RouteEventKind; weight: number }[] }[];
+  /** loot: その道の釣り・採取の候補 */
+  routes: { name: string; description: string; events: { kind: RouteEventKind; weight: number }[]; loot: ChoiceLoot[] }[];
   /** モンスターハウスの敵 */
   encounters: { species_id: number; weight: number; min_level: number; max_level: number }[];
-  /** 特別な宝箱・釣り・採取の中身 */
-  loot: {
-    kind: "special_chest" | "fishing" | "gathering";
-    item_id: number | null;
-    currency_code: string | null;
-    weight: number;
-    min_quantity: number;
-    max_quantity: number;
-  }[];
+  /** 特別な宝箱の中身（kind = special_chest。エリアごと） */
+  loot: ChoiceLoot[];
+};
+
+/** 特別な宝箱・釣り・採取の中身の候補 */
+export type ChoiceLoot = {
+  kind: "special_chest" | "fishing" | "gathering";
+  item_id: number | null;
+  currency_code: string | null;
+  weight: number;
+  min_quantity: number;
+  max_quantity: number;
 };
 
 export type AreaPayload = {
@@ -82,7 +86,8 @@ export async function saveAreaAction(id: number | null, payload: AreaPayload): P
     const res = await createClient().rpc("save_area_routes", {
       p_area_id: data as number,
       p_settings: payload.choice.settings as never,
-      p_routes: payload.choice.routes as never,
+      // イベント候補にない釣り・採取の候補は保存しない
+      p_routes: payload.choice.routes.map((r) => ({ ...r, loot: r.loot.filter((l) => r.events.some((e) => e.kind === l.kind)) })) as never,
       p_encounters: payload.choice.encounters as never,
       p_loot: payload.choice.loot as never,
     });

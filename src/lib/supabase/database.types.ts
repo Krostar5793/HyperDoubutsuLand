@@ -103,14 +103,14 @@ isOneToOne: false
                   ]
                 },"Area_Event_Loot": {
                   Row: {
-                    "area_id": number,"currency_code": string | null,"id": number,"item_id": number | null,"kind": string,"max_quantity": number,"min_quantity": number,"weight": number
+                    "area_id": number,"currency_code": string | null,"id": number,"item_id": number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id": number | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind": string,"max_quantity": number,"min_quantity": number,"weight": number
+                    "area_id": number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind": string,"max_quantity": number,"min_quantity": number,"route_id"?: number | null,"weight": number
                   }
                   Update: {
-                    "area_id"?: number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind"?: string,"max_quantity"?: number,"min_quantity"?: number,"weight"?: number
+                    "area_id"?: number,"currency_code"?: string | null,"id"?: number,"item_id"?: number | null,"kind"?: string,"max_quantity"?: number,"min_quantity"?: number,"route_id"?: number | null,"weight"?: number
                   }
                   Relationships: [
                     {
@@ -130,6 +130,12 @@ isOneToOne: false
       columns: ["item_id"]
 isOneToOne: false
       referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Area_Event_Loot_route_id_fkey"
+      columns: ["route_id"]
+isOneToOne: false
+      referencedRelation: "Area_Routes"
       referencedColumns: ["id"]
     }
                   ]
