@@ -1,5 +1,7 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
+
 /** 特技のステータスアップ・デバフ解除（Skill_Buffs）。1 つの特技に何個でも */
 export type BuffPayload = {
   kind: "stat_up" | "cure";
@@ -92,10 +94,9 @@ export function BuffsEditor({
                 ))}
               </select>
               <span>+</span>
-              <input type="number" min={1} max={100} value={b.percent ?? 0} onChange={(e) => update(i, { ...b, percent: int(e.target.value, 1, 100) })} className={`${box} w-20`} />
+              <NumberInput min={1} max={100} value={b.percent ?? 0} onChange={(e) => update(i, { ...b, percent: int(e.target.value, 1, 100) })} className={`${box} w-20`} />
               <span>%・</span>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={99}
                 value={b.turns_min ?? 1}
@@ -106,8 +107,7 @@ export function BuffsEditor({
                 className={`${box} w-16`}
               />
               <span>〜</span>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={99}
                 value={b.turns_max ?? 1}
@@ -153,7 +153,7 @@ export function BuffsEditor({
             </>
           )}
           <span className="text-xs opacity-70">確率</span>
-          <input type="number" min={0} max={100} value={b.chance} onChange={(e) => update(i, { ...b, chance: int(e.target.value, 0, 100) })} className={`${box} w-16`} />
+          <NumberInput min={0} max={100} value={b.chance} onChange={(e) => update(i, { ...b, chance: int(e.target.value, 0, 100) })} className={`${box} w-16`} />
           <span>%</span>
           <button onClick={() => onChange(value.filter((_, j) => j !== i))} className="ml-auto text-xs text-red-600 underline">
             外す

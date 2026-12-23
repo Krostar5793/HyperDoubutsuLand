@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useEffect, useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import { MonsterImage } from "@/components/MonsterImage";
@@ -115,8 +116,7 @@ export function BlackMarketCounter({ data }: { data: BlackMarketData }) {
                   <span className="text-sm font-semibold opacity-60">売り切れ</span>
                 ) : (
                   <>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={max}
                       value={n}

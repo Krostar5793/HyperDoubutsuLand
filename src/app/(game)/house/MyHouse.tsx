@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useEffect, useState } from "react";
 import type { PassiveNames } from "@/lib/game/equipment";
 import { formatMinutes } from "@/lib/game/items";
@@ -209,8 +210,7 @@ function Kitchen({ data, busy, run, supabase }: PanelProps) {
               <div className="flex flex-wrap items-center gap-2">
                 {d.ingredients.length > 0 && (
                   <>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={Math.max(1, makeable)}
                       value={n}

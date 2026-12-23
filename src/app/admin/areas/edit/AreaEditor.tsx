@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useRouter } from "next/navigation";
 import { BossLinesEditor } from "./BossLinesEditor";
 import { ChoiceEventsEditor, choiceProblems } from "./ChoiceEventsEditor";
@@ -167,7 +168,7 @@ export function AreaEditor({
 
   const input = "rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20";
   const num = (value: number, onChange: (v: number) => void, w = "w-20", min = 0) => (
-    <input type="number" min={min} value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} className={`${input} ${w}`} />
+    <NumberInput min={min} value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} className={`${input} ${w}`} />
   );
 
   return (
@@ -744,8 +745,7 @@ function ChallengeSettings({ areaId, turns, onChange }: { areaId: number; turns:
         <>
           <label className="flex items-center gap-2">
             <span className="text-xs opacity-70">ターン数（1〜99）</span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={99}
               value={turns}

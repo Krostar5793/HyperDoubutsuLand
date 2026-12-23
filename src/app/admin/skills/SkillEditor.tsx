@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { baseDamage } from "@/lib/game/battle";
 import { SKILL_STAT_LABELS, STAT_LABELS } from "@/lib/game/names";
@@ -264,8 +265,7 @@ export function SkillEditor({
                       <input type="radio" checked={draft.stat_ref_percent != null} onChange={() => set("stat_ref_percent", draft.stat_ref_percent ?? 75)} />
                       最大値の
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={1000}
                       value={draft.stat_ref_percent ?? ""}
@@ -288,7 +288,7 @@ export function SkillEditor({
 
               <label className={`space-y-1 ${usesCurve ? "opacity-40" : ""}`}>
                 <span className="font-semibold">威力（100 = 通常攻撃と同じ{usesCurve ? "。区間があるので使わない" : ""}）</span>
-                <input type="number" min={0} value={draft.power} onChange={(e) => set("power", num(e.target.value))} className={input} />
+                <NumberInput min={0} value={draft.power} onChange={(e) => set("power", num(e.target.value))} className={input} />
                 {!usesCurve && <PowerHint power={draft.power} category={draft.category} multiHit={draft.hits_max > 1} />}
               </label>
               {(isAttack || draft.category === "heal") && (
@@ -308,12 +308,11 @@ export function SkillEditor({
               )}
               <label className="space-y-1">
                 <span className="font-semibold">命中率（%）</span>
-                <input type="number" min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />
+                <NumberInput min={0} max={100} value={draft.accuracy} onChange={(e) => set("accuracy", num(e.target.value, 100))} className={input} />
               </label>
               <label className={`space-y-1 ${isAttack ? "" : "opacity-40"}`}>
                 <span className="font-semibold">会心率（%。空なら標準の 5%。攻撃のみ）</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={100}
                   disabled={!isAttack}
@@ -325,8 +324,7 @@ export function SkillEditor({
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">素早さの補正（%。行動の順番）</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={-100}
                   max={1000}
                   value={draft.speed_mod ?? ""}
@@ -356,8 +354,7 @@ export function SkillEditor({
               <div className="col-span-2 space-y-1">
                 <span className="font-semibold">ヒット数</span>
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={10}
                     value={draft.hits_min}
@@ -368,8 +365,7 @@ export function SkillEditor({
                     className={`${box} w-16`}
                   />
                   <span>〜</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={10}
                     value={draft.hits_max}
@@ -380,8 +376,7 @@ export function SkillEditor({
                     className={`${box} w-16`}
                   />
                   <span>回。追加の確率</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     max={100}
                     value={draft.hits_chance}
@@ -402,13 +397,13 @@ export function SkillEditor({
               </div>
               <label className="space-y-1">
                 <span className="font-semibold">消費MP</span>
-                <input type="number" min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />
+                <NumberInput min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />
               </label>
                 </>
               )}
               <label className="space-y-1">
                 <span className="font-semibold">使用枠（覚えるのに使う特技の枠の数）</span>
-                <input type="number" min={1} value={draft.slot_cost} onChange={(e) => set("slot_cost", Math.max(1, num(e.target.value, 1)))} className={input} />
+                <NumberInput min={1} value={draft.slot_cost} onChange={(e) => set("slot_cost", Math.max(1, num(e.target.value, 1)))} className={input} />
               </label>
               {!isPassive && (
               <label className="space-y-1">
@@ -487,8 +482,7 @@ export function SkillEditor({
                       </option>
                     ))}
                   </select>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     max={100}
                     value={ef.chance}
@@ -523,8 +517,7 @@ export function SkillEditor({
                 {draft.category === "attack" && (
                   <label className="flex items-center gap-1">
                     吸収
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={1000}
                       value={draft.drain_percent ?? ""}
@@ -550,8 +543,7 @@ export function SkillEditor({
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-1">
                   HP
-                  <input
-                    type="number"
+                  <NumberInput
                     min={-100}
                     max={100}
                     value={draft.self_hp_percent ?? ""}

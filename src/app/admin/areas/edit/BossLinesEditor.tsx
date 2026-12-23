@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import type { AreaBossLine } from "@/lib/game/explore";
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
@@ -37,8 +38,7 @@ export function BossLinesEditor({ lines, onChange }: { lines: AreaBossLine[]; on
             </select>
             {l.trigger === "hp" && (
               <>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={99}
                   value={l.hp_percent ?? 50}

@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { saveHouseSettingsAction, type HouseSettingsPayload } from "./actions";
 import { ItemIcon, uploadItemImage } from "./ItemEditor";
@@ -41,8 +42,7 @@ export function HouseSettingsEditor({ initial }: { initial: HouseSettingsPayload
         {FIELDS.map((f) => (
           <label key={f.key} className="space-y-1">
             <span className="block text-xs opacity-70">{f.label}</span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={f.max}
               value={v[f.key]}

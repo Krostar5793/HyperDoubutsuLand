@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useMemo, useState, useTransition } from "react";
 import { baseDamage } from "@/lib/game/battle";
 import { statsAt, type Stats } from "@/lib/game/growth";
@@ -117,8 +118,7 @@ export function BattleSettingsEditor({
               <tr key={l.code} className="border-t border-black/10 dark:border-white/10">
                 <td className="px-2 py-1 font-bold">{l.name}</td>
                 <td className="px-2 py-1">
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     step={0.1}
                     value={text[l.code] ?? ""}
@@ -141,7 +141,7 @@ export function BattleSettingsEditor({
           区間（ステータスごとのダメージ）を決めた特技と、アイテムの回復には、かけません。
         </p>
         <label className="flex items-center gap-2 text-sm">
-          <input type="number" min={0.05} max={10} step={0.05} value={rateText} onChange={(e) => setRateText(e.target.value)} className={`${box} w-24 ${rateError ? "border-red-500" : ""}`} />
+          <NumberInput min={0.05} max={10} step={0.05} value={rateText} onChange={(e) => setRateText(e.target.value)} className={`${box} w-24 ${rateError ? "border-red-500" : ""}`} />
           <span>倍</span>
         </label>
         {rateError ? (

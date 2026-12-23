@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState } from "react";
 import { notifyChanged } from "@/lib/session";
 import { publicImageUrl } from "@/lib/game/storage";
@@ -134,7 +135,7 @@ export function CharacterEditor({ characters }: { characters: EditorCharacter[] 
               </label>
               <label className="space-y-1">
                 <span className="block font-semibold">並び順</span>
-                <input type="number" value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: Number(e.target.value) || 0 })} className={`${box} w-20`} />
+                <NumberInput value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: Number(e.target.value) || 0 })} className={`${box} w-20`} />
               </label>
             </div>
             <h3 className="text-sm font-semibold">

@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { expeditionPath, skipExpeditionAction } from "./actions";
@@ -50,8 +51,7 @@ export function SkipButton({ areaId, areaName, tickets, resume = false }: { area
       <div className="flex items-center justify-end gap-1.5">
         {!resume && max > 1 && (
           <label className="flex items-center gap-1 text-xs">
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={max}
               value={count}

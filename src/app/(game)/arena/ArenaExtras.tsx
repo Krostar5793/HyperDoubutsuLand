@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useCallback, useEffect, useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import { MonsterImage } from "@/components/MonsterImage";
@@ -227,8 +228,7 @@ export function ArenaShop() {
                 <span className="text-sm font-bold">
                   {l.costName} ×{l.costQuantity}
                 </span>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={l.kind === "monster" ? 10 : 99}
                   value={n}

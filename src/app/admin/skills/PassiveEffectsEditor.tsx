@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { describePassive, PASSIVE_TYPE_LABELS, type PassiveRow } from "@/lib/game/passives";
 
 type Named = { id: number; name: string };
@@ -226,7 +227,7 @@ export function PassiveEffectsEditor({
                     <option key={k} value={k}>{l}</option>
                   ))}
                 </select>
-                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <select value={p.mode} onChange={(e) => update(i, { ...p, mode: e.target.value })} className={box}>
                   <option value="percent">%（割合）</option>
                   <option value="fixed">（固定値）</option>
@@ -341,8 +342,7 @@ export function PassiveEffectsEditor({
                   </select>
                 )}
                 <span className="text-xs opacity-70">{p.effect_type.endsWith("_break") ? "について、相手の耐性を" : "の耐性を"}</span>
-                <input
-                  type="number"
+                <NumberInput
                   step={1}
                   min={p.effect_type.endsWith("_break") ? 1 : undefined}
                   max={p.effect_type.endsWith("_break") ? 6 : undefined}
@@ -370,8 +370,7 @@ export function PassiveEffectsEditor({
             {p.effect_type === "skill_mp" && (
               <>
                 {/* 値はプラスで減る・マイナスで増える。画面では「減らす / 増やす」で選ぶ */}
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   value={Math.abs(Number(p.value ?? 0))}
                   onChange={(e) => update(i, { ...p, value: Math.abs(num(e.target.value)) * (Number(p.value ?? 0) < 0 ? -1 : 1) })}
@@ -393,7 +392,7 @@ export function PassiveEffectsEditor({
             )}
             {(p.effect_type === "skill_power" || p.effect_type === "exp_rate" || p.effect_type === "perica_rate") && (
               <>
-                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">マイナスで下がる・減る</span>
               </>
@@ -401,7 +400,7 @@ export function PassiveEffectsEditor({
             {p.effect_type === "recruit_rate" && (
               <>
                 <span>+</span>
-                <input type="number" min={-100} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-100, num(e.target.value)) })} className={`${box} w-20`} />
+                <NumberInput min={-100} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-100, num(e.target.value)) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
                   ×{Math.round(Math.max(0, 1 + Number(p.value ?? 0) / 100) * 100) / 100}。パーティ（スタンバイ含む）にいれば効く。複数あると掛け算
@@ -410,8 +409,7 @@ export function PassiveEffectsEditor({
             )}
             {(p.effect_type === "multi_action" || p.effect_type === "multi_hit") && (
               <>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={10}
                   value={Number(p.min_count ?? 1)}
@@ -422,8 +420,7 @@ export function PassiveEffectsEditor({
                   className={`${box} w-16`}
                 />
                 <span>〜</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={10}
                   value={Number(p.max_count ?? 1)}
@@ -434,8 +431,7 @@ export function PassiveEffectsEditor({
                   className={`${box} w-16`}
                 />
                 <span>回。追加の確率</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={100}
                   value={Number(p.value ?? 0)}
@@ -453,7 +449,7 @@ export function PassiveEffectsEditor({
             )}
             {(p.effect_type === "evasion" || p.effect_type === "damage_taken" || p.effect_type === "crit_rate" || p.effect_type === "accuracy") && (
               <>
-                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
                   {p.effect_type === "damage_taken"
@@ -468,7 +464,7 @@ export function PassiveEffectsEditor({
             )}
             {p.effect_type === "action_speed" && (
               <>
-                <input type="number" min={-100} max={1000} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput min={-100} max={1000} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
                   行動の順番を決めるときの素早さにかける（+50 で 1.5 倍、−50 で半分。ステータスの素早さは変わらない）。いくつも重なると足し算。素早さの補正がある特技を使うターンは、こちらは無視して特技の補正だけを使う
@@ -485,7 +481,7 @@ export function PassiveEffectsEditor({
                     ))}
                 </select>
                 <span className="text-xs opacity-70">の相手へのダメージ</span>
-                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span>%</span>
                 <span className="w-full text-xs opacity-60">
                   相手がその状態異常にかかっていれば、最終的なダメージにかける（+50 なら 1.5 倍。いくつも当てはまれば % を足し合わせ、特技の倍率とは掛け算）。マイナスで減る。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む。ステータスダウン（段階）は選べない
@@ -511,8 +507,7 @@ export function PassiveEffectsEditor({
                   ))}
                 </select>
                 <span className="text-xs opacity-70">を</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={100}
                   value={Number(p.value ?? 0)}
@@ -556,8 +551,7 @@ export function PassiveEffectsEditor({
                   <option value="range">範囲からランダム</option>
                 </select>
                 {(p.mode === "fixed" || (p.mode !== "mirror" && p.mode !== "range")) && (
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={1000}
                     value={Number(p.value ?? 100)}
@@ -567,8 +561,7 @@ export function PassiveEffectsEditor({
                 )}
                 {p.mode === "range" && (
                   <>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={1000}
                       value={p.min_count ?? 50}
@@ -579,8 +572,7 @@ export function PassiveEffectsEditor({
                       className={`${box} w-20`}
                     />
                     <span>〜</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={p.min_count ?? 1}
                       max={1000}
                       value={p.max_count ?? 150}
@@ -590,8 +582,7 @@ export function PassiveEffectsEditor({
                   </>
                 )}
                 <span className="text-xs opacity-70">で反撃する。発動率</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   max={100}
                   value={p.chance == null ? 100 : Number(p.chance)}
@@ -607,7 +598,7 @@ export function PassiveEffectsEditor({
             {p.effect_type === "skill_chance" && (
               <>
                 <span className="text-xs opacity-70">付与率に</span>
-                <input type="number" value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
                 <span className="text-xs opacity-70">を足す（30% → 30 + 値 %。0〜100%。マイナスで付きにくくなる）</span>
               </>
             )}

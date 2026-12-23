@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { statsAt } from "@/lib/game/growth";
 import { notifyChanged } from "@/lib/session";
@@ -60,8 +61,7 @@ export function RankGrowthEditor({ ranks }: { ranks: Row[] }) {
             <tr key={r.code} className="border-t border-black/10 dark:border-white/10">
               <td className="px-2 py-1 font-bold">{r.code}</td>
               <td className="px-2 py-1">
-                <input
-                  type="number"
+                <NumberInput
                   min={0.05}
                   step={0.05}
                   value={text[r.code] ?? ""}

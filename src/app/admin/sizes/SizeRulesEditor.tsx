@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import type { SizeRule } from "@/lib/game/size";
@@ -36,8 +37,7 @@ export function SizeRulesEditor({ rules, speciesBySize }: { rules: SizeRule[]; s
   const numberInput = (size: number, field: keyof Omit<SizeRule, "size">, value: number, opts: { min: number; max?: number; step?: number; int?: boolean; width: string }) => {
     const key = `${size}:${field}`;
     return (
-      <input
-        type="number"
+      <NumberInput
         min={opts.min}
         max={opts.max}
         step={opts.step}
@@ -133,7 +133,7 @@ export function SizeRulesEditor({ rules, speciesBySize }: { rules: SizeRule[]; s
         </table>
       </div>
       <div className="flex items-center gap-2 text-sm">
-        <input type="number" min={1} value={newSize} onChange={(e) => setNewSize(e.target.value)} placeholder="サイズ" className={`${box} w-24`} />
+        <NumberInput min={1} value={newSize} onChange={(e) => setNewSize(e.target.value)} placeholder="サイズ" className={`${box} w-24`} />
         <button
           onClick={() => {
             const n = Math.trunc(Number(newSize));

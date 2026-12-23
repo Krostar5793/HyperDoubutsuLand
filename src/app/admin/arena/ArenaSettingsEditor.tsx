@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState } from "react";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -79,16 +80,15 @@ export function ArenaSettingsEditor({
           </label>
           <label className="flex items-center gap-1">
             リアルタイム対戦で勝つと
-            <input type="number" min={0} value={s.reward_live} onChange={(e) => set({ reward_live: int(e.target.value) })} className={`${box} w-20`} />個
+            <NumberInput min={0} value={s.reward_live} onChange={(e) => set({ reward_live: int(e.target.value) })} className={`${box} w-20`} />個
           </label>
           <label className="flex items-center gap-1">
             登録パーティに勝つと
-            <input type="number" min={0} value={s.reward_ghost} onChange={(e) => set({ reward_ghost: int(e.target.value) })} className={`${box} w-20`} />個
+            <NumberInput min={0} value={s.reward_ghost} onChange={(e) => set({ reward_ghost: int(e.target.value) })} className={`${box} w-20`} />個
           </label>
           <label className="flex items-center gap-1">
             1 日
-            <input
-              type="number"
+            <NumberInput
               min={0}
               value={s.daily_reward_limit ?? ""}
               placeholder="無制限"
@@ -132,8 +132,7 @@ export function ArenaSettingsEditor({
               {r.species_id !== null && (
                 <label className="flex items-center gap-1">
                   Lv
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={99}
                     value={r.monster_level}
@@ -149,7 +148,7 @@ export function ArenaSettingsEditor({
                 ))}
               </select>
               <span>×</span>
-              <input type="number" min={1} value={r.cost_quantity} onChange={(e) => setRow(i, { cost_quantity: int(e.target.value, 1) })} className={`${box} w-20`} />
+              <NumberInput min={1} value={r.cost_quantity} onChange={(e) => setRow(i, { cost_quantity: int(e.target.value, 1) })} className={`${box} w-20`} />
               <button onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="text-xs text-red-600 underline">
                 外す
               </button>

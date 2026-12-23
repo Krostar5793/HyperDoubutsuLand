@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { MonsterImage } from "@/components/MonsterImage";
 import { ROUTE_EVENT_KINDS, type RouteEventKind } from "@/lib/game/explore";
 import { PARTY_SIZE_LIMIT, sizeOf } from "@/lib/game/size";
@@ -65,7 +66,7 @@ export function ChoiceEventsEditor({
 }) {
   const input = "rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20";
   const num = (v: number, set: (n: number) => void, w = "w-20", min = 0) => (
-    <input type="number" min={min} value={v} onChange={(e) => set(Number(e.target.value) || 0)} className={`${input} ${w}`} />
+    <NumberInput min={min} value={v} onChange={(e) => set(Number(e.target.value) || 0)} className={`${input} ${w}`} />
   );
   const speciesById = new Map(species.map((s) => [s.id, s]));
   const setRoute = (i: number, patch: Partial<ChoicePayload["routes"][number]>) =>
@@ -272,7 +273,7 @@ function LootTable({
 }) {
   const input = "rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20";
   const num = (v: number, set: (n: number) => void, w = "w-20", min = 0) => (
-    <input type="number" min={min} value={v} onChange={(e) => set(Number(e.target.value) || 0)} className={`${input} ${w}`} />
+    <NumberInput min={min} value={v} onChange={(e) => set(Number(e.target.value) || 0)} className={`${input} ${w}`} />
   );
   const rows = list.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === kind);
   const total = rows.reduce((s, { l }) => s + l.weight, 0);

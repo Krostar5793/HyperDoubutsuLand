@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
@@ -254,8 +255,7 @@ export function SpeciesImages({
             </label>
             <div className="flex flex-wrap items-center justify-center gap-1 text-sm">
               <span>経験値 ×</span>
-              <input
-                type="number"
+              <NumberInput
                 min={0.05}
                 step={0.1}
                 value={expText[s.id] ?? String(s.expMultiplier)}
@@ -303,8 +303,7 @@ export function SpeciesImages({
                   <td className="text-left opacity-60" title="図鑑の値（Lv50 でこの値になる）">目標</td>
                   {STAT_HEAD.map(([k]) => (
                     <td key={k}>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={k === "hp" ? 1 : 0}
                         aria-label={`${s.name} の目標の${k}`}
                         value={statText[s.id]?.[k] ?? String(s.baseStats[k])}

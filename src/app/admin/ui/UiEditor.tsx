@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput as BaseNumberInput } from "@/components/NumberInput";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { boxStyle, ElementBody } from "@/components/stage/ScreenRenderer";
 import { publicImageUrl } from "@/lib/game/storage";
@@ -700,8 +701,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function NumberInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
-    <input
-      type="number"
+    <BaseNumberInput
       value={Math.round(value)}
       onChange={(e) => onChange(Number(e.target.value) || 0)}
       className="w-full rounded border border-black/20 bg-transparent px-2 py-1 dark:border-white/20"

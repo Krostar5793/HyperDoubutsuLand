@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { statCurveValue, type StatCurve } from "@/lib/game/battle";
 
 const box = "w-20 rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
@@ -41,13 +42,13 @@ export function StatCurveEditor({
       {curve.map((c, i) => (
         <div key={i} className="flex flex-wrap items-center gap-1 text-sm">
           <span>{statLabel}</span>
-          <input type="number" value={c.from} onChange={(e) => update(i, { from: num(e.target.value) })} className={box} />
+          <NumberInput value={c.from} onChange={(e) => update(i, { from: num(e.target.value) })} className={box} />
           <span>〜</span>
-          <input type="number" value={c.to} onChange={(e) => update(i, { to: num(e.target.value) })} className={box} />
+          <NumberInput value={c.to} onChange={(e) => update(i, { to: num(e.target.value) })} className={box} />
           <span>のとき {what}</span>
-          <input type="number" min={0} value={c.min} onChange={(e) => update(i, { min: Math.max(0, num(e.target.value)) })} className={box} />
+          <NumberInput min={0} value={c.min} onChange={(e) => update(i, { min: Math.max(0, num(e.target.value)) })} className={box} />
           <span>〜</span>
-          <input type="number" min={0} value={c.max} onChange={(e) => update(i, { max: Math.max(0, num(e.target.value)) })} className={box} />
+          <NumberInput min={0} value={c.max} onChange={(e) => update(i, { max: Math.max(0, num(e.target.value)) })} className={box} />
           <button type="button" onClick={() => onChange(curve.filter((_, j) => j !== i))} className="rounded px-2 py-1 text-xs hover:bg-black/10 dark:hover:bg-white/10">
             削除
           </button>

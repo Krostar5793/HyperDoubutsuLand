@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -72,8 +73,7 @@ export function ShopEditor({ listing, items, equipments }: { listing: Row[]; ite
                   <option key={o.key} value={o.key}>{o.label}</option>
                 ))}
               </select>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 value={r.price}
                 onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, price: Math.trunc(Number(e.target.value) || 0) } : x)))}
@@ -107,8 +107,7 @@ export function ShopEditor({ listing, items, equipments }: { listing: Row[]; ite
               {list.map((x) => (
                 <li key={x.id} className="flex items-center gap-2">
                   <span className="flex-1 truncate">{x.name}</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     value={values[x.id] ?? ""}
                     onChange={(e) => setValues((v: Record<number, string>) => ({ ...v, [x.id]: e.target.value }))}

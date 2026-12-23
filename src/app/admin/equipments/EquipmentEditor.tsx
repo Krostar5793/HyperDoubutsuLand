@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { MAX_PLUS } from "@/lib/game/equipment";
 import { describePassive, scaleEquipmentEffect } from "@/lib/game/passives";
@@ -241,8 +242,7 @@ export function EquipmentEditor({
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">強化 1 回ごとの伸び（%）</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   value={draft.growth_per_level}
                   onChange={(e) => set("growth_per_level", Math.max(0, Number(e.target.value) || 0))}
@@ -251,8 +251,7 @@ export function EquipmentEditor({
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">売値（ペリーカ。空なら売れない）</span>
-                <input
-                  type="number"
+                <NumberInput
                   min={0}
                   value={draft.sell_price ?? ""}
                   onChange={(e) => set("sell_price", e.target.value === "" ? null : Math.max(0, Math.trunc(Number(e.target.value) || 0)))}
@@ -321,8 +320,7 @@ function ForgeEditor({ value, onChange, items }: { value: ForgeSettings; onChang
             ))}
           </select>
           <span>×</span>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             value={m.quantity}
             onChange={(e) => onChange({ ...value, [key]: value[key].map((x, j) => (j === i ? { ...x, quantity: Math.max(1, Math.trunc(Number(e.target.value) || 1)) } : x)) })}
@@ -349,8 +347,7 @@ function ForgeEditor({ value, onChange, items }: { value: ForgeSettings; onChang
       {label}
       {value[key] !== null && (
         <>
-          <input
-            type="number"
+          <NumberInput
             min={0}
             value={value[key] ?? 0}
             onChange={(e) => onChange({ ...value, [key]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}

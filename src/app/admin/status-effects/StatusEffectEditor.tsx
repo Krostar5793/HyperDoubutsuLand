@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { STAT_LABELS } from "@/lib/game/names";
 import { BuffsEditor } from "../skills/BuffsEditor";
@@ -136,8 +137,7 @@ function NumField({ label, value, onChange, min, max }: { label: string; value: 
   return (
     <label className="space-y-1">
       <span className="font-semibold">{label}</span>
-      <input
-        type="number"
+      <NumberInput
         min={min}
         max={max}
         value={value ?? ""}

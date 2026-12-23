@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { describeItemEffect } from "@/lib/game/items";
 import { describePassive } from "@/lib/game/passives";
@@ -462,8 +463,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                       {effect.valueLabel}
                       {(draft.effect_type === "heal_hp" || draft.effect_type === "heal_mp") && draft.effect_mode === "percent" && "（%。100 まで）"}
                     </span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       step="any"
                       value={draft.effect_value ?? ""}
@@ -513,8 +513,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">続くターン数</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={99}
                       value={draft.effect_turns ?? 3}
@@ -561,8 +560,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                 <label className="flex items-center gap-2">
                   <span className="text-xs opacity-70">敵が仲間になる確率</span>
                   <span>+</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     max={10000}
                     step="any"
@@ -613,8 +611,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">育つ時間（分。1 日 = 1440）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={525600}
                       value={draft.seed_grow_minutes ?? ""}
@@ -624,8 +621,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">収穫できる個数（最小）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       value={draft.seed_min_quantity ?? 1}
                       onChange={(e) => set("seed_min_quantity", Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
@@ -634,8 +630,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">収穫できる個数（最大）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       value={draft.seed_max_quantity ?? 1}
                       onChange={(e) => set("seed_max_quantity", Math.max(1, Math.trunc(Number(e.target.value) || 1)))}
@@ -644,8 +639,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">収穫で戻るタネの数（最小）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={99}
                       value={draft.seed_return_min}
@@ -655,8 +649,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">収穫で戻るタネの数（最大）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={99}
                       value={draft.seed_return_max}
@@ -705,8 +698,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">ふ化にかかる時間（分）</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={525600}
                       value={draft.egg_hatch_minutes}
@@ -740,8 +732,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                   )}
                   <label className="space-y-1">
                     <span className="text-xs opacity-70">生まれたときのレベル</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={99}
                       value={draft.egg_level}
@@ -778,8 +769,7 @@ export function ItemEditor({ items, ranks, refs }: { items: EditorItem[]; ranks:
                       </label>
                       {mine ? (
                         <>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={1}
                             value={mine.quantity}
                             onChange={(e) =>
@@ -861,8 +851,7 @@ function IngredientsEditor({
         {value.map((v, i) => (
           <li key={v.item_id} className="flex items-center gap-2">
             <span className="flex-1">{items.find((x) => x.id === v.item_id)?.name ?? `#${v.item_id}`}</span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={999}
               value={v.quantity}

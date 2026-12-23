@@ -1,5 +1,7 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
+
 type Bonus = { status_effect_id: number; percent: number };
 type Named = { id: number; name: string };
 
@@ -30,8 +32,7 @@ export function StatusBonusEditor({ bonus, statuses, onChange }: { bonus: Bonus[
               ))}
           </select>
           <span>の相手に</span>
-          <input
-            type="number"
+          <NumberInput
             min={0}
             value={b.percent}
             onChange={(e) => update(i, { percent: Math.max(0, Number(e.target.value) || 0) })}

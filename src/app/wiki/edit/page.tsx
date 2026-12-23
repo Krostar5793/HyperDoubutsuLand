@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -196,8 +197,7 @@ function Editor() {
         </label>
         <label className="w-32 space-y-1">
           <span className="text-sm font-semibold">並び順（小さい順）</span>
-          <input
-            type="number"
+          <NumberInput
             value={draft.sort_order}
             onChange={(e) =>
               set("sort_order", Math.trunc(Number(e.target.value) || 0))

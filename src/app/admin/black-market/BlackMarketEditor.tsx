@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState, useTransition } from "react";
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
@@ -108,7 +109,7 @@ export function BlackMarketEditor({
       <section className="space-y-2 rounded-xl bg-white p-4 dark:bg-neutral-950">
         <label className="flex items-center gap-2 text-sm">
           <span className="font-bold">1 日に並ぶ品の数</span>
-          <input type="number" min={1} max={50} value={slotText} onChange={(e) => setSlotText(e.target.value)} className={`${box} w-20`} />
+          <NumberInput min={1} max={50} value={slotText} onChange={(e) => setSlotText(e.target.value)} className={`${box} w-20`} />
           <span>個</span>
         </label>
         <p className="text-xs opacity-70">
@@ -132,10 +133,10 @@ export function BlackMarketEditor({
                 {r.species_id !== null && (
                   <label className="flex items-center gap-1">
                     Lv
-                    <input type="number" min={1} max={99} value={r.monster_level} onChange={(e) => update(i, { monster_level: int(e.target.value) })} className={`${box} w-16`} />
+                    <NumberInput min={1} max={99} value={r.monster_level} onChange={(e) => update(i, { monster_level: int(e.target.value) })} className={`${box} w-16`} />
                   </label>
                 )}
-                <input type="number" min={1} value={r.price} onChange={(e) => update(i, { price: int(e.target.value) })} className={`${box} w-24`} />
+                <NumberInput min={1} value={r.price} onChange={(e) => update(i, { price: int(e.target.value) })} className={`${box} w-24`} />
                 <span>P</span>
                 <button onClick={() => move(i, -1)} className="px-1" title="上へ">▲</button>
                 <button onClick={() => move(i, 1)} className="px-1" title="下へ">▼</button>
@@ -159,12 +160,11 @@ export function BlackMarketEditor({
                 </label>
                 <label className={`flex items-center gap-1 ${r.fixed ? "opacity-40" : ""}`}>
                   抽選の重み
-                  <input type="number" min={1} max={1000} value={r.weight} disabled={r.fixed} onChange={(e) => update(i, { weight: int(e.target.value) })} className={`${box} w-16`} />
+                  <NumberInput min={1} max={1000} value={r.weight} disabled={r.fixed} onChange={(e) => update(i, { weight: int(e.target.value) })} className={`${box} w-16`} />
                 </label>
                 <label className="flex items-center gap-1">
                   1 人 1 日
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={999}
                     value={r.daily_limit ?? ""}

@@ -1,5 +1,6 @@
 "use client";
 
+import { NumberInput } from "@/components/NumberInput";
 import { useState } from "react";
 import { EquipmentIcon } from "@/app/admin/equipments/EquipmentEditor";
 import {
@@ -118,8 +119,7 @@ export function ShopCounter({ data }: { data: ShopData }) {
                     {r.kind === "equipment" && <p className="text-xs text-amber-700 dark:text-amber-300">{describeEquipmentEffects(r.effects, 0, r.growth, data.names)}</p>}
                   </div>
                   <span className="font-bold">{r.price.toLocaleString()} P</span>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={99}
                     value={q(key)}
@@ -161,8 +161,7 @@ export function ShopCounter({ data }: { data: ShopData }) {
                       ) : (
                         <>
                           <span className="text-sm">1 個 {it.sellPrice.toLocaleString()} P</span>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={1}
                             max={it.quantity}
                             value={n}
