@@ -156,7 +156,13 @@ export function GambleEditor({
             </div>
           );
         })}
+        {gamble.symbols.length === 0 && symbols.length > 0 && (
+          <p className="rounded bg-red-50 p-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-300">
+            リールに絵柄がありません（このままだとリールに何も出ず、いつも外れになります）。下で絵柄を足してください。
+          </p>
+        )}
         {unused.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
           <select
             value=""
             onChange={(e) => e.target.value && onChange({ ...gamble, symbols: [...gamble.symbols, { symbol_id: Number(e.target.value), count: 1, skill_id: null }] })}
@@ -167,6 +173,13 @@ export function GambleEditor({
               <option key={s.id} value={s.id}>{s.label} {s.name}</option>
             ))}
           </select>
+          <button
+            onClick={() => onChange({ ...gamble, symbols: [...gamble.symbols, ...unused.map((s) => ({ symbol_id: s.id, count: 1, skill_id: null }))] })}
+            className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
+          >
+            ＋ 残りの絵柄をぜんぶ足す（{unused.length}）
+          </button>
+          </div>
         ) : (
           symbols.length === 0 && <p className="text-xs opacity-60">絵柄がまだありません。下の「絵柄の一覧」で作ってください。</p>
         )}

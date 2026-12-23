@@ -70,6 +70,24 @@ export function SlotMachine({
   const result = strips.map((st, r) => (st.length && stops[r] !== undefined ? st[Math.floor(reelPosition(offsets[r], speed, stops[r], st.length))] : null));
   const matched = done ? matchedSymbol(result as number[]) : null;
 
+  if (strips.every((st) => st.length === 0)) {
+    return (
+      <div className="space-y-2">
+        <p className="rounded bg-red-50 p-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+          このスロットのリールには絵柄がありません（特技エディタで絵柄を足してください）。使うといつも外れになります。
+        </p>
+        <div className="flex items-center gap-2">
+          <button onClick={() => onDoneRef.current([])} className="flex-1 rounded-md bg-fuchsia-600 px-3 py-2 font-bold text-white">
+            そのまま使う
+          </button>
+          <button onClick={onCancel} className="text-sm underline">
+            戻る
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex justify-center gap-1.5 rounded-lg bg-neutral-900 p-2" onPointerDown={stop}>

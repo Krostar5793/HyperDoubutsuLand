@@ -263,7 +263,19 @@ export function SkillEditor({
                     onChange={(e) => {
                       const k = (e.target.value || null) as EditorSkill["gamble_kind"];
                       setDraft((d) =>
-                        d ? { ...d, gamble_kind: k, gamble: k === "dice" && d.gamble.faces.length === 0 ? { ...d.gamble, faces: defaultFaces(6) } : d.gamble } : d,
+                        d
+                          ? {
+                              ...d,
+                              gamble_kind: k,
+                              // 初めてダイスにしたら 6 面、スロットにしたら絵柄の一覧をすべてリールに入れておく
+                              gamble:
+                                k === "dice" && d.gamble.faces.length === 0
+                                  ? { ...d.gamble, faces: defaultFaces(6) }
+                                  : k === "slot" && d.gamble.symbols.length === 0
+                                    ? { ...d.gamble, symbols: slotSymbols.map((x) => ({ symbol_id: x.id, count: 1, skill_id: null })) }
+                                    : d.gamble,
+                            }
+                          : d,
                       );
                     }}
                     className={input}
