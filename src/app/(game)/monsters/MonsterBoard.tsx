@@ -1,5 +1,6 @@
 "use client";
 
+import { SortDirButton, type SortDir } from "@/components/SortDirButton";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
@@ -28,27 +29,24 @@ export type BoardMonster = {
   speciesId: number;
 };
 
-/** 控えの並べ替え（obtained は手に入れた順。読み込んだときの並び） */
+/** 控えの並べ替え（obtained は手に入れた順。読み込んだときの並び）。昇順・降順は別に選ぶ */
 const SORTS = {
   obtained: "手に入れた順",
-  level_desc: "レベル（高い順）",
-  level_asc: "レベル（低い順）",
-  dex_asc: "図鑑番号（小さい順）",
-  dex_desc: "図鑑番号（大きい順）",
-  size_desc: "サイズ（大きい順）",
-  size_asc: "サイズ（小さい順）",
+  level: "レベル",
+  dex: "図鑑番号",
+  size: "サイズ",
 } as const;
 type SortKey = keyof typeof SORTS;
+/** 並べ替えを選んだときのはじめの向き */
+const SORT_DEFAULT_DIR: Record<SortKey, SortDir> = { obtained: "asc", level: "desc", dex: "asc", size: "desc" };
 
-function sortMonsters(list: BoardMonster[], key: SortKey): BoardMonster[] {
-  if (key === "obtained") return list;
-  const [field, dir] = key.split("_") as ["level" | "dex" | "size", "asc" | "desc"];
-  const value = (m: BoardMonster) => (field === "level" ? m.level : field === "dex" ? m.speciesId : m.size);
+function sortMonsters(list: BoardMonster[], key: SortKey, dir: SortDir): BoardMonster[] {
   const sign = dir === "asc" ? 1 : -1;
+  const value = (m: BoardMonster, i: number) => (key === "obtained" ? i : key === "level" ? m.level : key === "dex" ? m.speciesId : m.size);
   // 同じ値なら手に入れた順のまま
   return list
     .map((m, i) => ({ m, i }))
-    .sort((a, b) => (value(a.m) - value(b.m)) * sign || a.i - b.i)
+    .sort((a, b) => (value(a.m, a.i) - value(b.m, b.i)) * sign || a.i - b.i)
     .map((x) => x.m);
 }
 
@@ -80,16 +78,30 @@ export function MonsterBoard({
   monsters = normalizeLayout(monsters, PARTY_GROUPS);
   const [selected, setSelected] = useState<string | null>(null);
   // 並べ替え（次に開いたときも同じにする）
-  const [sort, setSortState] = useState<SortKey>(() => {
+  // 以前の保存（"level_desc" のような形）も読めるようにする
+  const [saved] = useState<{ key: SortKey; dir: SortDir }>(() => {
     try {
-      const v = localStorage.getItem("boxSort");
-      return v && v in SORTS ? (v as SortKey) : "obtained";
+      const [k, d] = (localStorage.getItem("boxSort") ?? "").split("_");
+      const key = k && k in SORTS ? (k as SortKey) : "obtained";
+      const stored = localStorage.getItem("boxSortDir") ?? d;
+      return { key, dir: stored === "asc" || stored === "desc" ? stored : SORT_DEFAULT_DIR[key] };
     } catch {
-      return "obtained";
+      return { key: "obtained", dir: "asc" };
     }
   });
+  const [sort, setSortState] = useState<SortKey>(saved.key);
+  const [sortDir, setSortDirState] = useState<SortDir>(saved.dir);
+  const setSortDir = (d: SortDir) => {
+    setSortDirState(d);
+    try {
+      localStorage.setItem("boxSortDir", d);
+    } catch {
+      // 保存できなくても並べ替えはできる
+    }
+  };
   const setSort = (v: SortKey) => {
     setSortState(v);
+    setSortDir(SORT_DEFAULT_DIR[v]);
     try {
       localStorage.setItem("boxSort", v);
     } catch {
@@ -119,8 +131,8 @@ export function MonsterBoard({
     </span>
   );
 
-  const box = sortMonsters(monsters.filter((m) => m.slot === null && !m.inStorage), sort);
-  const storage = arena ? [] : sortMonsters(monsters.filter((m) => m.inStorage), sort);
+  const box = sortMonsters(monsters.filter((m) => m.slot === null && !m.inStorage), sort, sortDir);
+  const storage = arena ? [] : sortMonsters(monsters.filter((m) => m.inStorage), sort, sortDir);
   const selectedMonster = monsters.find((m) => m.id === selected) ?? null;
 
   const run = (fn: () => Promise<{ error?: string }>) => {
@@ -268,6 +280,7 @@ export function MonsterBoard({
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
+            <SortDirButton dir={sortDir} onChange={setSortDir} />
           </label>
         </div>
         {box.length === 0 ? (

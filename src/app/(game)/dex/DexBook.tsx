@@ -1,5 +1,6 @@
 "use client";
 
+import { SortDirButton, type SortDir } from "@/components/SortDirButton";
 import { useMemo, useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import type { Stats } from "@/lib/game/growth";
@@ -125,9 +126,9 @@ function HabitatList({ habitats }: { habitats: DexHabitat[] }) {
 
 type SortKey = "id" | "hp" | "mp" | "atk" | "def" | "int" | "spd" | "total";
 const SORTS: [SortKey, string][] = [
-  ["id", "番号順"],
-  ...STAT_ORDER.map((k): [SortKey, string] => [k, `${STAT_LABELS[k]}が高い順`]),
-  ["total", "合計が高い順"],
+  ["id", "番号"],
+  ...STAT_ORDER.map((k): [SortKey, string] => [k, STAT_LABELS[k]]),
+  ["total", "ステータス合計"],
 ];
 const statTotal = (s: Stats) => STAT_ORDER.reduce((n, k) => n + s[k], 0);
 
@@ -139,7 +140,13 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
   const [query, setQuery] = useState("");
   const [rank, setRank] = useState("");
   const [element, setElement] = useState("");
-  const [sort, setSort] = useState<SortKey>("id");
+  const [sort, setSortKey] = useState<SortKey>("id");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  // 番号は小さい順、ステータスは高い順からはじめる
+  const setSort = (k: SortKey) => {
+    setSortKey(k);
+    setSortDir(k === "id" ? "asc" : "desc");
+  };
   const owned = entries.filter((e) => e.status === "owned").length;
   const seen = entries.filter((e) => e.status !== "unknown").length;
   const current = entries.find((e) => e.id === selected);
@@ -174,8 +181,15 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
     .filter((e) => words.every((w) => searchText.get(e.id)?.includes(w)))
     .filter((e) => !rank || (e.status === "owned" && e.rank === rank))
     .filter((e) => !element || (e.status === "owned" && e.element === element))
-    // ステータスで並べるときは、入手した種族を高い順に（ステータスのわからない種族は、うしろに番号順）
-    .sort((a, b) => (statOf(b) ?? -1) - (statOf(a) ?? -1) || a.id - b.id);
+    // 番号順、またはステータス順（ステータスのわからない種族は、どちらの向きでもうしろに番号順）
+    .sort((a, b) => {
+      const sign = sortDir === "asc" ? 1 : -1;
+      if (sort === "id") return (a.id - b.id) * sign;
+      const x = statOf(a);
+      const y = statOf(b);
+      if (x === null || y === null) return x === y ? a.id - b.id : x === null ? 1 : -1;
+      return (x - y) * sign || a.id - b.id;
+    });
 
   return (
     <div className="flex h-full min-h-0 gap-4">
@@ -229,6 +243,7 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
               </option>
             ))}
           </select>
+          <SortDirButton dir={sortDir} onChange={setSortDir} className="px-1 text-xs" />
         </div>
         {narrowed && <p className="text-xs opacity-70">{shown.length} 種が見つかりました{(rank || element) && "（ランク・属性・特技は入手した種族だけ）"}</p>}
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">

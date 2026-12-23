@@ -1,5 +1,6 @@
 "use client";
 
+import { SortDirButton, type SortDir } from "@/components/SortDirButton";
 import { useEffect, useState, useTransition } from "react";
 import { useCardLayouts } from "@/components/card/CardLayouts";
 import { MonsterCardView } from "@/components/card/MonsterCardView";
@@ -25,25 +26,23 @@ export type LabMonster = {
   place: string;
 };
 
-/** 親の並べ替え（level_desc が読み込んだときの並び） */
+/** 親の並べ替え（レベルの降順が読み込んだときの並び）。昇順・降順は別に選ぶ */
 const SORTS = {
-  level_desc: "レベル（高い順）",
-  level_asc: "レベル（低い順）",
-  rank_desc: "ランク（高い順）",
-  rank_asc: "ランク（低い順）",
-  dex_asc: "図鑑番号（小さい順）",
-  dex_desc: "図鑑番号（大きい順）",
+  level: "レベル",
+  rank: "ランク",
+  dex: "図鑑番号",
 } as const;
 type SortKey = keyof typeof SORTS;
+/** 並べ替えを選んだときのはじめの向き */
+const SORT_DEFAULT_DIR: Record<SortKey, SortDir> = { level: "desc", rank: "desc", dex: "asc" };
 /** ランクの高さ（SS が一番高い。ランクなしは一番低い） */
 const rankValue = (r: string | null) => {
   const i = RANKS.indexOf(r as (typeof RANKS)[number]);
   return i < 0 ? -1 : RANKS.length - i;
 };
 
-function sortLab(list: LabMonster[], key: SortKey) {
-  const [field, dir] = key.split("_") as ["level" | "rank" | "dex", "asc" | "desc"];
-  const value = (m: LabMonster) => (field === "level" ? m.level : field === "rank" ? rankValue(m.rank) : m.speciesId);
+function sortLab(list: LabMonster[], key: SortKey, dir: SortDir) {
+  const value = (m: LabMonster) => (key === "level" ? m.level : key === "rank" ? rankValue(m.rank) : m.speciesId);
   const sign = dir === "asc" ? 1 : -1;
   return list
     .map((m, i) => ({ m, i }))
@@ -78,7 +77,12 @@ export function FusionLab({
 
   const eligible = monsters.filter((m) => m.level >= FUSION.minParentLevel);
   // 並べ替え・絞り込み（選んだ親は絞り込みで消えても選んだまま）
-  const [sort, setSort] = useState<SortKey>("level_desc");
+  const [sort, setSortKey] = useState<SortKey>("level");
+  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const setSort = (k: SortKey) => {
+    setSortKey(k);
+    setSortDir(SORT_DEFAULT_DIR[k]);
+  };
   const [rankFilter, setRankFilter] = useState("");
   const [elementFilter, setElementFilter] = useState("");
   const [query, setQuery] = useState("");
@@ -91,6 +95,7 @@ export function FusionLab({
         (!q || m.name.toLowerCase().includes(q) || m.speciesName.toLowerCase().includes(q)),
     ),
     sort,
+    sortDir,
   );
   const rankOptions = RANKS.filter((r) => eligible.some((m) => m.rank === r));
   const elementOptions = [...new Set(eligible.map((m) => m.element ?? "-"))].sort((a, b) =>
@@ -196,6 +201,7 @@ export function FusionLab({
                   </option>
                 ))}
               </select>
+              <SortDirButton dir={sortDir} onChange={setSortDir} />
               <span className="text-xs opacity-60">
                 {shown.length} / {eligible.length} 体
               </span>
