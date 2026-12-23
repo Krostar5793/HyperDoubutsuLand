@@ -10,6 +10,7 @@ import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-lab
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
 import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
 import { BuffsEditor, type BuffPayload } from "./BuffsEditor";
+import { GambleSimulator } from "./GambleSimulator";
 import { defaultFaces, EMPTY_GAMBLE, GambleEditor, type GamblePayload, type SlotSymbolRow } from "./GambleEditor";
 
 export type EditorSkill = SkillPayload & {
@@ -506,6 +507,7 @@ export function SkillEditor({
                 symbols={slotSymbols}
               />
             )}
+            {isGamble && <GambleSimulator key={draft.id ?? "new"} draft={draft} skills={skills} symbols={slotSymbols} statusEffects={statusEffects} />}
 
             {!isPassive && !isGamble && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} ailments={statusEffects.filter((s) => s.effect_type !== "stat_down")} />}
 

@@ -2249,6 +2249,111 @@ function rows(res) {
   return check(res) ?? [];
 }
 
+// src/lib/game/skill-defs.ts
+function toSkillDefs(r) {
+  const symbols = new Map(r.symbols.map((x) => [x.id, x]));
+  const gambleOf = (s) => {
+    const g = r.gamble.filter((r2) => r2.skill_id === s.id);
+    if (s.gamble_kind === "dice") {
+      return { kind: "dice", faces: g.filter((r2) => r2.kind === "face" && r2.face).map((r2) => ({ face: r2.face, weight: Number(r2.weight), skillId: r2.result_skill_id })) };
+    }
+    if (s.gamble_kind === "slot") {
+      return {
+        kind: "slot",
+        reels: s.slot_reels,
+        speed: Number(s.slot_speed),
+        powerRate: Number(s.slot_power_rate),
+        chanceRate: Number(s.slot_chance_rate),
+        symbols: g.filter((r2) => r2.kind === "symbol" && r2.symbol_id && symbols.has(r2.symbol_id)).map((r2) => {
+          const sym = symbols.get(r2.symbol_id);
+          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r2.count ?? 1, skillId: r2.result_skill_id };
+        }),
+        miss: g.filter((r2) => r2.kind === "miss" && r2.result_skill_id).map((r2) => ({ skillId: r2.result_skill_id, weight: Number(r2.weight) }))
+      };
+    }
+    return null;
+  };
+  return r.skills.map((s) => ({
+    id: s.id,
+    name: s.name ?? "特技",
+    category: s.category,
+    attack_stat: s.attack_stat,
+    defense_stat: s.defense_stat,
+    power: Number(s.power),
+    mp_cost: s.mp_cost,
+    target: s.target,
+    accuracy: Number(s.accuracy),
+    element_id: s.element_id,
+    hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
+    hitsOnly: s.hits_only,
+    critRate: s.crit_rate === null ? null : Number(s.crit_rate),
+    typeId: s.skill_type_id,
+    drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
+    statCurve: toStatCurve(s.stat_curve),
+    statusBonus: toStatusBonus(s.status_bonus),
+    statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
+    ignoreSubstitute: s.ignore_substitute ?? false,
+    speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
+    gamble: gambleOf(s),
+    effects: r.effects.filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+    buffs: r.buffs.filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
+    // 使った本人（自分）への効果
+    ...selfEffectsOf(s, r.effects.filter((e) => e.skill_id === s.id && e.to_self), r.buffs.filter((b) => b.skill_id === s.id && b.to_self))
+  }));
+}
+function toStatCurve(v) {
+  if (!Array.isArray(v)) return null;
+  const curve = v.map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) })).filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
+  return curve.length > 0 ? curve : null;
+}
+function toStatusBonus(v) {
+  if (!Array.isArray(v)) return null;
+  const list = v.map((b) => ({ statusId: Number(b?.status_effect_id), percent: Number(b?.percent) })).filter((b) => Number.isInteger(b.statusId) && Number.isFinite(b.percent) && b.percent >= 0);
+  return list.length > 0 ? list : null;
+}
+function toSkillBuff(b) {
+  return b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
+    kind: "stat_up",
+    stat: b.stat,
+    percent: Number(b.percent),
+    turnsMin: b.turns_min ?? 1,
+    turnsMax: b.turns_max ?? b.turns_min ?? 1,
+    chance: Number(b.chance)
+  };
+}
+var toSkillBuffs = (list) => Array.isArray(list) ? list.map(toSkillBuff) : [];
+function selfEffectsOf(s, effects, buffs) {
+  const hpPercent = s.self_hp_percent === null ? null : Number(s.self_hp_percent);
+  if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
+  return {
+    self: {
+      condition: s.self_condition ?? "always",
+      faint: s.self_faint,
+      hpPercent,
+      effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
+      buffs: buffs.map(toSkillBuff)
+    }
+  };
+}
+function toStatusEffectDef(e) {
+  const noResist = e.has_resist === false ? { hasResist: false } : {};
+  if (e.effect_type === "stat_down")
+    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages, ...noResist };
+  return {
+    ...noResist,
+    id: e.id,
+    name: e.name,
+    effect_type: e.effect_type,
+    turnsMin: e.turns_min ?? void 0,
+    turnsMax: e.turns_max ?? void 0,
+    value: e.value == null ? void 0 : Number(e.value),
+    chance: e.chance == null ? void 0 : Number(e.chance),
+    ...e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {},
+    ...e.effect_type === "barrier" ? { barrierKind: e.barrier_kind ?? null, skillTypeId: e.skill_type_id ?? null } : {},
+    ...e.effect_type === "endure" ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs(e.trigger_buffs ?? []) } : {}
+  };
+}
+
 // src/lib/game/items.ts
 function battleItemEffect(row) {
   const value = Number(row.effect_value ?? 0);
@@ -2698,55 +2803,13 @@ async function loadSkillDefs(supabase, skillIds) {
     supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
     supabase.from("Slot_Symbols").select("id, name, label, color")
   ]);
-  const symbols = new Map(rows(symbolRows).map((x) => [x.id, x]));
-  const gambleOf = (s) => {
-    const g = rows(gambleRows).filter((r) => r.skill_id === s.id);
-    if (s.gamble_kind === "dice") {
-      return { kind: "dice", faces: g.filter((r) => r.kind === "face" && r.face).map((r) => ({ face: r.face, weight: Number(r.weight), skillId: r.result_skill_id })) };
-    }
-    if (s.gamble_kind === "slot") {
-      return {
-        kind: "slot",
-        reels: s.slot_reels,
-        speed: Number(s.slot_speed),
-        powerRate: Number(s.slot_power_rate),
-        chanceRate: Number(s.slot_chance_rate),
-        symbols: g.filter((r) => r.kind === "symbol" && r.symbol_id && symbols.has(r.symbol_id)).map((r) => {
-          const sym = symbols.get(r.symbol_id);
-          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r.count ?? 1, skillId: r.result_skill_id };
-        }),
-        miss: g.filter((r) => r.kind === "miss" && r.result_skill_id).map((r) => ({ skillId: r.result_skill_id, weight: Number(r.weight) }))
-      };
-    }
-    return null;
-  };
-  return rows(skills).map((s) => ({
-    id: s.id,
-    name: s.name ?? "特技",
-    category: s.category,
-    attack_stat: s.attack_stat,
-    defense_stat: s.defense_stat,
-    power: Number(s.power),
-    mp_cost: s.mp_cost,
-    target: s.target,
-    accuracy: Number(s.accuracy),
-    element_id: s.element_id,
-    hits: s.hits_max > 1 ? { min: s.hits_min, max: s.hits_max, chance: Number(s.hits_chance) } : null,
-    hitsOnly: s.hits_only,
-    critRate: s.crit_rate === null ? null : Number(s.crit_rate),
-    typeId: s.skill_type_id,
-    drainPercent: s.drain_percent === null ? null : Number(s.drain_percent),
-    statCurve: toStatCurve(s.stat_curve),
-    statusBonus: toStatusBonus(s.status_bonus),
-    statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
-    ignoreSubstitute: s.ignore_substitute ?? false,
-    speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
-    gamble: gambleOf(s),
-    effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
-    buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
-    // 使った本人（自分）への効果
-    ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self))
-  }));
+  return toSkillDefs({
+    skills: rows(skills),
+    effects: rows(effects),
+    buffs: rows(buffs),
+    gamble: rows(gambleRows),
+    symbols: rows(symbolRows)
+  });
 }
 async function loadSkillDefsWithGamble(supabase, skillIds, extraIds) {
   const first = await loadSkillDefs(supabase, skillIds);
@@ -2760,40 +2823,6 @@ async function loadSkillDefsWithGamble(supabase, skillIds, extraIds) {
     ])
   ].filter((id) => !have.has(id));
   return subIds.length ? [...first, ...await loadSkillDefs(supabase, subIds)] : first;
-}
-function toStatCurve(v) {
-  if (!Array.isArray(v)) return null;
-  const curve = v.map((c) => ({ from: Number(c?.from), to: Number(c?.to), min: Number(c?.min), max: Number(c?.max) })).filter((c) => [c.from, c.to, c.min, c.max].every(Number.isFinite) && c.to > c.from);
-  return curve.length > 0 ? curve : null;
-}
-function toStatusBonus(v) {
-  if (!Array.isArray(v)) return null;
-  const list = v.map((b) => ({ statusId: Number(b?.status_effect_id), percent: Number(b?.percent) })).filter((b) => Number.isInteger(b.statusId) && Number.isFinite(b.percent) && b.percent >= 0);
-  return list.length > 0 ? list : null;
-}
-function toSkillBuff(b) {
-  return b.kind === "cure" ? { kind: "cure", stats: b.stats ?? [], statuses: (b.status_ids ?? []).map(Number), chance: Number(b.chance) } : {
-    kind: "stat_up",
-    stat: b.stat,
-    percent: Number(b.percent),
-    turnsMin: b.turns_min ?? 1,
-    turnsMax: b.turns_max ?? b.turns_min ?? 1,
-    chance: Number(b.chance)
-  };
-}
-var toSkillBuffs = (list) => Array.isArray(list) ? list.map(toSkillBuff) : [];
-function selfEffectsOf(s, effects, buffs) {
-  const hpPercent = s.self_hp_percent === null ? null : Number(s.self_hp_percent);
-  if (!s.self_faint && !hpPercent && effects.length === 0 && buffs.length === 0) return {};
-  return {
-    self: {
-      condition: s.self_condition ?? "always",
-      faint: s.self_faint,
-      hpPercent,
-      effects: effects.map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
-      buffs: buffs.map(toSkillBuff)
-    }
-  };
 }
 function distinguishNames(fighters) {
   const counts = /* @__PURE__ */ new Map();
@@ -2896,24 +2925,6 @@ async function buildFighters(supabase, units) {
       ...diceTablesOf(u) ? { diceTables: diceTablesOf(u) } : {}
     };
   });
-}
-function toStatusEffectDef(e) {
-  const noResist = e.has_resist === false ? { hasResist: false } : {};
-  if (e.effect_type === "stat_down")
-    return { id: e.id, name: e.name, effect_type: "stat_down", stat: e.stat, stages: e.stages, ...noResist };
-  return {
-    ...noResist,
-    id: e.id,
-    name: e.name,
-    effect_type: e.effect_type,
-    turnsMin: e.turns_min ?? void 0,
-    turnsMax: e.turns_max ?? void 0,
-    value: e.value == null ? void 0 : Number(e.value),
-    chance: e.chance == null ? void 0 : Number(e.chance),
-    ...e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {},
-    ...e.effect_type === "barrier" ? { barrierKind: e.barrier_kind ?? null, skillTypeId: e.skill_type_id ?? null } : {},
-    ...e.effect_type === "endure" ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs(e.trigger_buffs ?? []) } : {}
-  };
 }
 async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
