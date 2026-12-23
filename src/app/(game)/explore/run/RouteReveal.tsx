@@ -16,12 +16,12 @@ export function revealKindOf(r: AdvanceResult): RevealKind | null {
   return null;
 }
 
-const STYLE: Record<RevealKind, { icon: string; box: string }> = {
-  special_chest: { icon: "🎁", box: "border-fuchsia-400 bg-fuchsia-50 text-fuchsia-900 dark:bg-fuchsia-950/60 dark:text-fuchsia-100" },
-  monster_house: { icon: "👹", box: "border-red-500 bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-100" },
-  fishing: { icon: "🎣", box: "border-sky-400 bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-100" },
-  gathering: { icon: "🌿", box: "border-emerald-400 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100" },
-  nothing: { icon: "…", box: "border-black/20 bg-black/5 text-black/70 dark:border-white/20 dark:bg-white/5 dark:text-white/70" },
+const STYLE: Record<RevealKind, { box: string }> = {
+  special_chest: { box: "border-fuchsia-400 bg-fuchsia-50 text-fuchsia-900 dark:bg-fuchsia-950/60 dark:text-fuchsia-100" },
+  monster_house: { box: "border-red-500 bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-100" },
+  fishing: { box: "border-sky-400 bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-100" },
+  gathering: { box: "border-emerald-400 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100" },
+  nothing: { box: "border-black/20 bg-black/5 text-black/70 dark:border-white/20 dark:bg-white/5 dark:text-white/70" },
 };
 
 /** 何に当たったかを見せる時間（ミリ秒）。タップで先に進める */
@@ -38,10 +38,7 @@ export function RouteReveal({ kind, route, onDone }: { kind: RevealKind; route: 
   return (
     <button onClick={onDone} className={`block w-full rounded-xl border-2 px-4 py-6 text-center ${s.box}`}>
       <span className="block text-xs opacity-70">{t("reveal.route", { route })}</span>
-      <span className="fx-pop-in mt-1 text-4xl" aria-hidden>
-        {s.icon}
-      </span>
-      <span className="mt-1 block text-xl font-black">{t(`reveal.${kind}`)}</span>
+      <span className="fx-pop-in mt-1 text-xl font-black">{t(`reveal.${kind}`)}</span>
     </button>
   );
 }
