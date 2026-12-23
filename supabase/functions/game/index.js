@@ -224,7 +224,7 @@ async function loadUnitSkills(supabase, units) {
   const fixedEquipmentIds = [...new Set(units.flatMap((u) => (u.equipment ?? []).map((e) => e.equipmentId)))];
   const [skills, passives, equipped, fixedEquipments] = await Promise.all([
     allIds.length ? supabase.from("Skills").select("id, category").in("id", allIds) : Promise.resolve({ data: [], error: null }),
-    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
+    allIds.length ? supabase.from("Skill_Passives").select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, dice_face, slot_symbol_id").in("skill_id", allIds).order("sort_order") : Promise.resolve({ data: [], error: null }),
     // 身に着けている装備の効果（パッシブ特技の効果と同じように扱う）
     monsterIds.length ? supabase.from("Player_Equipments").select(
       "monster_id, plus, equipment:Equipments(growth_per_level, effects:Equipment_Effects(effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, sort_order))"
@@ -280,6 +280,14 @@ async function partyPericaRate(supabase, userId, extra = []) {
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
   );
   return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
+}
+function gambleModsOf(passives) {
+  const of = (t) => passives.filter((p) => p.effect_type === t);
+  const dice = of("dice_weight").flatMap((p) => p.dice_face ? [{ skillId: p.target_skill_id, face: p.dice_face, percent: num(p.value) }] : []);
+  const symbols = of("slot_symbol").flatMap((p) => p.slot_symbol_id ? [{ skillId: p.target_skill_id, symbolId: p.slot_symbol_id, count: Math.trunc(num(p.value)) }] : []);
+  const speed = of("slot_speed").map((p) => ({ skillId: p.target_skill_id, percent: num(p.value) }));
+  if (!dice.length && !symbols.length && !speed.length) return void 0;
+  return { ...dice.length ? { dice } : {}, ...symbols.length ? { symbols } : {}, ...speed.length ? { speed } : {} };
 }
 
 // src/lib/game/resistance.ts
@@ -438,6 +446,199 @@ function normalizeLayout(members, groups) {
   }
   for (const m of out) if (m.slot !== null && !groupOf(groups, m.slot)) m.slot = null;
   return out;
+}
+
+// src/lib/game/fishing.ts
+var FISH_LEVELS = {
+  1: { hookMs: 1e3, fight: null, skipRate: 95 },
+  2: { hookMs: 800, fight: null, skipRate: 85 },
+  3: { hookMs: 650, fight: { durationMs: 8e3, stamina: 3, thrashMinMs: 1600, thrashMaxMs: 2600, thrashPower: 22 }, skipRate: 65 },
+  4: { hookMs: 550, fight: { durationMs: 1e4, stamina: 4, thrashMinMs: 1300, thrashMaxMs: 2200, thrashPower: 26 }, skipRate: 45 },
+  5: { hookMs: 450, fight: { durationMs: 12e3, stamina: 4.3, thrashMinMs: 1100, thrashMaxMs: 1900, thrashPower: 30 }, skipRate: 25 }
+};
+var toDifficulty = (n) => {
+  const v = Math.round(Number(n));
+  return v >= 1 && v <= 5 ? v : 1;
+};
+var FISH_WAIT_MIN = 2e3;
+var FISH_WAIT_MAX = 6e3;
+var FIGHT_TICK = 50;
+var TENSION_START = 30;
+var TENSION_MAX = 100;
+var TENSION_UP = 32;
+var TENSION_DOWN = 55;
+var STAMINA_REGEN = 0.15;
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function thrashTimes(spec, seed) {
+  const random = seededRandom(seed);
+  const times = [];
+  let t = 0;
+  for (; ; ) {
+    t += spec.thrashMinMs + Math.floor(random() * (spec.thrashMaxMs - spec.thrashMinMs));
+    if (t >= spec.durationMs) return times;
+    times.push(Math.round(t / FIGHT_TICK) * FIGHT_TICK);
+  }
+}
+function startFight(spec) {
+  return { tick: 0, tension: TENSION_START, stamina: spec.stamina, thrashed: false, result: "ongoing" };
+}
+function stepFight(spec, thrashes, s, holding) {
+  if (s.result !== "ongoing") return s;
+  const dt = FIGHT_TICK / 1e3;
+  const tick = s.tick + 1;
+  const now = tick * FIGHT_TICK;
+  let tension = s.tension + (holding ? TENSION_UP : -TENSION_DOWN) * dt;
+  let stamina = holding ? s.stamina - dt : Math.min(spec.stamina, s.stamina + STAMINA_REGEN * dt);
+  const thrashed = thrashes.includes(now);
+  if (thrashed) tension += spec.thrashPower * (holding ? 1.5 : 1);
+  tension = Math.max(0, tension);
+  tension = Math.round(tension * 1e3) / 1e3;
+  stamina = Math.round(stamina * 1e3) / 1e3;
+  let result = "ongoing";
+  if (tension >= TENSION_MAX) result = "snapped";
+  else if (stamina <= 0) result = "caught";
+  else if (now >= spec.durationMs) result = "escaped";
+  return { tick, tension: Math.min(TENSION_MAX, tension), stamina: Math.max(0, stamina), thrashed, result };
+}
+function holdingAt(inputs, tick) {
+  const start = tick * FIGHT_TICK;
+  let down = false;
+  for (const i of inputs) {
+    if (i.t > start) break;
+    down = i.down;
+  }
+  return down;
+}
+function simulateFight(spec, seed, inputs) {
+  const sorted = [...inputs].filter((i) => Number.isFinite(i.t) && i.t >= 0).sort((a, b) => a.t - b.t);
+  const thrashes = thrashTimes(spec, seed);
+  let s = startFight(spec);
+  while (s.result === "ongoing") s = stepFight(spec, thrashes, s, holdingAt(sorted, s.tick));
+  return s;
+}
+
+// src/lib/game/gamble.ts
+var forSkill = (list, skillId) => (list ?? []).filter((m) => m.skillId === null || m.skillId === skillId);
+function diceWeights(skillId, faces, mods) {
+  const ms = forSkill(mods?.dice, skillId);
+  return faces.map((f) => {
+    const pct = ms.filter((m) => m.face === f.face).reduce((s, m) => s + m.percent, 0);
+    return { face: f.face, weight: Math.max(0, f.weight * (1 + pct / 100)) };
+  });
+}
+function rollDice(skillId, faces, mods, random) {
+  const ws = diceWeights(skillId, faces, mods);
+  const total = ws.reduce((s, w) => s + w.weight, 0);
+  if (ws.length === 0) return 1;
+  if (total <= 0) return ws[Math.floor(random() * ws.length)].face;
+  let r = random() * total;
+  for (const w of ws) {
+    r -= w.weight;
+    if (r < 0) return w.face;
+  }
+  return ws[ws.length - 1].face;
+}
+function symbolCounts(skillId, symbols, mods) {
+  const ms = forSkill(mods?.symbols, skillId);
+  return symbols.map((s) => ({ id: s.id, count: Math.max(0, s.count + ms.filter((m) => m.symbolId === s.id).reduce((n, m) => n + m.count, 0)) }));
+}
+function slotSpeed(skillId, speed, mods) {
+  const pct = forSkill(mods?.speed, skillId).reduce((s, m) => s + m.percent, 0);
+  return Math.max(0.5, speed * (1 + pct / 100));
+}
+function hashSeed(...parts) {
+  let h = 2166136261 >>> 0;
+  for (const ch of parts.join("|")) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h;
+}
+function reelStrip(seed, skillId, reel, counts) {
+  const strip = counts.flatMap((c) => Array.from({ length: c.count }, () => c.id));
+  const random = seededRandom(hashSeed(seed, skillId, reel));
+  for (let i = strip.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [strip[i], strip[j]] = [strip[j], strip[i]];
+  }
+  return strip;
+}
+function reelOffset(seed, turn, actor, reel, length) {
+  if (length <= 0) return 0;
+  return seededRandom(hashSeed(seed, turn, actor, reel, "offset"))() * length;
+}
+function reelPosition(offset, speed, t, length) {
+  if (length <= 0) return 0;
+  const p = (offset + Math.max(0, t) * speed / 1e3) % length;
+  return p < 0 ? p + length : p;
+}
+function validStops(stops, reels) {
+  if (!Array.isArray(stops) || stops.length !== reels) return false;
+  let prev = 0;
+  for (const t of stops) {
+    if (typeof t !== "number" || !Number.isFinite(t) || t < prev || t > 6e4) return false;
+    prev = t;
+  }
+  return true;
+}
+function spinSlot(spec, skillId, ctx, stops, random) {
+  const counts = symbolCounts(skillId, spec.symbols, ctx.mods);
+  const speed = slotSpeed(skillId, spec.speed, ctx.mods);
+  const useStops = validStops(stops, spec.reels);
+  return Array.from({ length: spec.reels }, (_, reel) => {
+    const strip = reelStrip(ctx.seed, skillId, reel, counts);
+    if (strip.length === 0) return -1;
+    const i = useStops ? Math.floor(reelPosition(reelOffset(ctx.seed, ctx.turn, ctx.actor, reel, strip.length), speed, stops[reel], strip.length)) : Math.floor(random() * strip.length);
+    return strip[Math.min(strip.length - 1, i)];
+  });
+}
+function matchedSymbol(result) {
+  return result.length > 0 && result[0] >= 0 && result.every((x) => x === result[0]) ? result[0] : null;
+}
+function pickMiss(miss, random) {
+  const total = miss.reduce((s, m) => s + Math.max(0, m.weight), 0);
+  if (miss.length === 0) return null;
+  if (total <= 0) return miss[Math.floor(random() * miss.length)].skillId;
+  let r = random() * total;
+  for (const m of miss) {
+    r -= Math.max(0, m.weight);
+    if (r < 0) return m.skillId;
+  }
+  return miss[miss.length - 1].skillId;
+}
+function gambleOutcomes(skillId, spec, mods, diceTable) {
+  if (spec.kind === "dice") {
+    const ws = diceWeights(skillId, spec.faces, mods);
+    const total2 = ws.reduce((s, w) => s + w.weight, 0);
+    return spec.faces.map((f, i) => ({
+      skillId: diceTable?.[String(f.face)] ?? f.skillId,
+      p: total2 > 0 ? ws[i].weight / total2 : 1 / spec.faces.length
+    }));
+  }
+  const counts = symbolCounts(skillId, spec.symbols, mods);
+  const len = counts.reduce((s, c) => s + c.count, 0);
+  if (len === 0) return [];
+  const hits = spec.symbols.map((s, i) => ({
+    skillId: s.skillId,
+    p: Math.pow(counts[i].count / len, spec.reels),
+    boost: { power: spec.powerRate, chance: spec.chanceRate }
+  }));
+  const missP = Math.max(0, 1 - hits.reduce((s, h) => s + h.p, 0));
+  const total = spec.miss.reduce((s, m) => s + Math.max(0, m.weight), 0);
+  const misses = spec.miss.map((m) => ({
+    skillId: m.skillId,
+    p: missP * (total > 0 ? Math.max(0, m.weight) / total : 1 / spec.miss.length)
+  }));
+  return [...hits, ...misses];
 }
 
 // src/lib/game/battle.ts
@@ -637,6 +838,7 @@ function createBattle(input) {
     result: null,
     log: [],
     events: [],
+    seed: input.seed ?? Math.floor(Math.random() * 2 ** 31),
     ...input.pvp ? { pvp: true } : {},
     ...input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {},
     ...input.damageRate !== void 0 && input.damageRate !== 1 ? { damageRate: input.damageRate } : {},
@@ -1214,27 +1416,86 @@ function act(s, actor, c, log, random, extra = false) {
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
-      const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
-      if (hits > 1) log.push(`${hits} 回連続！`);
-      const forced = c.anyTarget && c.target ? get(s, c.target) : void 0;
-      const outcome = { hit: false, dealt: 0, struck: [] };
-      for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
-        const t = substituteFor(s, actor, aimed, skill, log);
-        for (let i = 0; i < hits; i++) {
-          if (t.fainted) break;
-          applySkillTo(s, actor, t, skill, log, random, outcome);
+      if (skill.gamble) {
+        const sub = rollGamble(s, actor, skill, c.type === "skill" ? c.slotStops : void 0, log, random);
+        if (!sub) {
+          log.push("しかし、何も起きなかった。");
+          return;
         }
+        log.begin(actor.key, sub.name);
+        log.push(`${actor.name} の ${sub.name}！`);
+        performSkill(s, actor, sub, { actor: actor.key, type: "skill", skillId: sub.id, target: bestTargetOf(s, actor, sub) }, log, random);
+        return;
       }
-      applyBarrier(s, actor, skill, log, random);
-      if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
-        const amount = Math.floor(outcome.dealt * skill.drainPercent / 100);
-        if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
-      }
-      const cond = skill.self?.condition ?? "always";
-      if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
-      runCounters(s, actor, skill, outcome.struck, log, random);
+      performSkill(s, actor, skill, c, log, random);
     }
   }
+}
+function rollGamble(s, actor, skill, stops, log, random) {
+  const g = skill.gamble;
+  const pick = (id) => {
+    const sub2 = id ? s.skills[id] : void 0;
+    return sub2 && !sub2.gamble && sub2.category !== "passive" ? sub2 : null;
+  };
+  if (g.kind === "dice") {
+    const face = rollDice(skill.id, g.faces, actor.gambleMods, random);
+    log.push(`出目は ${face}！`);
+    log.fx({ kind: "gamble", target: actor.key, dice: face });
+    const fromTable = actor.diceTables?.[String(skill.id)]?.[String(face)];
+    return pick(fromTable ?? g.faces.find((f) => f.face === face)?.skillId);
+  }
+  const result = spinSlot(g, skill.id, { seed: s.seed ?? 0, turn: s.turn, actor: actor.key, mods: actor.gambleMods }, stops, random);
+  const labels = result.map((id) => g.symbols.find((x) => x.id === id)?.label ?? "？");
+  const hit = matchedSymbol(result);
+  log.push(`【${labels.join("｜")}】`);
+  log.fx({ kind: "gamble", target: actor.key, symbols: labels, matched: hit !== null });
+  if (hit === null) {
+    log.push("揃わなかった…");
+    return pick(pickMiss(g.miss, random));
+  }
+  const sym = g.symbols.find((x) => x.id === hit);
+  log.push(`${sym.name}が揃った！`);
+  const sub = pick(sym.skillId);
+  return sub ? boostSkill(sub, g.powerRate, g.chanceRate) : null;
+}
+function boostSkill(skill, power, chance) {
+  if (power === 100 && chance === 100) return skill;
+  const p = power / 100;
+  const c = (x) => Math.min(100, x * chance / 100);
+  return {
+    ...skill,
+    power: skill.power * p,
+    statCurve: skill.statCurve?.map((pt) => ({ ...pt, min: pt.min * p, max: pt.max * p })) ?? skill.statCurve,
+    effects: skill.effects.map((e) => ({ ...e, chance: c(e.chance) })),
+    buffs: skill.buffs?.map((b) => ({ ...b, chance: c(b.chance ?? 100) }))
+  };
+}
+function bestTargetOf(s, actor, skill) {
+  if (skill.target !== "enemy" && skill.target !== "ally") return void 0;
+  const pool = fieldOf(s, skill.target === "enemy" ? actor.side === "ally" ? "enemy" : "ally" : actor.side);
+  if (pool.length === 0) return void 0;
+  return pool.reduce((a, b) => sumParts(skillValueParts(s, actor, b, skill)) > sumParts(skillValueParts(s, actor, a, skill)) ? b : a).key;
+}
+function performSkill(s, actor, skill, c, log, random) {
+  const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
+  if (hits > 1) log.push(`${hits} 回連続！`);
+  const forced = c.anyTarget && c.target ? get(s, c.target) : void 0;
+  const outcome = { hit: false, dealt: 0, struck: [] };
+  for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+    const t = substituteFor(s, actor, aimed, skill, log);
+    for (let i = 0; i < hits; i++) {
+      if (t.fainted) break;
+      applySkillTo(s, actor, t, skill, log, random, outcome);
+    }
+  }
+  applyBarrier(s, actor, skill, log, random);
+  if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
+    const amount = Math.floor(outcome.dealt * skill.drainPercent / 100);
+    if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
+  }
+  const cond = skill.self?.condition ?? "always";
+  if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
+  runCounters(s, actor, skill, outcome.struck, log, random);
 }
 function substituteFor(s, actor, aimed, skill, log) {
   const cover = coverOf(s, actor, aimed, skill);
@@ -1888,6 +2149,26 @@ function selfValue(s, actor, skill, foe) {
   }
   return { gain: gain + healGain + coverGain, cost };
 }
+function gambleValueParts(s, actor, skill) {
+  const total = { damage: 0, heal: 0, buff: 0, debuff: 0 };
+  if (!skill.gamble) return total;
+  for (const o of gambleOutcomes(skill.id, skill.gamble, actor.gambleMods, actor.diceTables?.[String(skill.id)])) {
+    const base = o.skillId ? s.skills[o.skillId] : void 0;
+    if (!base || base.gamble || base.category === "passive" || o.p <= 0) continue;
+    const sub = o.boost ? boostSkill(base, o.boost.power, o.boost.chance) : base;
+    const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+    const friends = fieldOf(s, actor.side);
+    const pool = sub.target === "self" ? [actor] : sub.target === "everyone" ? [...foes, ...friends] : sub.target === "enemy" || sub.target === "all_enemies" ? foes : friends;
+    if (pool.length === 0) continue;
+    const each = pool.map((t) => skillValueParts(s, actor, t, sub));
+    const parts = sub.target === "enemy" || sub.target === "ally" ? each.reduce((a, b) => sumParts(b) > sumParts(a) ? b : a) : each.reduce((a, b) => addParts(a, b), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+    total.damage += parts.damage * o.p;
+    total.heal += parts.heal * o.p;
+    total.buff += parts.buff * o.p;
+    total.debuff += parts.debuff * o.p;
+  }
+  return total;
+}
 function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -1903,6 +2184,10 @@ function autoCommand(s, actor) {
     const pool2 = skill.target === "self" ? [actor] : skill.target === "everyone" ? [...foes, ...friends] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
     if (pool2.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    if (skill.gamble) {
+      candidates.push({ skill, parts: gambleValueParts(s, actor, skill), mp, cost: 0 });
+      continue;
+    }
     const self = selfValue(s, actor, skill, foes[0]);
     const field = barrierValue(s, actor, skill);
     const withSelf = (p) => ({
@@ -2094,84 +2379,6 @@ async function placeInBattleIfRoom(supabase, userId, monsterId) {
 }
 function groupSize(members, battle) {
   return members.filter((m) => m.slot !== null && m.slot <= 4 === battle).reduce((sum, m) => sum + m.size, 0);
-}
-
-// src/lib/game/fishing.ts
-var FISH_LEVELS = {
-  1: { hookMs: 1e3, fight: null, skipRate: 95 },
-  2: { hookMs: 800, fight: null, skipRate: 85 },
-  3: { hookMs: 650, fight: { durationMs: 8e3, stamina: 3, thrashMinMs: 1600, thrashMaxMs: 2600, thrashPower: 22 }, skipRate: 65 },
-  4: { hookMs: 550, fight: { durationMs: 1e4, stamina: 4, thrashMinMs: 1300, thrashMaxMs: 2200, thrashPower: 26 }, skipRate: 45 },
-  5: { hookMs: 450, fight: { durationMs: 12e3, stamina: 4.3, thrashMinMs: 1100, thrashMaxMs: 1900, thrashPower: 30 }, skipRate: 25 }
-};
-var toDifficulty = (n) => {
-  const v = Math.round(Number(n));
-  return v >= 1 && v <= 5 ? v : 1;
-};
-var FISH_WAIT_MIN = 2e3;
-var FISH_WAIT_MAX = 6e3;
-var FIGHT_TICK = 50;
-var TENSION_START = 30;
-var TENSION_MAX = 100;
-var TENSION_UP = 32;
-var TENSION_DOWN = 55;
-var STAMINA_REGEN = 0.15;
-function seededRandom(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function thrashTimes(spec, seed) {
-  const random = seededRandom(seed);
-  const times = [];
-  let t = 0;
-  for (; ; ) {
-    t += spec.thrashMinMs + Math.floor(random() * (spec.thrashMaxMs - spec.thrashMinMs));
-    if (t >= spec.durationMs) return times;
-    times.push(Math.round(t / FIGHT_TICK) * FIGHT_TICK);
-  }
-}
-function startFight(spec) {
-  return { tick: 0, tension: TENSION_START, stamina: spec.stamina, thrashed: false, result: "ongoing" };
-}
-function stepFight(spec, thrashes, s, holding) {
-  if (s.result !== "ongoing") return s;
-  const dt = FIGHT_TICK / 1e3;
-  const tick = s.tick + 1;
-  const now = tick * FIGHT_TICK;
-  let tension = s.tension + (holding ? TENSION_UP : -TENSION_DOWN) * dt;
-  let stamina = holding ? s.stamina - dt : Math.min(spec.stamina, s.stamina + STAMINA_REGEN * dt);
-  const thrashed = thrashes.includes(now);
-  if (thrashed) tension += spec.thrashPower * (holding ? 1.5 : 1);
-  tension = Math.max(0, tension);
-  tension = Math.round(tension * 1e3) / 1e3;
-  stamina = Math.round(stamina * 1e3) / 1e3;
-  let result = "ongoing";
-  if (tension >= TENSION_MAX) result = "snapped";
-  else if (stamina <= 0) result = "caught";
-  else if (now >= spec.durationMs) result = "escaped";
-  return { tick, tension: Math.min(TENSION_MAX, tension), stamina: Math.max(0, stamina), thrashed, result };
-}
-function holdingAt(inputs, tick) {
-  const start = tick * FIGHT_TICK;
-  let down = false;
-  for (const i of inputs) {
-    if (i.t > start) break;
-    down = i.down;
-  }
-  return down;
-}
-function simulateFight(spec, seed, inputs) {
-  const sorted = [...inputs].filter((i) => Number.isFinite(i.t) && i.t >= 0).sort((a, b) => a.t - b.t);
-  const thrashes = thrashTimes(spec, seed);
-  let s = startFight(spec);
-  while (s.result === "ongoing") s = stepFight(spec, thrashes, s, holdingAt(sorted, s.tick));
-  return s;
 }
 
 // src/lib/game/explore.ts
@@ -2484,11 +2691,35 @@ async function loadSpeciesData(supabase, speciesIds) {
 }
 async function loadSkillDefs(supabase, skillIds) {
   if (skillIds.length === 0) return [];
-  const [skills, effects, buffs] = await Promise.all([
+  const [skills, effects, buffs, gambleRows, symbolRows] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
-    supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order")
+    supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
+    supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
+    supabase.from("Slot_Symbols").select("id, name, label, color")
   ]);
+  const symbols = new Map(rows(symbolRows).map((x) => [x.id, x]));
+  const gambleOf = (s) => {
+    const g = rows(gambleRows).filter((r) => r.skill_id === s.id);
+    if (s.gamble_kind === "dice") {
+      return { kind: "dice", faces: g.filter((r) => r.kind === "face" && r.face).map((r) => ({ face: r.face, weight: Number(r.weight), skillId: r.result_skill_id })) };
+    }
+    if (s.gamble_kind === "slot") {
+      return {
+        kind: "slot",
+        reels: s.slot_reels,
+        speed: Number(s.slot_speed),
+        powerRate: Number(s.slot_power_rate),
+        chanceRate: Number(s.slot_chance_rate),
+        symbols: g.filter((r) => r.kind === "symbol" && r.symbol_id && symbols.has(r.symbol_id)).map((r) => {
+          const sym = symbols.get(r.symbol_id);
+          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r.count ?? 1, skillId: r.result_skill_id };
+        }),
+        miss: g.filter((r) => r.kind === "miss" && r.result_skill_id).map((r) => ({ skillId: r.result_skill_id, weight: Number(r.weight) }))
+      };
+    }
+    return null;
+  };
   return rows(skills).map((s) => ({
     id: s.id,
     name: s.name ?? "特技",
@@ -2510,11 +2741,25 @@ async function loadSkillDefs(supabase, skillIds) {
     statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
     ignoreSubstitute: s.ignore_substitute ?? false,
     speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
+    gamble: gambleOf(s),
     effects: rows(effects).filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: rows(buffs).filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果
     ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self))
   }));
+}
+async function loadSkillDefsWithGamble(supabase, skillIds, extraIds) {
+  const first = await loadSkillDefs(supabase, skillIds);
+  const have = new Set(first.map((s) => s.id));
+  const subIds = [
+    .../* @__PURE__ */ new Set([
+      ...extraIds,
+      ...first.flatMap(
+        (s) => !s.gamble ? [] : s.gamble.kind === "dice" ? s.gamble.faces.flatMap((f) => f.skillId ? [f.skillId] : []) : [...s.gamble.symbols.flatMap((x) => x.skillId ? [x.skillId] : []), ...s.gamble.miss.map((m) => m.skillId)]
+      )
+    ])
+  ].filter((id) => !have.has(id));
+  return subIds.length ? [...first, ...await loadSkillDefs(supabase, subIds)] : first;
 }
 function toStatCurve(v) {
   if (!Array.isArray(v)) return null;
@@ -2568,7 +2813,8 @@ async function buildFighters(supabase, units) {
     supabase,
     units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds, equipment: u.equipment }))
   );
-  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
+  const monsterIds = units.flatMap((u) => u.monster ? [u.monster.id] : []);
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills, diceRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     // 耐性なしの状態異常は「すべて」の対象にしない
     supabase.from("Status_Effects").select("id").eq("has_resist", true),
@@ -2576,8 +2822,23 @@ async function buildFighters(supabase, units) {
     supabase.from("Skill_Types").select("id"),
     loadSizeRules(supabase),
     supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
-    unitSkillsP
+    unitSkillsP,
+    // 個体のダイスの表
+    monsterIds.length ? supabase.from("Monster_Dice_Tables").select("monster_id, skill_id, face, result_skill_id").in("monster_id", monsterIds) : Promise.resolve({ data: [], error: null })
   ]);
+  const sideSkills = (side) => new Set(units.filter((u) => u.side === side).flatMap((u) => unitSkills.get(u.key)?.active ?? []));
+  const allySkills = sideSkills("ally");
+  const enemySkills = sideSkills("enemy");
+  const diceTablesOf = (u) => {
+    if (!u.monster) return void 0;
+    const own = u.side === "ally" ? allySkills : enemySkills;
+    const mine = new Set(unitSkills.get(u.key)?.active ?? []);
+    const t = {};
+    for (const r of rows(diceRows).filter((r2) => r2.monster_id === u.monster.id && mine.has(r2.skill_id) && own.has(r2.result_skill_id))) {
+      (t[String(r.skill_id)] ??= {})[String(r.face)] = r.result_skill_id;
+    }
+    return Object.keys(t).length ? t : void 0;
+  };
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   const allElementIds = rows(elementIdRows).map((r) => r.id);
   const allTypeIds = rows(typeIdRows).map((r) => r.id);
@@ -2630,7 +2891,9 @@ async function buildFighters(supabase, units) {
       statusTriggers: statusTriggersOf(passives),
       breaks: breaksOf(passives),
       counters: countersOf(passives),
-      passiveSkillIds: k.passive
+      passiveSkillIds: k.passive,
+      ...gambleModsOf(passives) ? { gambleMods: gambleModsOf(passives) } : {},
+      ...diceTablesOf(u) ? { diceTables: diceTablesOf(u) } : {}
     };
   });
 }
@@ -2655,7 +2918,7 @@ function toStatusEffectDef(e) {
 async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
   const [skills, effects, levels, settings] = await Promise.all([
-    loadSkillDefs(supabase, skillIds),
+    loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle()

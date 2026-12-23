@@ -10,12 +10,14 @@ import { SKILL_CATEGORY_LABELS, SKILL_TARGET_LABELS } from "@/lib/game/skill-lab
 import { deleteSkillAction, saveSkillAction, type SkillEffectPayload, type SkillPayload } from "./actions";
 import { PassiveEffectsEditor, type PassivePayload } from "./PassiveEffectsEditor";
 import { BuffsEditor, type BuffPayload } from "./BuffsEditor";
+import { defaultFaces, EMPTY_GAMBLE, GambleEditor, type GamblePayload, type SlotSymbolRow } from "./GambleEditor";
 
 export type EditorSkill = SkillPayload & {
   id: number | null;
   effects: SkillEffectPayload[];
   passives: PassivePayload[];
   buffs: BuffPayload[];
+  gamble: GamblePayload;
   usedBy: string[];
 };
 
@@ -50,6 +52,12 @@ const NEW_SKILL: EditorSkill = {
   stat_ref_percent: null,
   ignore_substitute: false,
   speed_mod: null,
+  gamble_kind: null,
+  slot_reels: 3,
+  slot_speed: 6,
+  slot_power_rate: 150,
+  slot_chance_rate: 150,
+  gamble: EMPTY_GAMBLE,
   effects: [],
   passives: [],
   buffs: [],
@@ -72,12 +80,14 @@ export function SkillEditor({
   statusEffects,
   levels,
   skillTypes,
+  slotSymbols,
 }: {
   skills: EditorSkill[];
   elements: Named[];
   statusEffects: StatusEffect[];
   levels: { code: string; name: string }[];
   skillTypes: Named[];
+  slotSymbols: SlotSymbolRow[];
 }) {
   const [draft, setDraft] = useState<EditorSkill | null>(skills[0] ?? null);
   const [filter, setFilter] = useState("");
@@ -96,7 +106,7 @@ export function SkillEditor({
 
   const save = () => {
     if (!draft) return;
-    const { id, effects, passives, buffs, ...rest } = draft;
+    const { id, effects, passives, buffs, gamble, ...rest } = draft;
     const payload: SkillPayload = {
       name: rest.name,
       description: rest.description,
@@ -124,12 +134,18 @@ export function SkillEditor({
       stat_ref_percent: rest.attack_stat === "hp" || rest.attack_stat === "mp" ? rest.stat_ref_percent : null,
       ignore_substitute: (rest.category === "attack" || rest.category === "support") && rest.ignore_substitute,
       speed_mod: rest.category === "passive" ? null : rest.speed_mod,
+      gamble_kind: rest.category === "passive" ? null : rest.gamble_kind,
+      slot_reels: rest.slot_reels,
+      slot_speed: rest.slot_speed,
+      slot_power_rate: rest.slot_power_rate,
+      slot_chance_rate: rest.slot_chance_rate,
     };
+    const isGambleSave = rest.category !== "passive" && rest.gamble_kind !== null;
     if ((rest.category === "attack" || rest.category === "heal") && rest.stat_curve.some((c) => !(c.to > c.from))) {
       return setMessage({ text: "ダメージの区間は「〜まで」を「から」より大きくしてください", error: true });
     }
     startTransition(async () => {
-      const res = await saveSkillAction(id, payload, rest.category === "passive" ? [] : effects, passives, buffs);
+      const res = await saveSkillAction(id, payload, rest.category === "passive" || isGambleSave ? [] : effects, passives, isGambleSave ? [] : buffs, gamble);
       if (res.error) return setMessage({ text: res.error, error: true });
       setDraft({ ...draft, id: res.id ?? id });
       setMessage({ text: `「${draft.name}」を保存しました` });
@@ -146,6 +162,7 @@ export function SkillEditor({
       effects: draft.effects.map((e) => ({ ...e })),
       passives: draft.passives.map((p) => ({ ...p })),
       buffs: draft.buffs.map((b) => ({ ...b, stats: b.stats ? [...b.stats] : null })),
+      gamble: { faces: draft.gamble.faces.map((f) => ({ ...f })), symbols: draft.gamble.symbols.map((s) => ({ ...s })), miss: draft.gamble.miss.map((m) => ({ ...m })) },
       stat_curve: draft.stat_curve.map((c) => ({ ...c })),
       status_bonus: draft.status_bonus.map((b) => ({ ...b })),
       usedBy: [],
@@ -169,6 +186,9 @@ export function SkillEditor({
   const isAttack = draft?.category === "attack";
   const usesCurve = (draft?.category === "attack" || draft?.category === "heal") && (draft?.stat_curve.length ?? 0) > 0;
   const isPassive = draft?.category === "passive";
+  const isGamble = !isPassive && !!draft?.gamble_kind;
+  /** ダイス・スロットから出せる特技 */
+  const gambleTargets = skills.filter((k) => k.id !== null && k.category !== "passive" && !k.gamble_kind && k.id !== draft?.id).map((k) => ({ id: k.id!, name: k.name }));
 
   return (
     <div className="flex items-start gap-4 p-4">
@@ -235,7 +255,27 @@ export function SkillEditor({
                 </select>
               </label>
               {!isPassive && (
+                <label className="space-y-1">
+                  <span className="font-semibold">ギャンブル</span>
+                  <select
+                    value={draft.gamble_kind ?? ""}
+                    onChange={(e) => {
+                      const k = (e.target.value || null) as EditorSkill["gamble_kind"];
+                      setDraft((d) =>
+                        d ? { ...d, gamble_kind: k, gamble: k === "dice" && d.gamble.faces.length === 0 ? { ...d.gamble, faces: defaultFaces(6) } : d.gamble } : d,
+                      );
+                    }}
+                    className={input}
+                  >
+                    <option value="">なし（ふつうの特技）</option>
+                    <option value="dice">🎲 ダイス（出目で特技が変わる）</option>
+                    <option value="slot">🎰 スロット（揃った絵柄で特技が変わる）</option>
+                  </select>
+                </label>
+              )}
+              {!isPassive && (
                 <>
+              {!isGamble && <>
               <label className="space-y-1">
                 <span className="font-semibold">対象</span>
                 <select value={draft.target} onChange={(e) => set("target", e.target.value as SkillPayload["target"])} className={input}>
@@ -395,6 +435,7 @@ export function SkillEditor({
                   パッシブ特技の複数回ヒットとは掛け算（特技 2 回 × パッシブ 2 回 = 4 回）。上のチェックを入れると、パッシブは無視して特技の回数だけになる
                 </p>
               </div>
+              </>}
               <label className="space-y-1">
                 <span className="font-semibold">消費MP</span>
                 <NumberInput min={0} value={draft.mp_cost} onChange={(e) => set("mp_cost", num(e.target.value))} className={input} />
@@ -405,7 +446,7 @@ export function SkillEditor({
                 <span className="font-semibold">使用枠（覚えるのに使う特技の枠の数）</span>
                 <NumberInput min={1} value={draft.slot_cost} onChange={(e) => set("slot_cost", Math.max(1, num(e.target.value, 1)))} className={input} />
               </label>
-              {!isPassive && (
+              {!isPassive && !isGamble && (
               <label className="space-y-1">
                 <span className="font-semibold">タイプ</span>
                 <select
@@ -420,7 +461,7 @@ export function SkillEditor({
                 </select>
               </label>
               )}
-              {!isPassive && (
+              {!isPassive && !isGamble && (
               <label className="space-y-1">
                 <span className="font-semibold">属性</span>
                 <select
@@ -446,13 +487,30 @@ export function SkillEditor({
                 statusEffects={statusEffects}
                 levels={levels}
                 skillTypes={skillTypes}
+                slotSymbols={slotSymbols}
+                gambleSkills={skills.filter((k) => k.id !== null && k.gamble_kind).map((k) => ({ id: k.id!, name: k.name, kind: k.gamble_kind! }))}
               />
             )}
 
-            {!isPassive && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} ailments={statusEffects.filter((s) => s.effect_type !== "stat_down")} />}
+            {isGamble && (
+              <GambleEditor
+                kind={draft.gamble_kind!}
+                gamble={draft.gamble}
+                onChange={(g) => set("gamble", g)}
+                reels={draft.slot_reels}
+                speed={draft.slot_speed}
+                powerRate={draft.slot_power_rate}
+                chanceRate={draft.slot_chance_rate}
+                onSlot={(k, v) => set(k, v)}
+                skills={gambleTargets}
+                symbols={slotSymbols}
+              />
+            )}
+
+            {!isPassive && !isGamble && <BuffsEditor value={draft.buffs} onChange={(v) => set("buffs", v)} ailments={statusEffects.filter((s) => s.effect_type !== "stat_down")} />}
 
             {/* 追加効果 */}
-            <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
+            <section className={`space-y-2 text-sm ${isPassive || isGamble ? "hidden" : ""}`}>
               <h3 className="font-semibold">
                 追加効果{" "}
                 <span className="text-xs font-normal opacity-60">（「相手に」は当たったとき確率で状態異常にする。「自分に」は使ったあと確率で自分にかかる。耐性・反射はなし）</span>
@@ -508,7 +566,7 @@ export function SkillEditor({
             </section>
 
             {/* 自分への効果（自爆・反動など） */}
-            <section className={`space-y-2 text-sm ${isPassive ? "hidden" : ""}`}>
+            <section className={`space-y-2 text-sm ${isPassive || isGamble ? "hidden" : ""}`}>
               <h3 className="font-semibold">
                 使ったあと自分に{" "}
                 <span className="text-xs font-normal opacity-60">（相手への効果がすべて終わったあとに 1 回。状態異常・ステータスアップは上の「自分に」で設定）</span>
@@ -577,6 +635,8 @@ export function SkillEditor({
               <span className="text-xs opacity-60">
                 {isPassive
                   ? `パッシブの効果 ${draft.passives.length} 個`
+                  : isGamble
+                  ? draft.gamble_kind === "dice" ? `ダイス ${draft.gamble.faces.length} 面` : `スロット リール ${draft.slot_reels} 本・絵柄 ${draft.gamble.symbols.length} 種類`
                   : `${elementName(draft.element_id)} / ${SKILL_TARGET_LABELS[draft.target]} / 威力 ${draft.power}`}
               </span>
               {draft.id && (

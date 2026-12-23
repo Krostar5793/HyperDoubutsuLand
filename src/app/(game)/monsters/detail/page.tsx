@@ -25,6 +25,7 @@ import { MonsterActions } from "./MonsterActions";
 import { AutoSettings } from "./AutoSettings";
 import { NicknameEditor } from "./NicknameEditor";
 import { EquipmentSection, type OwnedEquipment } from "./EquipmentSection";
+import { DiceTables } from "./DiceTables";
 import type { PassiveRow } from "@/lib/game/passives";
 import type { Tactic } from "@/lib/game/battle";
 
@@ -56,7 +57,7 @@ function MonsterDetailContent() {
       const unit = (await loadUnitSkills(supabase, [{ key: "m", monsterId: m.id, speciesId: m.species_id }])).get("m")!;
       const ids = [...unit.active, ...unit.passive];
       const [{ data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, matchups, elementOverrides, statusRes, skillTypes, typeRes] = await Promise.all([
-        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, stat_ref_percent").in("id", ids) : Promise.resolve({ data: [] }),
+        ids.length ? supabase.from("Skills").select("id, name, description, category, mp_cost, slot_cost, element_id, skill_type_id, attack_stat, stat_ref_percent, gamble_kind").in("id", ids) : Promise.resolve({ data: [] }),
         supabase.from("Elements").select("id, name").order("id"),
         supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
         supabase.from("Resistance_Levels").select("code, name"),
@@ -112,7 +113,7 @@ function MonsterDetailContent() {
         })(),
       };
       const parentIds = [m.parent_a_species_id, m.parent_b_species_id].filter((x): x is number => x != null);
-      const [allSkills, sizeRules, equipments, parentRows] = await Promise.all([
+      const [allSkills, sizeRules, equipments, parentRows, slotSymbols] = await Promise.all([
         supabase.from("Skills").select("id, name"),
         loadSizeRules(supabase),
         supabase
@@ -121,6 +122,7 @@ function MonsterDetailContent() {
           .eq("owner_id", user.id)
           .order("obtained_at"),
         parentIds.length ? supabase.from("Monster_Species").select("id, name, rank, image_path").in("id", parentIds) : Promise.resolve({ data: [] }),
+        supabase.from("Slot_Symbols").select("id, name, label"),
       ]);
       // 合成で生まれた個体の両親（4体合成の手がかり）
       const parentOf = (sid: number) => {
@@ -157,6 +159,7 @@ function MonsterDetailContent() {
           skills: Object.fromEntries((allSkills.data ?? []).map((e) => [e.id, e.name ?? ""])),
           levels: Object.fromEntries((levels ?? []).map((l) => [l.code, l.name])),
           skillTypes: Object.fromEntries((skillTypes.data ?? []).map((t) => [t.id, t.name])),
+          slotSymbols: Object.fromEntries((slotSymbols.data ?? []).map((t) => [t.id, `${t.label} ${t.name}`])),
         },
       };
     },
@@ -248,6 +251,11 @@ function MonsterDetailContent() {
                         <li key={k.id} className="rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/15">
                           <div className="flex items-center gap-2">
                             {passive && <span className="rounded bg-violet-100 px-1.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-200">パッシブ</span>}
+                            {k.gamble_kind && (
+                              <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                                {k.gamble_kind === "dice" ? "🎲 ダイス" : "🎰 スロット"}
+                              </span>
+                            )}
                             <span className="font-semibold">{k.name}</span>
                             {k.element_id != null && names.elements[k.element_id] && <span className="rounded bg-amber-100 px-1.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">{names.elements[k.element_id]}属性</span>}
                             {k.skill_type_id != null && names.skillTypes[k.skill_type_id] && (
@@ -278,6 +286,9 @@ function MonsterDetailContent() {
                   </ul>
                 )}
               </section>
+              {skills.some((k) => k.gamble_kind === "dice") && (
+                <DiceTables monsterId={m.id} diceSkills={skills.filter((k) => k.gamble_kind === "dice").map((k) => ({ id: k.id, name: k.name ?? "ダイス" }))} />
+              )}
               <section>
                 <h2 className="mb-2 font-bold">耐性</h2>
                 {[

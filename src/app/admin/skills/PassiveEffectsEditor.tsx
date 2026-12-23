@@ -27,7 +27,11 @@ const EMPTY: PassivePayload = {
   max_count: null,
   skill_type_id: null,
   chance: null,
+  dice_face: null,
+  slot_symbol_id: null,
 };
+/** ダイス・スロットのパッシブ（特技エディタだけ。装備・アイテムには出さない） */
+const GAMBLE_TYPES = ["dice_weight", "slot_symbol", "slot_speed"];
 
 /** 種類を変えたときの初期値 */
 function reset(type: string, elements: Named[], statusEffects: StatusNamed[], skillTypes: Named[]): PassivePayload {
@@ -74,6 +78,12 @@ function reset(type: string, elements: Named[], statusEffects: StatusNamed[], sk
       return { ...EMPTY, effect_type: type, stat: null, value: 30, status_effect_id: statusEffects[0]?.id ?? null, skill_type_id: skillTypes[0]?.id ?? null };
     case "status_damage":
       return { ...EMPTY, effect_type: type, stat: null, value: 50, status_effect_id: statusEffects.find((s) => s.effect_type !== "stat_down")?.id ?? null };
+    case "dice_weight":
+      return { ...EMPTY, effect_type: type, stat: null, value: 100, dice_face: 6 };
+    case "slot_symbol":
+      return { ...EMPTY, effect_type: type, stat: null, value: 1, slot_symbol_id: null };
+    case "slot_speed":
+      return { ...EMPTY, effect_type: type, stat: null, value: -30 };
     case "endure":
       return { ...EMPTY, effect_type: type, stat: null, value: null, status_effect_id: statusEffects.find((s) => s.effect_type === "endure")?.id ?? null };
     default:
@@ -181,6 +191,8 @@ export function PassiveEffectsEditor({
   skillTypes = [],
   title = "パッシブの効果",
   note = "（持っているだけで効く。戦闘のコマンドには出ない）",
+  slotSymbols,
+  gambleSkills,
 }: {
   value: PassivePayload[];
   onChange: (v: PassivePayload[]) => void;
@@ -194,6 +206,10 @@ export function PassiveEffectsEditor({
   /** 見出し（装備エディタでも使う） */
   title?: string;
   note?: string;
+  /** スロットの絵柄（あれば、ダイス・スロットのパッシブを選べる） */
+  slotSymbols?: { id: number; name: string; label: string }[];
+  /** ダイス・スロットの特技（パッシブの対象） */
+  gambleSkills?: { id: number; name: string; kind: "dice" | "slot" }[];
 }) {
   const update = (i: number, p: PassivePayload) => onChange(value.map((x, j) => (j === i ? p : x)));
   const names = {
@@ -202,7 +218,9 @@ export function PassiveEffectsEditor({
     skills: Object.fromEntries(skills.map((e) => [e.id, e.name])),
     levels: Object.fromEntries(levels.map((l) => [l.code, l.name])),
     skillTypes: Object.fromEntries(skillTypes.map((t) => [t.id, t.name])),
+    slotSymbols: Object.fromEntries((slotSymbols ?? []).map((t) => [t.id, `${t.label} ${t.name}`])),
   };
+  const types = Object.entries(PASSIVE_TYPE_LABELS).filter(([k]) => slotSymbols || !GAMBLE_TYPES.includes(k));
   const num = (v: string) => (v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 
   return (
@@ -214,8 +232,15 @@ export function PassiveEffectsEditor({
       {value.map((p, i) => (
         <div key={i} className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
           <div className="flex flex-wrap items-center gap-2">
-            <select value={p.effect_type} onChange={(e) => update(i, reset(e.target.value, elements, statusEffects, skillTypes))} className={box}>
-              {Object.entries(PASSIVE_TYPE_LABELS).map(([k, v]) => (
+            <select
+              value={p.effect_type}
+              onChange={(e) => {
+                const np = reset(e.target.value, elements, statusEffects, skillTypes);
+                update(i, np.effect_type === "slot_symbol" ? { ...np, slot_symbol_id: slotSymbols?.[0]?.id ?? null } : np);
+              }}
+              className={box}
+            >
+              {types.map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
@@ -593,6 +618,52 @@ export function PassiveEffectsEditor({
                 <span className="w-full text-xs opacity-60">
                   攻撃を受けて（当たって）ダメージを受けたあと、攻撃してきた相手に「戦う」（攻撃と防御で計算。威力 100 で通常攻撃と同じ）で反撃する。攻撃 1 回につき 1 回（複数回ヒット・全体攻撃でも 1 回）。外れた・無効・吸収・反射したとき、倒れた・麻痺や眠りで動けないときは反撃しない。カウンターへのカウンターはない。いくつも持っていれば最初に当てはまる 1 つだけ（発動率で外れたら反撃しない）。身代わりが攻撃を受けたときは、身代わり自身がカウンターを持っているときだけ反撃する（かばわれた仲間は反撃しない）。「相手の攻撃と同じ威力」は、相手の特技の威力（「戦う」なら 100）
                 </span>
+              </>
+            )}
+            {GAMBLE_TYPES.includes(p.effect_type) && (
+              <>
+                <span className="text-xs opacity-70">対象</span>
+                <select
+                  value={p.target_skill_id ?? ""}
+                  onChange={(e) => update(i, { ...p, target_skill_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                >
+                  <option value="">{p.effect_type === "dice_weight" ? "すべてのダイス" : "すべてのスロット"}</option>
+                  {(gambleSkills ?? [])
+                    .filter((g) => g.kind === (p.effect_type === "dice_weight" ? "dice" : "slot"))
+                    .map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                </select>
+              </>
+            )}
+            {p.effect_type === "dice_weight" && (
+              <>
+                <span className="text-xs opacity-70">出目</span>
+                <NumberInput min={1} max={20} value={p.dice_face ?? 1} onChange={(e) => update(i, { ...p, dice_face: Math.min(20, Math.max(1, Math.trunc(num(e.target.value)) || 1)) })} className={`${box} w-16`} />
+                <span className="text-xs opacity-70">の出やすさ</span>
+                <NumberInput min={-100} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-100, num(e.target.value)) })} className={`${box} w-20`} />
+                <span>%</span>
+              </>
+            )}
+            {p.effect_type === "slot_symbol" && (
+              <>
+                <select value={p.slot_symbol_id ?? ""} onChange={(e) => update(i, { ...p, slot_symbol_id: e.target.value === "" ? null : Number(e.target.value) })} className={box}>
+                  {(slotSymbols ?? []).length === 0 && <option value="">（絵柄がありません）</option>}
+                  {(slotSymbols ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>{t.label} {t.name}</option>
+                  ))}
+                </select>
+                <span className="text-xs opacity-70">がリールに</span>
+                <NumberInput value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.trunc(num(e.target.value)) })} className={`${box} w-16`} />
+                <span className="text-xs opacity-70">個（マイナスで減る。スロットに入っている絵柄だけ）</span>
+              </>
+            )}
+            {p.effect_type === "slot_speed" && (
+              <>
+                <NumberInput min={-99} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-99, num(e.target.value)) })} className={`${box} w-20`} />
+                <span>%</span>
+                <span className="text-xs opacity-60">マイナスで遅くなる（目押ししやすい）</span>
               </>
             )}
             {p.effect_type === "skill_chance" && (

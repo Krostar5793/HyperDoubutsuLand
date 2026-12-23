@@ -19,7 +19,8 @@ import {
   type BossLine,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import type { GambleSpec } from "./gamble";
 import { battleItemEffect } from "./items";
 import { rollEventLoot, type AreaConfig, type AreaEventLoot, type Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
@@ -66,11 +67,38 @@ async function loadSpeciesData(supabase: Admin, speciesIds: number[]) {
 
 async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<SkillDef[]> {
   if (skillIds.length === 0) return [];
-  const [skills, effects, buffs] = await Promise.all([
+  const [skills, effects, buffs, gambleRows, symbolRows] = await Promise.all([
     supabase.from("Skills").select("*").in("id", skillIds),
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
+    supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
+    supabase.from("Slot_Symbols").select("id, name, label, color"),
   ]);
+  const symbols = new Map(rows(symbolRows).map((x) => [x.id, x]));
+  /** ダイス・スロットの設定 */
+  const gambleOf = (s: Database["public"]["Tables"]["Skills"]["Row"]): GambleSpec | null => {
+    const g = rows(gambleRows).filter((r) => r.skill_id === s.id);
+    if (s.gamble_kind === "dice") {
+      return { kind: "dice", faces: g.filter((r) => r.kind === "face" && r.face).map((r) => ({ face: r.face!, weight: Number(r.weight), skillId: r.result_skill_id })) };
+    }
+    if (s.gamble_kind === "slot") {
+      return {
+        kind: "slot",
+        reels: s.slot_reels,
+        speed: Number(s.slot_speed),
+        powerRate: Number(s.slot_power_rate),
+        chanceRate: Number(s.slot_chance_rate),
+        symbols: g
+          .filter((r) => r.kind === "symbol" && r.symbol_id && symbols.has(r.symbol_id))
+          .map((r) => {
+            const sym = symbols.get(r.symbol_id!)!;
+            return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, count: r.count ?? 1, skillId: r.result_skill_id };
+          }),
+        miss: g.filter((r) => r.kind === "miss" && r.result_skill_id).map((r) => ({ skillId: r.result_skill_id!, weight: Number(r.weight) })),
+      };
+    }
+    return null;
+  };
   return rows(skills).map((s) => ({
     id: s.id,
     name: s.name ?? "特技",
@@ -92,6 +120,7 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     statRefPercent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
     ignoreSubstitute: s.ignore_substitute ?? false,
     speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
+    gamble: gambleOf(s),
     effects: rows(effects)
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
@@ -101,6 +130,21 @@ async function loadSkillDefs(supabase: Admin, skillIds: number[]): Promise<Skill
     // 使った本人（自分）への効果
     ...selfEffectsOf(s, rows(effects).filter((e) => e.skill_id === s.id && e.to_self), rows(buffs).filter((b) => b.skill_id === s.id && b.to_self)),
   }));
+}
+
+/** 特技の定義と、ダイス・スロットから出る特技（個体のダイスの表の特技 extraIds も）の定義 */
+async function loadSkillDefsWithGamble(supabase: Admin, skillIds: number[], extraIds: number[]): Promise<SkillDef[]> {
+  const first = await loadSkillDefs(supabase, skillIds);
+  const have = new Set(first.map((s) => s.id));
+  const subIds = [
+    ...new Set([
+      ...extraIds,
+      ...first.flatMap((s) =>
+        !s.gamble ? [] : s.gamble.kind === "dice" ? s.gamble.faces.flatMap((f) => (f.skillId ? [f.skillId] : [])) : [...s.gamble.symbols.flatMap((x) => (x.skillId ? [x.skillId] : [])), ...s.gamble.miss.map((m) => m.skillId)],
+      ),
+    ]),
+  ].filter((id) => !have.has(id));
+  return subIds.length ? [...first, ...(await loadSkillDefs(supabase, subIds))] : first;
 }
 
 /** DB の stat_curve（jsonb）→ 区間。数字でないものは捨てる */
@@ -202,7 +246,8 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
     supabase,
     units.map((u) => ({ key: u.key, monsterId: u.monster?.id ?? null, speciesId: u.speciesId, skillIds: u.skillIds, equipment: u.equipment })),
   );
-  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills] = await Promise.all([
+  const monsterIds = units.flatMap((u) => (u.monster ? [u.monster.id] : []));
+  const [data, statusIdRows, elementIdRows, typeIdRows, sizeRules, rankRows, unitSkills, diceRows] = await Promise.all([
     loadSpeciesData(supabase, speciesIds),
     // 耐性なしの状態異常は「すべて」の対象にしない
     supabase.from("Status_Effects").select("id").eq("has_resist", true),
@@ -211,7 +256,25 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
     loadSizeRules(supabase),
     supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
     unitSkillsP,
+    // 個体のダイスの表
+    monsterIds.length
+      ? supabase.from("Monster_Dice_Tables").select("monster_id, skill_id, face, result_skill_id").in("monster_id", monsterIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
+  // ダイスの表に使えるのは、同じ側（パーティ）のだれかが持つ特技だけ
+  const sideSkills = (side: Unit["side"]) => new Set(units.filter((u) => u.side === side).flatMap((u) => unitSkills.get(u.key)?.active ?? []));
+  const allySkills = sideSkills("ally");
+  const enemySkills = sideSkills("enemy");
+  const diceTablesOf = (u: Unit) => {
+    if (!u.monster) return undefined;
+    const own = (u.side === "ally" ? allySkills : enemySkills);
+    const mine = new Set(unitSkills.get(u.key)?.active ?? []);
+    const t: Record<string, Record<string, number>> = {};
+    for (const r of rows(diceRows).filter((r) => r.monster_id === u.monster!.id && mine.has(r.skill_id) && own.has(r.result_skill_id))) {
+      (t[String(r.skill_id)] ??= {})[String(r.face)] = r.result_skill_id;
+    }
+    return Object.keys(t).length ? t : undefined;
+  };
   // 耐性の段階変化で「すべて」を対象にするときの id
   const allStatusIds = rows(statusIdRows).map((r) => r.id);
   const allElementIds = rows(elementIdRows).map((r) => r.id);
@@ -268,6 +331,8 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       breaks: breaksOf(passives),
       counters: countersOf(passives),
       passiveSkillIds: k.passive,
+      ...(gambleModsOf(passives) ? { gambleMods: gambleModsOf(passives) } : {}),
+      ...(diceTablesOf(u) ? { diceTables: diceTablesOf(u) } : {}),
     };
   });
 }
@@ -309,7 +374,7 @@ async function assembleBattle(
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
   const [skills, effects, levels, settings] = await Promise.all([
-    loadSkillDefs(supabase, skillIds),
+    loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle(),

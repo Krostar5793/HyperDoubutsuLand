@@ -81,6 +81,12 @@ export function effectVisual(e: BattleEffect): {
     case "barrier":
       // 結界は画面上部の表示で見せる（カードには出さない）
       return { popups: [] };
+    case "gamble":
+      // ダイスの出目・スロットの絵柄を、使ったモンスターのカードに出す
+      return {
+        popups: [[e.target, e.dice !== undefined ? `出目 ${e.dice}` : `${(e.symbols ?? []).join(" ")}${e.matched ? " 揃った！" : ""}`, e.matched ? "good" : "info"]],
+        flash: [e.target, "info"],
+      };
     case "dissipated":
       return { popups: [[e.target, "霧散した", "miss"]] };
     case "mp":

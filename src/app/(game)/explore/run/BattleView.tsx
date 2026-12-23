@@ -3,10 +3,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { LineupPanel } from "@/components/battle/LineupPanel";
+import { SlotMachine } from "@/components/battle/SlotMachine";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell } from "@/lib/game/battle";
+import { autoCommand, canChoose, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -170,6 +171,8 @@ type Step =
   | { kind: "menu" }
   | { kind: "skills" }
   | { kind: "items" }
+  /** スロットの目押し */
+  | { kind: "slot"; skill: SkillDef }
   | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command };
 
 /**
@@ -722,7 +725,9 @@ export function BattleView({
                     disabled={mpCostOf(current, sk) > current.mp || !!typeSealOf(cmdState, current, sk)}
                     title={typeSealOf(cmdState, current, sk) ? `${typeSealOf(cmdState, current, sk)!.def.name}${typeSealOf(cmdState, current, sk)!.field ? "で" : "されていて"}使えない` : undefined}
                     onClick={() => {
-                      if (sk.target === "enemy" || sk.target === "ally") {
+                      if (sk.gamble?.kind === "slot") {
+                        setStep({ kind: "slot", skill: sk });
+                      } else if (sk.target === "enemy" || sk.target === "ally") {
                         setStep({
                           kind: "target",
                           side: sk.target,
@@ -735,6 +740,7 @@ export function BattleView({
                     className="flex w-full justify-between rounded border border-black/10 px-2 py-1.5 text-left text-sm hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:hover:bg-white/10"
                   >
                     <span>
+                      {sk.gamble && <span className="mr-1">{sk.gamble.kind === "dice" ? "🎲" : "🎰"}</span>}
                       {sk.name}
                       {typeSealOf(cmdState, current, sk) && <span className="ml-1 text-xs text-red-600">（{typeSealOf(cmdState, current, sk)!.def.name}）</span>}
                       {(() => {
@@ -786,8 +792,21 @@ export function BattleView({
               })}
             </ul>
           )}
+          {step.kind === "slot" && step.skill.gamble?.kind === "slot" && (
+            <SlotMachine
+              key={`${current.key}-${step.skill.id}`}
+              spec={step.skill.gamble}
+              skillId={step.skill.id}
+              seed={cmdState.seed ?? 0}
+              turn={cmdState.turn}
+              actor={current.key}
+              mods={current.gambleMods}
+              onDone={(stops) => choose({ actor: current.key, type: "skill", skillId: step.skill.id, slotStops: stops })}
+              onCancel={() => setStep({ kind: "skills" })}
+            />
+          )}
           {targetStep && <p className="text-sm text-sky-700 dark:text-sky-300">対象を選んでください</p>}
-          {step.kind !== "menu" && (
+          {step.kind !== "menu" && step.kind !== "slot" && (
             <button onClick={() => setStep({ kind: "menu" })} className="text-sm underline">
               戻る
             </button>

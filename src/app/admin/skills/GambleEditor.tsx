@@ -1,0 +1,264 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { NumberInput } from "@/components/NumberInput";
+import { gambleOutcomes, type GambleSpec } from "@/lib/game/gamble";
+import { saveSlotSymbolsAction } from "./actions";
+
+/** ダイス・スロットの設定（Skill_Gamble） */
+export type GamblePayload = {
+  faces: { face: number; weight: number; skill_id: number | null }[];
+  symbols: { symbol_id: number; count: number; skill_id: number | null }[];
+  miss: { skill_id: number; weight: number }[];
+};
+export type SlotSymbolRow = { id: number; name: string; label: string; color: string | null };
+
+export const EMPTY_GAMBLE: GamblePayload = { faces: [], symbols: [], miss: [] };
+export const defaultFaces = (n: number, old: GamblePayload["faces"] = []) =>
+  Array.from({ length: n }, (_, i) => old.find((f) => f.face === i + 1) ?? { face: i + 1, weight: 1, skill_id: null });
+
+const box = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
+const pct = (p: number) => `${Math.round(p * 1000) / 10}%`;
+
+export function GambleEditor({
+  kind,
+  gamble,
+  onChange,
+  reels,
+  speed,
+  powerRate,
+  chanceRate,
+  onSlot,
+  skills,
+  symbols,
+}: {
+  kind: "dice" | "slot";
+  gamble: GamblePayload;
+  onChange: (g: GamblePayload) => void;
+  reels: number;
+  speed: number;
+  powerRate: number;
+  chanceRate: number;
+  onSlot: (k: "slot_reels" | "slot_speed" | "slot_power_rate" | "slot_chance_rate", v: number) => void;
+  /** 出せる特技（アクティブで、ダイス・スロットでないもの） */
+  skills: { id: number; name: string }[];
+  symbols: SlotSymbolRow[];
+}) {
+  const skillSelect = (value: number | null, set: (v: number | null) => void, none = "なし（何も起きない）") => (
+    <select value={value ?? ""} onChange={(e) => set(e.target.value === "" ? null : Number(e.target.value))} className={`${box} min-w-0 flex-1`}>
+      <option value="">{none}</option>
+      {skills.map((s) => (
+        <option key={s.id} value={s.id}>{s.name}</option>
+      ))}
+    </select>
+  );
+  const nameOf = (id: number | null) => (id ? (skills.find((s) => s.id === id)?.name ?? `#${id}`) : "何も起きない");
+
+  if (kind === "dice") {
+    const spec: GambleSpec = { kind: "dice", faces: gamble.faces.map((f) => ({ face: f.face, weight: f.weight, skillId: f.skill_id })) };
+    const odds = gambleOutcomes(0, spec, undefined);
+    return (
+      <section className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-50/50 p-3 text-sm dark:bg-amber-950/20">
+        <h3 className="font-semibold">🎲 ダイスの面</h3>
+        <p className="text-xs opacity-70">
+          使うとダイスを振り、出目の特技が出る（MP はこの特技のぶんだけ。出た特技の相手は自動で選ぶ）。
+          プレイヤーはモンスターの詳細で、出目ごとにパーティのモンスターが持つ特技を選べる。ここの特技は、何も選んでいない出目で使う
+        </p>
+        <label className="flex items-center gap-2">
+          面の数
+          <NumberInput
+            min={1}
+            max={20}
+            value={gamble.faces.length}
+            onChange={(e) => onChange({ ...gamble, faces: defaultFaces(Math.min(20, Math.max(1, Math.trunc(Number(e.target.value) || 6))), gamble.faces) })}
+            className={`${box} w-20`}
+          />
+        </label>
+        {gamble.faces.map((f, i) => (
+          <div key={f.face} className="flex items-center gap-2">
+            <span className="w-10 shrink-0 text-center font-bold">{f.face}</span>
+            {skillSelect(f.skill_id, (v) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, skill_id: v } : x)) }))}
+            <span className="shrink-0 text-xs">出やすさ</span>
+            <NumberInput
+              min={0}
+              value={f.weight}
+              onChange={(e) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, weight: Math.max(0, Number(e.target.value) || 0) } : x)) })}
+              className={`${box} w-20 shrink-0`}
+            />
+            <span className="w-14 shrink-0 text-right text-xs opacity-70">{pct(odds[i]?.p ?? 0)}</span>
+          </div>
+        ))}
+      </section>
+    );
+  }
+
+  const spec: GambleSpec = {
+    kind: "slot",
+    reels,
+    speed,
+    powerRate,
+    chanceRate,
+    symbols: gamble.symbols.map((s) => ({ id: s.symbol_id, name: "", label: "", color: null, count: s.count, skillId: s.skill_id })),
+    miss: gamble.miss.map((m) => ({ skillId: m.skill_id, weight: m.weight })),
+  };
+  const odds = gambleOutcomes(0, spec, undefined);
+  const missTotal = odds.slice(gamble.symbols.length).reduce((s, o) => s + o.p, 0);
+  const unused = symbols.filter((s) => !gamble.symbols.some((x) => x.symbol_id === s.id));
+  return (
+    <section className="space-y-3 rounded-lg border border-fuchsia-500/40 bg-fuchsia-50/50 p-3 text-sm dark:bg-fuchsia-950/20">
+      <h3 className="font-semibold">🎰 スロット</h3>
+      <p className="text-xs opacity-70">
+        使うとリールが回り、プレイヤーがタップで 1 本ずつ止める（オート・敵はランダム）。全部のリールで同じ絵柄なら、その絵柄の特技を「揃ったときの威力・付与率」で使う。
+        揃わなければ外れの特技から 1 つ（MP はこの特技のぶんだけ）
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-1">
+          リールの数
+          <NumberInput min={2} max={5} value={reels} onChange={(e) => onSlot("slot_reels", Math.min(5, Math.max(2, Math.trunc(Number(e.target.value) || 3))))} className={`${box} w-16`} />
+        </label>
+        <label className="flex items-center gap-1">
+          速さ（1 秒に進む絵柄）
+          <NumberInput min={0.5} max={30} step={0.5} value={speed} onChange={(e) => onSlot("slot_speed", Math.min(30, Math.max(0.5, Number(e.target.value) || 6)))} className={`${box} w-20`} />
+        </label>
+        <label className="flex items-center gap-1">
+          揃ったときの威力
+          <NumberInput min={0} max={1000} value={powerRate} onChange={(e) => onSlot("slot_power_rate", Math.min(1000, Math.max(0, Number(e.target.value) || 0)))} className={`${box} w-20`} />%
+        </label>
+        <label className="flex items-center gap-1">
+          付与率
+          <NumberInput min={0} max={1000} value={chanceRate} onChange={(e) => onSlot("slot_chance_rate", Math.min(1000, Math.max(0, Number(e.target.value) || 0)))} className={`${box} w-20`} />%
+        </label>
+      </div>
+      <p className="text-xs opacity-60">リールが多いほど揃いにくい。揃ったときの威力・付与率を上げて釣り合いをとる（付与率は 100% まで）</p>
+
+      <div className="space-y-1">
+        <h4 className="font-semibold">リールの絵柄（1 本のリールに並ぶ数・揃ったときの特技）</h4>
+        {gamble.symbols.map((s, i) => {
+          const sym = symbols.find((x) => x.id === s.symbol_id);
+          return (
+            <div key={s.symbol_id} className="flex items-center gap-2">
+              <span className="w-24 shrink-0 truncate font-bold" style={{ color: sym?.color ?? undefined }}>
+                {sym ? `${sym.label} ${sym.name}` : "？"}
+              </span>
+              <span className="shrink-0 text-xs">×</span>
+              <NumberInput
+                min={1}
+                max={50}
+                value={s.count}
+                onChange={(e) => onChange({ ...gamble, symbols: gamble.symbols.map((x, j) => (j === i ? { ...x, count: Math.min(50, Math.max(1, Math.trunc(Number(e.target.value) || 1))) } : x)) })}
+                className={`${box} w-16 shrink-0`}
+              />
+              {skillSelect(s.skill_id, (v) => onChange({ ...gamble, symbols: gamble.symbols.map((x, j) => (j === i ? { ...x, skill_id: v } : x)) }))}
+              <span className="w-14 shrink-0 text-right text-xs opacity-70">{pct(odds[i]?.p ?? 0)}</span>
+              <button onClick={() => onChange({ ...gamble, symbols: gamble.symbols.filter((_, j) => j !== i) })} className="shrink-0 text-xs text-red-600 underline">
+                外す
+              </button>
+            </div>
+          );
+        })}
+        {unused.length > 0 ? (
+          <select
+            value=""
+            onChange={(e) => e.target.value && onChange({ ...gamble, symbols: [...gamble.symbols, { symbol_id: Number(e.target.value), count: 1, skill_id: null }] })}
+            className={box}
+          >
+            <option value="">＋ 絵柄を足す</option>
+            {unused.map((s) => (
+              <option key={s.id} value={s.id}>{s.label} {s.name}</option>
+            ))}
+          </select>
+        ) : (
+          symbols.length === 0 && <p className="text-xs opacity-60">絵柄がまだありません。下の「絵柄の一覧」で作ってください。</p>
+        )}
+      </div>
+
+      <div className="space-y-1">
+        <h4 className="font-semibold">
+          揃わなかったとき <span className="text-xs font-normal opacity-60">（{pct(missTotal)}。候補から出やすさの比率で 1 つ。1 つだけなら固定。なければ何も起きない）</span>
+        </h4>
+        {gamble.miss.map((m, i) => (
+          <div key={i} className="flex items-center gap-2">
+            {skillSelect(m.skill_id, (v) => v && onChange({ ...gamble, miss: gamble.miss.map((x, j) => (j === i ? { ...x, skill_id: v } : x)) }), "（特技を選ぶ）")}
+            <span className="shrink-0 text-xs">出やすさ</span>
+            <NumberInput
+              min={0}
+              value={m.weight}
+              onChange={(e) => onChange({ ...gamble, miss: gamble.miss.map((x, j) => (j === i ? { ...x, weight: Math.max(0, Number(e.target.value) || 0) } : x)) })}
+              className={`${box} w-20 shrink-0`}
+            />
+            <span className="w-14 shrink-0 text-right text-xs opacity-70">{pct(odds[gamble.symbols.length + i]?.p ?? 0)}</span>
+            <button onClick={() => onChange({ ...gamble, miss: gamble.miss.filter((_, j) => j !== i) })} className="shrink-0 text-xs text-red-600 underline">
+              外す
+            </button>
+          </div>
+        ))}
+        {skills.length > 0 && (
+          <button
+            onClick={() => onChange({ ...gamble, miss: [...gamble.miss, { skill_id: skills[0].id, weight: 1 }] })}
+            className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400"
+          >
+            ＋ 外れの特技
+          </button>
+        )}
+      </div>
+      {odds.length > 0 && (
+        <p className="text-xs opacity-70">
+          ランダムに止めたときの確率: {odds.map((o, i) => `${i < gamble.symbols.length ? "揃う" : "外れ"}→${nameOf(o.skillId)} ${pct(o.p)}`).join(" / ")}
+        </p>
+      )}
+      <SlotSymbolsEditor symbols={symbols} />
+    </section>
+  );
+}
+
+/** スロットの絵柄の一覧（全体で共通） */
+function SlotSymbolsEditor({ symbols }: { symbols: SlotSymbolRow[] }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<(Omit<SlotSymbolRow, "id"> & { id: number | null })[]>(symbols);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const [pending, startTransition] = useTransition();
+  if (!open) {
+    return (
+      <button
+        onClick={() => {
+          setRows(symbols);
+          setOpen(true);
+        }}
+        className="text-xs underline opacity-80"
+      >
+        絵柄の一覧を編集する（{symbols.length} 個）
+      </button>
+    );
+  }
+  const save = () =>
+    startTransition(async () => {
+      const res = await saveSlotSymbolsAction(rows);
+      setMessage(res.error ? { text: res.error, error: true } : { text: "絵柄を保存しました" });
+    });
+  return (
+    <div className="space-y-1 rounded border border-black/10 p-2 dark:border-white/10">
+      <h4 className="font-semibold">
+        絵柄の一覧 <span className="text-xs font-normal opacity-60">（すべてのスロットで共通。消すと、使っているスロット・パッシブからも消える）</span>
+      </h4>
+      {rows.map((r, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <input value={r.label} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} placeholder="７" className={`${box} w-16`} title="リールに出す文字" />
+          <input value={r.name} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="セブン" className={`${box} min-w-0 flex-1`} />
+          <input type="color" value={r.color ?? "#000000"} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, color: e.target.value } : x)))} className="h-8 w-10" />
+          <button onClick={() => setRows(rows.filter((_, j) => j !== i))} className="text-xs text-red-600 underline">
+            消す
+          </button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2">
+        <button onClick={() => setRows([...rows, { id: null, name: "", label: "", color: null }])} className="rounded border border-emerald-600 px-2 py-1 text-xs text-emerald-700 dark:text-emerald-400">
+          ＋ 絵柄
+        </button>
+        <button onClick={save} disabled={pending} className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50">
+          {pending ? "保存中…" : "絵柄を保存"}
+        </button>
+        {message && <span className={`text-xs ${message.error ? "text-red-600" : "text-emerald-700"}`}>{message.text}</span>}
+      </div>
+    </div>
+  );
+}

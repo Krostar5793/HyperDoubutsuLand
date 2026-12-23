@@ -8,7 +8,7 @@ import { SkillEditor, type EditorSkill } from "./SkillEditor";
 export default function SkillsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }, { data: skillTypes }] =
+    const [{ data: skills }, { data: effects }, { data: elements }, { data: statusEffects }, { data: speciesSkills }, { data: passives }, { data: levels }, { data: buffs }, { data: skillTypes }, { data: gambleRows }, { data: slotSymbols }] =
       await Promise.all([
         supabase.from("Skills").select("*").order("id"),
         supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self"),
@@ -19,6 +19,8 @@ export default function SkillsPage() {
         supabase.from("Resistance_Levels").select("code, name, sort_order").order("sort_order"),
         supabase.from("Skill_Buffs").select("*").order("sort_order"),
         supabase.from("Skill_Types").select("id, name").order("sort_order"),
+        supabase.from("Skill_Gamble").select("*").order("sort_order"),
+        supabase.from("Slot_Symbols").select("id, name, label, color").order("sort_order"),
       ]);
 
     const list: EditorSkill[] = (skills ?? []).map((s) => ({
@@ -49,6 +51,16 @@ export default function SkillsPage() {
       stat_ref_percent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
       ignore_substitute: s.ignore_substitute ?? false,
       speed_mod: s.speed_mod ?? null,
+      gamble_kind: (s.gamble_kind as EditorSkill["gamble_kind"]) ?? null,
+      slot_reels: s.slot_reels,
+      slot_speed: Number(s.slot_speed),
+      slot_power_rate: Number(s.slot_power_rate),
+      slot_chance_rate: Number(s.slot_chance_rate),
+      gamble: {
+        faces: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "face").map((g) => ({ face: g.face ?? 1, weight: Number(g.weight), skill_id: g.result_skill_id })),
+        symbols: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "symbol").map((g) => ({ symbol_id: g.symbol_id ?? 0, count: g.count ?? 1, skill_id: g.result_skill_id })),
+        miss: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "miss" && g.result_skill_id).map((g) => ({ skill_id: g.result_skill_id!, weight: Number(g.weight) })),
+      },
       effects: (effects ?? [])
         .filter((e) => e.skill_id === s.id)
         .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance), to_self: e.to_self })),
@@ -69,6 +81,8 @@ export default function SkillsPage() {
           max_count: p.max_count,
           skill_type_id: p.skill_type_id,
           chance: p.chance === null ? null : Number(p.chance),
+          dice_face: p.dice_face,
+          slot_symbol_id: p.slot_symbol_id,
         })),
       buffs: (buffs ?? [])
         .filter((b) => b.skill_id === s.id)
@@ -96,7 +110,7 @@ export default function SkillsPage() {
             特技の中身を編集します。どのモンスターが最初から覚えているかは「図鑑」で設定します。
           </p>
         </header>
-        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} levels={levels ?? []} skillTypes={skillTypes ?? []} />
+        <SkillEditor skills={list} elements={elements ?? []} statusEffects={statusEffects ?? []} levels={levels ?? []} skillTypes={skillTypes ?? []} slotSymbols={slotSymbols ?? []} />
       </div>
     );
   });

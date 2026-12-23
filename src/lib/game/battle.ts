@@ -4,6 +4,7 @@ import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
 import type { Stat, Stats } from "./growth";
 import { normalizeLayout } from "./formation";
+import { gambleOutcomes, matchedSymbol, pickMiss, rollDice, spinSlot, type GambleMods, type GambleSpec } from "./gamble";
 
 /**
  * ターン制コマンドバトルの計算（サーバー側で使う純粋な関数）
@@ -150,6 +151,8 @@ export type SkillDef = {
   ignoreSubstitute?: boolean;
   /** 行動の素早さの補正（%。+50 なら素早さ 1.5 倍で順番を決める）。あればパッシブの補正（Fighter.actionSpeed）は使わない */
   speedMod?: number | null;
+  /** ダイス・スロット: 使うと、出目・揃った絵柄で決まる特技が出る（出た特技の MP は払わない。gamble.ts） */
+  gamble?: GambleSpec | null;
 };
 
 /**
@@ -449,6 +452,10 @@ export type Fighter = {
   breaks?: ResistBreak[];
   /** 特技のタイプ id → 耐性段階（ないものは普通。昔の戦闘のデータにはない） */
   typeResist?: Record<string, ResistanceLevelCode>;
+  /** パッシブ特技のダイス・スロットの効果（出目の出やすさ・絵柄の数・リールの速さ） */
+  gambleMods?: GambleMods;
+  /** 個体のダイスの表（ダイスの特技 id → 出目 → 出す特技 id。パーティのだれかが持つ特技だけ） */
+  diceTables?: Record<string, Record<string, number>>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
   ailments?: Record<string, Ailment>;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
@@ -534,6 +541,8 @@ export type BattleState = {
   house?: boolean;
   /** 張られている結界（なければ null / なし） */
   barrier?: Barrier | null;
+  /** 戦闘ごとの種（スロットのリールの並び・回し始めの位置）。昔の戦闘のデータにはない（0） */
+  seed?: number;
 };
 
 /** 結界の効果のうち、その種類のもの */
@@ -633,7 +642,9 @@ export type BattleEffect =
   /** ボスのセリフ（画面ではそのカードだけ明るくしてテキストボックスを出し、閉じるまで止める） */
   | { kind: "line"; target: string; text: string }
   /** 結界が張られた（barrier）・消えた（null） */
-  | { kind: "barrier"; barrier: Barrier | null };
+  | { kind: "barrier"; barrier: Barrier | null }
+  /** ダイスの出目（dice）・スロットの絵柄（symbols: 文字。matched: 揃った） */
+  | { kind: "gamble"; target: string; dice?: number; symbols?: string[]; matched?: boolean };
 
 /** 演出用: 1 体の 1 回の行動（行動したモンスター・技の名前・起きたこと） */
 export type ActionGroup = { actor: string | null; label: string | null; effects: BattleEffect[] };
@@ -661,7 +672,8 @@ class Recorder {
  */
 export type Command = (
   | { actor: string; type: "fight"; target?: string }
-  | { actor: string; type: "skill"; skillId: number; target?: string }
+  /** slotStops: スロットの特技を目押ししたとき、リールを止めた時刻（回し始めてからのミリ秒。リールの順） */
+  | { actor: string; type: "skill"; skillId: number; target?: string; slotStops?: number[] }
   /** itemName・effect はサーバーが DB から入れる（画面から送るのは itemId と target だけ） */
   | { actor: string; type: "item"; itemId: number; itemName?: string; effect?: ItemEffect; target?: string }
   | { actor: string; type: "defend" }
@@ -713,6 +725,8 @@ export function createBattle(input: {
   damageRate?: number;
   /** ダメージチャレンジのターン数（BattleState.challenge） */
   challengeTurns?: number;
+  /** 戦闘の種（BattleState.seed。なければランダム） */
+  seed?: number;
 }): BattleState {
   const make = (f: FighterInput): Fighter => {
     const hp = Math.min(f.hp ?? f.stats.hp, f.stats.hp);
@@ -737,6 +751,7 @@ export function createBattle(input: {
     result: null,
     log: [],
     events: [],
+    seed: input.seed ?? Math.floor(Math.random() * 2 ** 31),
     ...(input.pvp ? { pvp: true } : {}),
     ...(input.manualReplace?.ally || input.manualReplace?.enemy ? { manualReplace: input.manualReplace } : {}),
     ...(input.damageRate !== undefined && input.damageRate !== 1 ? { damageRate: input.damageRate } : {}),
@@ -1462,34 +1477,103 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
       if (mpCost > 0) log.fx({ kind: "mp", target: actor.key, mp: actor.mp });
       if (extra) log.push(`${actor.name} の追加行動！`);
       log.push(skill.id === 0 ? `${actor.name} の攻撃！` : `${actor.name} の ${skill.name}！`);
-      // 複数回ヒット: 回数は使うたびに 1 回決める。同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）
-      const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
-      if (hits > 1) log.push(`${hits} 回連続！`);
-      // 混乱の攻撃は、味方も含めた相手（adjustForAilments が決める）
-      const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
-      // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
-      const outcome = { hit: false, dealt: 0, struck: [] as Fighter[] };
-      for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
-        // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
-        const t = substituteFor(s, actor, aimed, skill, log);
-        for (let i = 0; i < hits; i++) {
-          if (t.fainted) break;
-          applySkillTo(s, actor, t, skill, log, random, outcome);
+      // ダイス・スロット: 出た特技を使う（MP は払わない。相手は自動で選ぶ）
+      if (skill.gamble) {
+        const sub = rollGamble(s, actor, skill, c.type === "skill" ? c.slotStops : undefined, log, random);
+        if (!sub) {
+          log.push("しかし、何も起きなかった。");
+          return;
         }
+        log.begin(actor.key, sub.name);
+        log.push(`${actor.name} の ${sub.name}！`);
+        performSkill(s, actor, sub, { actor: actor.key, type: "skill", skillId: sub.id, target: bestTargetOf(s, actor, sub) }, log, random);
+        return;
       }
-      // 結界（相手の数にかかわらず 1 回）
-      applyBarrier(s, actor, skill, log, random);
-      // 吸収: 与えたダメージの drainPercent % だけ自分の HP を回復する
-      if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
-        const amount = Math.floor((outcome.dealt * skill.drainPercent) / 100);
-        if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
-      }
-      const cond = skill.self?.condition ?? "always";
-      if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
-      // カウンター: 攻撃を受けた相手が、攻撃のあとで反撃する
-      runCounters(s, actor, skill, outcome.struck, log, random);
+      performSkill(s, actor, skill, c, log, random);
     }
   }
+}
+
+/** ダイス・スロットを振って、出た特技（威力・付与率を変えたもの）を返す。何も出なければ null */
+function rollGamble(s: BattleState, actor: Fighter, skill: SkillDef, stops: number[] | undefined, log: Recorder, random: () => number): SkillDef | null {
+  const g = skill.gamble!;
+  const pick = (id: number | null | undefined) => {
+    const sub = id ? s.skills[id] : undefined;
+    // ダイス・スロット・パッシブの特技は出せない
+    return sub && !sub.gamble && sub.category !== "passive" ? sub : null;
+  };
+  if (g.kind === "dice") {
+    const face = rollDice(skill.id, g.faces, actor.gambleMods, random);
+    log.push(`出目は ${face}！`);
+    log.fx({ kind: "gamble", target: actor.key, dice: face });
+    const fromTable = actor.diceTables?.[String(skill.id)]?.[String(face)];
+    return pick(fromTable ?? g.faces.find((f) => f.face === face)?.skillId);
+  }
+  const result = spinSlot(g, skill.id, { seed: s.seed ?? 0, turn: s.turn, actor: actor.key, mods: actor.gambleMods }, stops, random);
+  const labels = result.map((id) => g.symbols.find((x) => x.id === id)?.label ?? "？");
+  const hit = matchedSymbol(result);
+  log.push(`【${labels.join("｜")}】`);
+  log.fx({ kind: "gamble", target: actor.key, symbols: labels, matched: hit !== null });
+  if (hit === null) {
+    log.push("揃わなかった…");
+    return pick(pickMiss(g.miss, random));
+  }
+  const sym = g.symbols.find((x) => x.id === hit)!;
+  log.push(`${sym.name}が揃った！`);
+  const sub = pick(sym.skillId);
+  return sub ? boostSkill(sub, g.powerRate, g.chanceRate) : null;
+}
+
+/** スロットで揃ったとき: 威力・付与率を rate % にした特技 */
+function boostSkill(skill: SkillDef, power: number, chance: number): SkillDef {
+  if (power === 100 && chance === 100) return skill;
+  const p = power / 100;
+  const c = (x: number) => Math.min(100, (x * chance) / 100);
+  return {
+    ...skill,
+    power: skill.power * p,
+    statCurve: skill.statCurve?.map((pt) => ({ ...pt, min: pt.min * p, max: pt.max * p })) ?? skill.statCurve,
+    effects: skill.effects.map((e) => ({ ...e, chance: c(e.chance) })),
+    buffs: skill.buffs?.map((b) => ({ ...b, chance: c(b.chance ?? 100) })),
+  };
+}
+
+/** ダイス・スロットで出た特技を使う相手（1 体を狙う特技は、いちばん効果のありそうな相手） */
+function bestTargetOf(s: BattleState, actor: Fighter, skill: SkillDef): string | undefined {
+  if (skill.target !== "enemy" && skill.target !== "ally") return undefined;
+  const pool = fieldOf(s, skill.target === "enemy" ? (actor.side === "ally" ? "enemy" : "ally") : actor.side);
+  if (pool.length === 0) return undefined;
+  return pool.reduce((a, b) => (sumParts(skillValueParts(s, actor, b, skill)) > sumParts(skillValueParts(s, actor, a, skill)) ? b : a)).key;
+}
+
+/** 特技（「戦う」も）を使う（MP は払ったあと。名前のメッセージも出したあと） */
+function performSkill(s: BattleState, actor: Fighter, skill: SkillDef, c: Extract<Command, { type: "fight" | "skill" }>, log: Recorder, random: () => number) {
+  // 複数回ヒット: 回数は使うたびに 1 回決める。同じ相手に、命中・ダメージ・追加効果をヒットごとに判定（倒れたら止まる）
+  const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * rollCount(spec, random), 1);
+  if (hits > 1) log.push(`${hits} 回連続！`);
+  // 混乱の攻撃は、味方も含めた相手（adjustForAilments が決める）
+  const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
+  // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
+  const outcome = { hit: false, dealt: 0, struck: [] as Fighter[] };
+  for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+    // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
+    const t = substituteFor(s, actor, aimed, skill, log);
+    for (let i = 0; i < hits; i++) {
+      if (t.fainted) break;
+      applySkillTo(s, actor, t, skill, log, random, outcome);
+    }
+  }
+  // 結界（相手の数にかかわらず 1 回）
+  applyBarrier(s, actor, skill, log, random);
+  // 吸収: 与えたダメージの drainPercent % だけ自分の HP を回復する
+  if (skill.drainPercent && outcome.dealt > 0 && !actor.fainted) {
+    const amount = Math.floor((outcome.dealt * skill.drainPercent) / 100);
+    if (amount > 0) restoreHp(s, actor, amount, log, { message: (n) => `${actor.name} は HP を ${n} 吸収した！` }, random);
+  }
+  const cond = skill.self?.condition ?? "always";
+  if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
+  // カウンター: 攻撃を受けた相手が、攻撃のあとで反撃する
+  runCounters(s, actor, skill, outcome.struck, log, random);
 }
 
 /**
@@ -2417,6 +2501,32 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
  *   ・いのちだいじに: 味方の HP が CAREFUL_HP_RATE を下回っていたら、回復を優先
  *   優先するものがなければ、なんかがんばれ（すべての見込みの合計）で選ぶ
  */
+/** ダイス・スロットの特技の見込み（出る特技ごとに、いちばん良い使い方の見込み × 出る確率） */
+function gambleValueParts(s: BattleState, actor: Fighter, skill: SkillDef): ValueParts {
+  const total: ValueParts = { damage: 0, heal: 0, buff: 0, debuff: 0 };
+  if (!skill.gamble) return total;
+  for (const o of gambleOutcomes(skill.id, skill.gamble, actor.gambleMods, actor.diceTables?.[String(skill.id)])) {
+    const base = o.skillId ? s.skills[o.skillId] : undefined;
+    if (!base || base.gamble || base.category === "passive" || o.p <= 0) continue;
+    const sub = o.boost ? boostSkill(base, o.boost.power, o.boost.chance) : base;
+    const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
+    const friends = fieldOf(s, actor.side);
+    const pool =
+      sub.target === "self" ? [actor] : sub.target === "everyone" ? [...foes, ...friends] : sub.target === "enemy" || sub.target === "all_enemies" ? foes : friends;
+    if (pool.length === 0) continue;
+    const each = pool.map((t) => skillValueParts(s, actor, t, sub));
+    const parts =
+      sub.target === "enemy" || sub.target === "ally"
+        ? each.reduce((a, b) => (sumParts(b) > sumParts(a) ? b : a))
+        : each.reduce((a, b) => addParts(a, b), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+    total.damage += parts.damage * o.p;
+    total.heal += parts.heal * o.p;
+    total.buff += parts.buff * o.p;
+    total.debuff += parts.debuff * o.p;
+  }
+  return total;
+}
+
 export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -2444,6 +2554,11 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
             : friends;
     if (pool.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    // ダイス・スロット: 出る特技の見込みを、出る確率で重みをつけて足す
+    if (skill.gamble) {
+      candidates.push({ skill, parts: gambleValueParts(s, actor, skill), mp, cost: 0 });
+      continue;
+    }
     const self = selfValue(s, actor, skill, foes[0]);
     // 結界: 張ったときの見込み（前の結界を消すぶんも）。相手に悪いものは debuff、味方に良い・悪いものは buff に入れる
     const field = barrierValue(s, actor, skill);

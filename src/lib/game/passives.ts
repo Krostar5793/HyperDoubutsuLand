@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { Stat, Stats } from "./growth";
 import type { ResistanceLevelCode } from "./resistance";
+import type { GambleMods } from "./gamble";
 
 /**
  * パッシブ特技（持っているだけで効く特技。Skills.category = passive）の効果の計算。
@@ -27,6 +28,10 @@ export type PassiveRow = {
   skill_type_id?: number | null;
   /** カウンター: 発動率（%。null なら 100%） */
   chance?: number | null;
+  /** dice_weight: 出目 */
+  dice_face?: number | null;
+  /** slot_symbol: スロットの絵柄（Slot_Symbols.id） */
+  slot_symbol_id?: number | null;
 };
 
 /** 特技の強化（消費 MP・威力・付与率）。対象がどれもなければすべての特技 */
@@ -449,7 +454,7 @@ export async function loadUnitSkills(
     allIds.length
       ? supabase
           .from("Skill_Passives")
-          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance")
+          .select("skill_id, effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance, dice_face, slot_symbol_id")
           .in("skill_id", allIds)
           .order("sort_order")
       : Promise.resolve({ data: [], error: null }),
@@ -542,6 +547,16 @@ export async function partyPericaRate(supabase: Client, userId: string, extra: P
   return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
 }
 
+/** ダイス・スロットのパッシブ特技の効果（target_skill_id があればその特技だけ） */
+export function gambleModsOf(passives: PassiveRow[]): GambleMods | undefined {
+  const of = (t: string) => passives.filter((p) => p.effect_type === t);
+  const dice = of("dice_weight").flatMap((p) => (p.dice_face ? [{ skillId: p.target_skill_id, face: p.dice_face, percent: num(p.value) }] : []));
+  const symbols = of("slot_symbol").flatMap((p) => (p.slot_symbol_id ? [{ skillId: p.target_skill_id, symbolId: p.slot_symbol_id, count: Math.trunc(num(p.value)) }] : []));
+  const speed = of("slot_speed").map((p) => ({ skillId: p.target_skill_id, percent: num(p.value) }));
+  if (!dice.length && !symbols.length && !speed.length) return undefined;
+  return { ...(dice.length ? { dice } : {}), ...(symbols.length ? { symbols } : {}), ...(speed.length ? { speed } : {}) };
+}
+
 /** パッシブ特技の効果の種類（表示名） */
 export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   stat: "ステータスが変わる",
@@ -572,6 +587,9 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   accuracy: "命中率",
   multi_action: "複数回行動",
   multi_hit: "複数回ヒット",
+  dice_weight: "ダイスの出目が出やすくなる",
+  slot_symbol: "スロットの絵柄が増える",
+  slot_speed: "スロットのリールの速さ",
 };
 
 const STAT_NAMES: Record<string, string> = { hp: "HP", mp: "MP", atk: "攻撃", def: "防御", int: "賢さ", spd: "素早さ" };
@@ -586,6 +604,7 @@ export function describePassive(
     skills?: Record<string, string>;
     levels?: Record<string, string>;
     skillTypes?: Record<string, string>;
+    slotSymbols?: Record<string, string>;
   } = {},
 ): string {
   const v = num(p.value);
@@ -603,7 +622,14 @@ export function describePassive(
             ? `${CATEGORY_NAMES[p.target_category] ?? p.target_category}の特技`
             : "すべての特技";
   const level = (code: string | null) => names.levels?.[code ?? ""] ?? code ?? "？";
+  const gambleTarget = p.target_skill_id !== null ? target : "ダイス・スロットの特技";
   switch (p.effect_type) {
+    case "dice_weight":
+      return `${p.target_skill_id !== null ? target : "ダイスの特技"}で、出目 ${p.dice_face ?? "？"} の出やすさ ${sign(v)}%`;
+    case "slot_symbol":
+      return `${p.target_skill_id !== null ? target : "スロットの特技"}で、リールの「${names.slotSymbols?.[p.slot_symbol_id ?? ""] ?? "？"}」${sign(Math.trunc(v))}個`;
+    case "slot_speed":
+      return `${gambleTarget === target ? target : "スロットの特技"}のリールの速さ ${sign(v)}%${v < 0 ? "（目押ししやすくなる）" : ""}`;
     case "stat":
       return `${STAT_NAMES[p.stat ?? ""] ?? p.stat} ${sign(v)}${p.mode === "percent" ? "%" : ""}`;
     case "element_resist":

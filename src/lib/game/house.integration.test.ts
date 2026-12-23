@@ -148,7 +148,7 @@ run("マイハウス（結合テスト）", () => {
     expect((await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: a })).error?.message).toContain("ちがうモンスター");
     ok(await db.from("Player_Monsters").update({ party_slot: 1 }).eq("id", d));
     expect((await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: d })).error?.message).toContain("控えにいるモンスターだけ");
-    expect((await player.rpc("daycare_deposit", { p_slot: 3, p_monster_a: a, p_monster_b: b })).error?.message).toContain("使えません");
+    expect((await player.rpc("daycare_deposit", { p_slot: 4, p_monster_a: a, p_monster_b: b })).error?.message).toContain("使えません");
 
     ok(await player.rpc("daycare_deposit", { p_slot: 1, p_monster_a: a, p_monster_b: b }));
     expect(ok(await db.from("Player_Monsters").select("in_daycare").in("id", [a, b]))!.every((m) => m.in_daycare)).toBe(true);

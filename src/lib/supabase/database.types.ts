@@ -1055,6 +1055,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Monster_Dice_Tables": {
+                  Row: {
+                    "face": number,"monster_id": string,"result_skill_id": number,"skill_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "face": number,"monster_id": string,"result_skill_id": number,"skill_id": number
+                  }
+                  Update: {
+                    "face"?: number,"monster_id"?: string,"result_skill_id"?: number,"skill_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Monster_Dice_Tables_monster_id_fkey"
+      columns: ["monster_id"]
+isOneToOne: false
+      referencedRelation: "Player_Monsters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Monster_Dice_Tables_result_skill_id_fkey"
+      columns: ["result_skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Monster_Dice_Tables_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Monster_Skills": {
                   Row: {
                     "monster_id": string,"skill_id": number,"slot": number
@@ -1597,16 +1629,48 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"Skill_Passives": {
+                },"Skill_Gamble": {
                   Row: {
-                    "chance": number | null,"effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"skill_type_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                    "count": number | null,"face": number | null,"id": number,"kind": string,"result_skill_id": number | null,"skill_id": number,"sort_order": number,"symbol_id": number | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance"?: number | null,"effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "count"?: number | null,"face"?: number | null,"id"?: never,"kind": string,"result_skill_id"?: number | null,"skill_id": number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
                   }
                   Update: {
-                    "chance"?: number | null,"effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"skill_type_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                    "count"?: number | null,"face"?: number | null,"id"?: never,"kind"?: string,"result_skill_id"?: number | null,"skill_id"?: number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Skill_Gamble_result_skill_id_fkey"
+      columns: ["result_skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Gamble_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "Skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Gamble_symbol_id_fkey"
+      columns: ["symbol_id"]
+isOneToOne: false
+      referencedRelation: "Slot_Symbols"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Skill_Passives": {
+                  Row: {
+                    "chance": number | null,"dice_face": number | null,"effect_type": string,"element_id": number | null,"id": number,"level": string | null,"max_count": number | null,"min_count": number | null,"mode": string,"skill_id": number,"skill_type_id": number | null,"slot_symbol_id": number | null,"sort_order": number,"stat": string | null,"status_effect_id": number | null,"target_category": string | null,"target_element_id": number | null,"target_skill_id": number | null,"value": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chance"?: number | null,"dice_face"?: number | null,"effect_type": string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id": number,"skill_type_id"?: number | null,"slot_symbol_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
+                  }
+                  Update: {
+                    "chance"?: number | null,"dice_face"?: number | null,"effect_type"?: string,"element_id"?: number | null,"id"?: never,"level"?: string | null,"max_count"?: number | null,"min_count"?: number | null,"mode"?: string,"skill_id"?: number,"skill_type_id"?: number | null,"slot_symbol_id"?: number | null,"sort_order"?: number,"stat"?: string | null,"status_effect_id"?: number | null,"target_category"?: string | null,"target_element_id"?: number | null,"target_skill_id"?: number | null,"value"?: number | null
                   }
                   Relationships: [
                     {
@@ -1632,6 +1696,12 @@ isOneToOne: false
       columns: ["skill_type_id"]
 isOneToOne: false
       referencedRelation: "Skill_Types"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Skill_Passives_slot_symbol_id_fkey"
+      columns: ["slot_symbol_id"]
+isOneToOne: false
+      referencedRelation: "Slot_Symbols"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "Skill_Passives_status_effect_id_fkey"
@@ -1669,14 +1739,14 @@ isOneToOne: false
                   ]
                 },"Skills": {
                   Row: {
-                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"drain_percent": number | null,"element_id": number | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"ignore_substitute": boolean,"mp_cost": number,"name": string | null,"power": number,"self_condition": string,"self_faint": boolean,"self_hp_percent": number | null,"skill_type_id": number | null,"slot_cost": number,"speed_mod": number | null,"stat_curve": Json | null,"stat_ref_percent": number | null,"status_bonus": Json | null,"target": string
+                    "accuracy": number,"attack_stat": string,"category": string,"crit_rate": number | null,"defense_stat": string,"description": string | null,"drain_percent": number | null,"element_id": number | null,"gamble_kind": string | null,"hits_chance": number,"hits_max": number,"hits_min": number,"hits_only": boolean,"id": number,"ignore_substitute": boolean,"mp_cost": number,"name": string | null,"power": number,"self_condition": string,"self_faint": boolean,"self_hp_percent": number | null,"skill_type_id": number | null,"slot_chance_rate": number,"slot_cost": number,"slot_power_rate": number,"slot_reels": number,"slot_speed": number,"speed_mod": number | null,"stat_curve": Json | null,"stat_ref_percent": number | null,"status_bonus": Json | null,"target": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"drain_percent"?: number | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"ignore_substitute"?: boolean,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_condition"?: string,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_cost"?: number,"speed_mod"?: number | null,"stat_curve"?: Json | null,"stat_ref_percent"?: number | null,"status_bonus"?: Json | null,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"drain_percent"?: number | null,"element_id"?: number | null,"gamble_kind"?: string | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"ignore_substitute"?: boolean,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_condition"?: string,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_chance_rate"?: number,"slot_cost"?: number,"slot_power_rate"?: number,"slot_reels"?: number,"slot_speed"?: number,"speed_mod"?: number | null,"stat_curve"?: Json | null,"stat_ref_percent"?: number | null,"status_bonus"?: Json | null,"target"?: string
                   }
                   Update: {
-                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"drain_percent"?: number | null,"element_id"?: number | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"ignore_substitute"?: boolean,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_condition"?: string,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_cost"?: number,"speed_mod"?: number | null,"stat_curve"?: Json | null,"stat_ref_percent"?: number | null,"status_bonus"?: Json | null,"target"?: string
+                    "accuracy"?: number,"attack_stat"?: string,"category"?: string,"crit_rate"?: number | null,"defense_stat"?: string,"description"?: string | null,"drain_percent"?: number | null,"element_id"?: number | null,"gamble_kind"?: string | null,"hits_chance"?: number,"hits_max"?: number,"hits_min"?: number,"hits_only"?: boolean,"id"?: number,"ignore_substitute"?: boolean,"mp_cost"?: number,"name"?: string | null,"power"?: number,"self_condition"?: string,"self_faint"?: boolean,"self_hp_percent"?: number | null,"skill_type_id"?: number | null,"slot_chance_rate"?: number,"slot_cost"?: number,"slot_power_rate"?: number,"slot_reels"?: number,"slot_speed"?: number,"speed_mod"?: number | null,"stat_curve"?: Json | null,"stat_ref_percent"?: number | null,"status_bonus"?: Json | null,"target"?: string
                   }
                   Relationships: [
                     {
@@ -1692,6 +1762,20 @@ isOneToOne: false
       referencedRelation: "Skill_Types"
       referencedColumns: ["id"]
     }
+                  ]
+                },"Slot_Symbols": {
+                  Row: {
+                    "color": string | null,"id": number,"label": string,"name": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "color"?: string | null,"id"?: never,"label": string,"name": string,"sort_order"?: number
+                  }
+                  Update: {
+                    "color"?: string | null,"id"?: never,"label"?: string,"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    
                   ]
                 },"Species_Element_Resistances": {
                   Row: {
@@ -2302,10 +2386,13 @@ isOneToOne: false
 { Args: { "p_rules": Json }; Returns: undefined
                            },
 "save_skill":
-{ Args: { "p_buffs"?: Json,"p_effects": Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
+{ Args: { "p_buffs"?: Json,"p_effects": Json,"p_gamble"?: Json,"p_passives"?: Json,"p_skill": Json,"p_skill_id": number }; Returns: number
                            },
 "save_skill_types":
 { Args: { "p_types": Json }; Returns: undefined
+                           },
+"save_slot_symbols":
+{ Args: { "p_symbols": Json }; Returns: undefined
                            },
 "save_species_skills":
 { Args: { "p_skill_ids": (number)[],"p_species_id": number }; Returns: undefined
@@ -2330,6 +2417,9 @@ isOneToOne: false
                            },
 "set_arena_slot":
 { Args: { "p_monster_id": string,"p_slot": number }; Returns: undefined
+                           },
+"set_dice_table":
+{ Args: { "p_faces": Json,"p_monster_id": string,"p_skill_id": number }; Returns: undefined
                            },
 "set_dish":
 { Args: { "p_item_id": number }; Returns: undefined

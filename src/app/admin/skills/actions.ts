@@ -42,6 +42,12 @@ export type SkillPayload = {
   ignore_substitute: boolean;
   /** 行動の素早さの補正（%）。null なら補正なし（パッシブ特技・装備の補正が乗る） */
   speed_mod: number | null;
+  /** ダイス・スロット（null ならふつうの特技） */
+  gamble_kind: "dice" | "slot" | null;
+  slot_reels: number;
+  slot_speed: number;
+  slot_power_rate: number;
+  slot_chance_rate: number;
 };
 
 /** 追加効果（to_self なら、使った本人にかける） */
@@ -49,6 +55,7 @@ export type SkillEffectPayload = { status_effect_id: number; chance: number; to_
 export type { PassivePayload } from "./PassiveEffectsEditor";
 import type { PassivePayload } from "./PassiveEffectsEditor";
 import type { BuffPayload } from "./BuffsEditor";
+import type { GamblePayload, SlotSymbolRow } from "./GambleEditor";
 
 /** 特技を保存する（id が null なら新しく作る）。戻り値の id で編集画面を開き直す */
 export async function saveSkillAction(
@@ -57,6 +64,7 @@ export async function saveSkillAction(
   effects: SkillEffectPayload[],
   passives: PassivePayload[],
   buffs: BuffPayload[],
+  gamble: GamblePayload,
 ): Promise<{ error?: string; id?: number }> {
   const supabase = createClient();
   if (!skill.name.trim()) return { error: "名前を入れてください" };
@@ -69,6 +77,7 @@ export async function saveSkillAction(
     p_passives: (skill.category === "passive" ? passives : []) as unknown as Json,
     // ステータスアップ・デバフ解除（パッシブ特技なら空にする）
     p_buffs: (skill.category === "passive" ? [] : buffs) as unknown as Json,
+    p_gamble: gamble as unknown as Json,
   });
   if (error) {
     if (error.message.includes("Skill_Passives_params")) return { error: "パッシブの効果に、足りない設定があります" };
@@ -77,6 +86,15 @@ export async function saveSkillAction(
   }
   notifyChanged();
   return { id: data };
+}
+
+/** スロットの絵柄の一覧を保存する */
+export async function saveSlotSymbolsAction(rows: (Omit<SlotSymbolRow, "id"> & { id: number | null })[]): Promise<{ error?: string }> {
+  const supabase = createClient();
+  const { error } = await supabase.rpc("save_slot_symbols", { p_symbols: rows as unknown as Json });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
 }
 
 /** 特技を削除する */
