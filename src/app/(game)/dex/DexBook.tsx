@@ -48,6 +48,28 @@ const RESIST_COLORS: Record<ResistanceLevelCode, string> = {
 };
 const STAT_ORDER = ["hp", "mp", "atk", "def", "int", "spd"] as const;
 
+/** 耐性の絞り込み: どの耐性（種類と名前）を、どの段階で絞るか */
+type ResistGroup = keyof Extract<DexEntry, { status: "owned" }>["resist"];
+type ResistCond = { key: string; group: ResistGroup; name: string; level: ResistCondLevel };
+const RESIST_GROUPS: [ResistGroup, string][] = [
+  ["elements", "属性"],
+  ["statuses", "状態異常"],
+  ["types", "特技のタイプ"],
+];
+/** 耐性の強さ（反射・吸収は無効の 1 つ上） */
+const RESIST_STRENGTH: Record<ResistanceLevelCode, number> = { weak: 0, normal: 1, resist: 2, adapt: 3, immune: 4, absorb: 5, reflect: 5 };
+const RESIST_COND_LEVELS = {
+  weak: { label: "弱点", test: (l: ResistanceLevelCode) => l === "weak" },
+  not_weak: { label: "弱点でない", test: (l: ResistanceLevelCode) => l !== "weak" },
+  normal: { label: "普通", test: (l: ResistanceLevelCode) => l === "normal" },
+  resist_up: { label: "耐性以上", test: (l: ResistanceLevelCode) => RESIST_STRENGTH[l] >= 2 },
+  adapt_up: { label: "適応以上", test: (l: ResistanceLevelCode) => RESIST_STRENGTH[l] >= 3 },
+  immune_up: { label: "無効以上", test: (l: ResistanceLevelCode) => RESIST_STRENGTH[l] >= 4 },
+  absorb: { label: "吸収", test: (l: ResistanceLevelCode) => l === "absorb" },
+  reflect: { label: "反射", test: (l: ResistanceLevelCode) => l === "reflect" },
+} as const;
+type ResistCondLevel = keyof typeof RESIST_COND_LEVELS;
+
 const parentName = (p: DexRecipeParent) =>
   p.name !== null ? (
     <span className="rounded bg-black/5 px-1.5 py-0.5 font-semibold dark:bg-white/10">{p.name}</span>
@@ -140,6 +162,7 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
   const [query, setQuery] = useState("");
   const [rank, setRank] = useState("");
   const [element, setElement] = useState("");
+  const [resistConds, setResistConds] = useState<ResistCond[]>([]);
   const [sort, setSortKey] = useState<SortKey>("id");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   // 番号は小さい順、ステータスは高い順からはじめる
@@ -174,13 +197,25 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
   const rankOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" && e.rank ? [e.rank] : [])))];
   const elementOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" ? [e.element] : [])))];
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const narrowed = Boolean(words.length || rank || element);
+  // 耐性の絞り込みの選択肢（耐性の並びはどの種族も同じなので、入手した最初の種族から取る）
+  const resistTargets = firstOwned?.status === "owned" ? firstOwned.resist : null;
+  const narrowed = Boolean(words.length || rank || element || resistConds.length);
   const statOf = (e: DexEntry) => (e.status !== "owned" || sort === "id" ? null : sort === "total" ? statTotal(e.stats) : e.stats[sort]);
   const shown = entries
     .filter((e) => filter === "all" || (filter === "owned" ? e.status === "owned" : e.status !== "unknown"))
     .filter((e) => words.every((w) => searchText.get(e.id)?.includes(w)))
     .filter((e) => !rank || (e.status === "owned" && e.rank === rank))
     .filter((e) => !element || (e.status === "owned" && e.element === element))
+    // 耐性の条件はすべて満たすもの（入手した種族だけ）
+    .filter(
+      (e) =>
+        !resistConds.length ||
+        (e.status === "owned" &&
+          resistConds.every((c) => {
+            const r = e.resist[c.group].find((x) => x.name === c.name);
+            return r ? RESIST_COND_LEVELS[c.level].test(r.level) : false;
+          })),
+    )
     // 番号順、またはステータス順（ステータスのわからない種族は、どちらの向きでもうしろに番号順）
     .sort((a, b) => {
       const sign = sortDir === "asc" ? 1 : -1;
@@ -245,7 +280,77 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
           </select>
           <SortDirButton dir={sortDir} onChange={setSortDir} className="px-1 text-xs" />
         </div>
-        {narrowed && <p className="text-xs opacity-70">{shown.length} 種が見つかりました{(rank || element) && "（ランク・属性・特技は入手した種族だけ）"}</p>}
+        {resistTargets && (
+          <div className="space-y-1 text-xs">
+            {resistConds.map((c, i) => (
+              <div key={i} className="flex items-center gap-1">
+                <select
+                  value={c.key}
+                  onChange={(e) => {
+                    const [group, ...rest] = e.target.value.split(":");
+                    setResistConds(resistConds.map((x, j) => (j === i ? { ...x, key: e.target.value, group: group as ResistGroup, name: rest.join(":") } : x)));
+                  }}
+                  aria-label="絞り込む耐性"
+                  className="min-w-0 flex-1 rounded border border-black/15 bg-white px-1 py-1 dark:border-white/20 dark:bg-neutral-900"
+                >
+                  {RESIST_GROUPS.map(([g, label]) =>
+                    resistTargets[g].length ? (
+                      <optgroup key={g} label={label}>
+                        {resistTargets[g].map((r) => (
+                          <option key={r.name} value={`${g}:${r.name}`}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null,
+                  )}
+                </select>
+                <select
+                  value={c.level}
+                  onChange={(e) => setResistConds(resistConds.map((x, j) => (j === i ? { ...x, level: e.target.value as ResistCondLevel } : x)))}
+                  aria-label="耐性の段階"
+                  className="min-w-0 rounded border border-black/15 bg-white px-1 py-1 dark:border-white/20 dark:bg-neutral-900"
+                >
+                  {Object.entries(RESIST_COND_LEVELS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => setResistConds(resistConds.filter((_, j) => j !== i))}
+                  aria-label="この条件を消す"
+                  className="shrink-0 rounded px-1.5 py-1 hover:bg-black/10 dark:hover:bg-white/15"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  const g = RESIST_GROUPS.find(([k]) => resistTargets[k].length)?.[0];
+                  if (!g) return;
+                  const name = resistTargets[g][0].name;
+                  setResistConds([...resistConds, { key: `${g}:${name}`, group: g, name, level: "resist_up" }]);
+                }}
+                className="rounded bg-black/5 px-2 py-1 dark:bg-white/10"
+              >
+                ＋ 耐性で絞り込む
+              </button>
+              {resistConds.length > 0 && (
+                <button onClick={() => setResistConds([])} className="rounded px-2 py-1 underline opacity-70">
+                  条件をすべて消す
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {narrowed && (
+          <p className="text-xs opacity-70">
+            {shown.length} 種が見つかりました{(rank || element || resistConds.length > 0) && "（ランク・属性・耐性・特技は入手した種族だけ）"}
+          </p>
+        )}
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
           {shown.map((e) => (
             <li key={e.id}>
