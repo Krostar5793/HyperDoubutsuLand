@@ -192,16 +192,16 @@ export function checkParents(a: FusionParent, b: FusionParent): string | null {
 
 /** 子に付くボーナス */
 export function fusionBonuses(a: FusionParent, b: FusionParent): { growth_bonus: StatBonusMap; stat_bonus: StatBonusMap; bestStat: Stat } {
-  // 成長ボーナス: 両親の中で最も高い項目（同じ値なら 攻撃→防御→賢さ→素早さ の順）
+  // 成長ボーナス: 両親の同じ項目を足した値が最も高い項目（同じ値なら 攻撃→防御→賢さ→素早さ の順）
+  const sa = statsAt(a.species, a);
+  const sb = statsAt(b.species, b);
   let bestStat: Stat = FUSION.growthBonusStats[0];
   let best = -Infinity;
-  for (const p of [a, b]) {
-    const s = statsAt(p.species, p);
-    for (const stat of FUSION.growthBonusStats) {
-      if (s[stat] > best) {
-        best = s[stat];
-        bestStat = stat;
-      }
+  for (const stat of FUSION.growthBonusStats) {
+    const total = sa[stat] + sb[stat];
+    if (total > best) {
+      best = total;
+      bestStat = stat;
     }
   }
 

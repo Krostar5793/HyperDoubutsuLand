@@ -94,6 +94,13 @@ describe("fusionBonuses", () => {
     expect(r.bestStat).toBe("spd");
     expect(r.growth_bonus).toEqual({ spd: 0.2 });
   });
+  it("両親の同じ項目の合計で決める（1 体だけ飛び抜けた項目より、2 体とも高い項目）", () => {
+    // 片方は素早さだけ高い。攻撃は両方そこそこで、合計は攻撃のほうが高い
+    const a = sp(9, "E", 1, { atk: 500, spd: 900 });
+    const b = sp(9, "E", 1, { atk: 500, spd: 10 });
+    const r = fusionBonuses(parent("a", a), parent("b", b));
+    expect(r.bestStat).toBe("atk");
+  });
   it("LP で上げた分の 3 割を足す（HP は 1 回 10）", () => {
     const r = fusionBonuses(parent("a", ALL[0], 60, { alloc_atk: 20, alloc_hp: 3 }), parent("b", ALL[0], 60, { alloc_atk: 10 }));
     expect(r.stat_bonus).toEqual({ atk: 9, hp: 9 });
