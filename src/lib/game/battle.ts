@@ -276,11 +276,17 @@ export function critRateOf(actor: Pick<Fighter, "skillMods">, skill: SkillDef, s
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill) + field));
 }
 
-/** 命中率（%。攻撃は、相手の回避率のぶん下がる。0〜100） */
-export function hitRateOf(actor: Pick<Fighter, "side" | "skillMods">, target: Pick<Fighter, "side" | "evasion">, skill: SkillDef): number {
+/** 命中率（%。攻撃は、相手の回避率のぶん下がる。0〜100）。s があれば、結界の命中率アップ（敵味方どちらにも効く）も足す */
+export function hitRateOf(
+  actor: Pick<Fighter, "side" | "skillMods">,
+  target: Pick<Fighter, "side" | "evasion">,
+  skill: SkillDef,
+  s?: Pick<BattleState, "barrier">,
+): number {
   const evade = skill.category === "attack" && actor.side !== target.side ? (target.evasion ?? 0) : 0;
+  const field = s ? barrierEffects(s, "accuracy").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
   // パッシブ特技・装備の命中率のぶんを足す
-  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) - evade));
+  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) + field - evade));
 }
 
 /**
@@ -336,8 +342,8 @@ export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resis
  *   reverse_heal : 回復とダメージが反転する（ダメージで HP が回復し、回復で HP が減る。自爆は反転しない）
  *   reverse_speed: 行動の順番が反転する（遅いほうから動く。防御・交代・アイテムが先なのは同じ）
  */
-export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "reverse_heal" | "reverse_speed";
-export const BARRIER_KINDS: BarrierKind[] = ["type_seal", "damage_cap", "crit", "reverse_heal", "reverse_speed"];
+export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "accuracy" | "reverse_heal" | "reverse_speed";
+export const BARRIER_KINDS: BarrierKind[] = ["type_seal", "damage_cap", "crit", "accuracy", "reverse_heal", "reverse_speed"];
 export type BarrierEffect = { statusId: number; name: string; kind: BarrierKind; value: number | null; typeId: number | null };
 /** 張られている結界（1 つだけ。別の結界を張ると上書きされる）。name は張った特技の名前、turns は残り */
 export type Barrier = { name: string; turns: number; effects: BarrierEffect[] };
@@ -557,6 +563,8 @@ export function barrierText(e: Pick<BarrierEffect, "kind" | "value" | "name">): 
       return `ダメージの上限 ${Number(e.value ?? 0).toLocaleString()}`;
     case "crit":
       return `会心率 ${(e.value ?? 0) >= 0 ? "+" : ""}${e.value ?? 0}%`;
+    case "accuracy":
+      return `命中率 ${(e.value ?? 0) >= 0 ? "+" : ""}${e.value ?? 0}%`;
     case "reverse_heal":
       return "回復とダメージが反転";
     case "reverse_speed":
@@ -1642,7 +1650,7 @@ function applySkillTo(
   /** 当たったか・与えたダメージの合計（自分以外が受けたぶん）・攻撃を受けた相手（カウンター用）を書き込む */
   outcome: { hit: boolean; dealt: number; struck?: Fighter[] } = { hit: false, dealt: 0 },
 ) {
-  if (random() * 100 >= hitRateOf(actor, target, skill)) {
+  if (random() * 100 >= hitRateOf(actor, target, skill, s)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
@@ -2258,7 +2266,7 @@ function skillValueParts(s: BattleState, actor: Fighter, aimed: Fighter, skill: 
       if (s.statusEffects[eff.status_effect_id]?.effect_type === "substitute") v.buff += substituteValue(s, actor, target, eff.chance);
     }
   }
-  const acc = hitRateOf(actor, target, skill) / 100;
+  const acc = hitRateOf(actor, target, skill, s) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
 
@@ -2339,7 +2347,7 @@ function sealLossPerTurn(s: BattleState, target: Fighter, typeId: number | null)
 /**
  * 結界を張る見込み（自動の行動用。単位は skillValueParts と同じ）。張ったときの良さ − いまの結界がなくなるぶんの良さ。
  * タイプ封印: 相手が失う見込み − 味方が失う見込み（sealLossPerTurn。3 ターンまで）。
- * 会心率アップ: 場の通常攻撃の見込みの差。反転・ダメージ上限・順番の反転は 0（オートでは「よく使う」にしても選ばない）
+ * 会心率アップ・命中率アップ: 場の通常攻撃の見込みの差。反転・ダメージ上限・順番の反転は 0（オートでは「よく使う」にしても選ばない）
  */
 function barrierValue(s: BattleState, actor: Fighter, skill: SkillDef): number {
   const defs = skill.effects.flatMap((e) => {
@@ -2359,6 +2367,18 @@ function barrierValue(s: BattleState, actor: Fighter, skill: SkillDef): number {
       }
       if (e.kind === "crit") {
         const gain = (list: Fighter[]) => list.reduce((a, f) => a + fightValueOf(s, f) * ((e.value ?? 0) / 100) * (BATTLE.critMultiplier - 1), 0);
+        v += (gain(friends) - gain(foes)) * n;
+      }
+      if (e.kind === "accuracy") {
+        // 通常攻撃の見込み（命中率込み）を、命中率の変わる割合だけ増やす
+        const gain = (list: Fighter[]) =>
+          list.reduce((a, f) => {
+            const targets = fieldOf(s, f.side === "ally" ? "enemy" : "ally");
+            if (!targets.length) return a;
+            const before = targets.reduce((x, t) => x + hitRateOf(f, t, FIGHT, s), 0) / targets.length;
+            const after = targets.reduce((x, t) => x + Math.min(100, Math.max(0, hitRateOf(f, t, FIGHT, s) + (e.value ?? 0))), 0) / targets.length;
+            return a + (before > 0 ? fightValueOf(s, f) * (after / before - 1) : 0);
+          }, 0);
         v += (gain(friends) - gain(foes)) * n;
       }
     }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { expToNext } from "./growth";
 import {
   autoCommand,
+  barrierText,
   mirrorBattle,
   surrenderBattle,
   battleExp,
@@ -1934,6 +1935,7 @@ describe("結界", () => {
     { id: 42, name: "会心の場", effect_type: "barrier", barrierKind: "crit", value: 100, turnsMin: 3, turnsMax: 3 },
     { id: 43, name: "あべこべ", effect_type: "barrier", barrierKind: "reverse_heal", turnsMin: 2, turnsMax: 2 },
     { id: 44, name: "さかさま", effect_type: "barrier", barrierKind: "reverse_speed", turnsMin: 3, turnsMax: 3 },
+    { id: 45, name: "必中の場", effect_type: "barrier", barrierKind: "accuracy", value: 30, turnsMin: 3, turnsMax: 3 },
   ];
   const flame: SkillDef = { ...fire, id: 300, name: "かえん", mp_cost: 0, typeId: 5 };
   const barrier = (id: number, statusId: number, name: string): SkillDef => ({
@@ -1944,11 +1946,13 @@ describe("結界", () => {
   const critB = barrier(402, 42, "会心の結界");
   const revB = barrier(403, 43, "あべこべの結界");
   const spdB = barrier(404, 44, "さかさまの結界");
+  const accB = barrier(406, 45, "必中の結界");
+  const shaky: SkillDef = { ...fire, id: 407, name: "あてずっぽう", mp_cost: 0, accuracy: 60 };
   const big: SkillDef = { ...fire, id: 405, name: "メテオ", mp_cost: 0, power: 100000, element_id: null };
-  const skills = [flame, sealB, capB, critB, revB, spdB, big, heal];
+  const skills = [flame, sealB, capB, critB, revB, spdB, big, heal, accB, shaky];
   const make = (a: Partial<FighterInput> = {}, e: Partial<FighterInput> = {}) =>
     createBattle({
-      allies: [ally(1, { stats: stats({ spd: 99, mp: 999 }), skillIds: [300, 400, 401, 402, 403, 404, 405, 3], ...a })],
+      allies: [ally(1, { stats: stats({ spd: 99, mp: 999 }), skillIds: [300, 400, 401, 402, 403, 404, 405, 3, 406, 407], ...a })],
       enemies: [enemy(1, { stats: stats({ hp: 999999, spd: 1, def: 1 }), skillIds: [300], ...e })],
       skills,
       statusEffects: defs,
@@ -1992,6 +1996,23 @@ describe("結界", () => {
     let st = use(make(), 402);
     st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
     expect(st.log.at(-1)!.join()).toContain("会心の一撃");
+  });
+
+  it("命中率アップ: 命中率に足され（100% まで）、外れていた攻撃が当たる", () => {
+    const st0 = make();
+    const a1 = get(st0, "a1");
+    const e1 = get(st0, "e1");
+    expect(hitRateOf(a1, e1, shaky, st0)).toBe(60);
+    let st = use(st0, 406);
+    expect(hitRateOf(get(st, "a1"), get(st, "e1"), shaky, st)).toBe(90);
+    expect(hitRateOf(get(st, "a1"), get(st, "e1"), fire, st)).toBe(100);
+    // 0.7: 結界なしなら外れ（60%）、結界ありなら当たる（90%）
+    const hp = get(st, "e1").hp;
+    st = use(st, 407, "e1", () => 0.7);
+    expect(get(st, "e1").hp).toBeLessThan(hp);
+    const miss = use(make(), 407, "e1", () => 0.7);
+    expect(get(miss, "e1").hp).toBe(get(make(), "e1").hp);
+    expect(barrierText({ kind: "accuracy", value: 30, name: "必中の場" })).toBe("命中率 +30%");
   });
 
   it("回復とダメージの反転: 攻撃で相手が回復し、回復の特技で HP が減る（ターンが切れたら元どおり）", () => {

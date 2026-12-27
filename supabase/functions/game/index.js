@@ -750,9 +750,10 @@ function critRateOf(actor, skill, s) {
   const field = s ? barrierEffects(s, "crit").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill) + field));
 }
-function hitRateOf(actor, target, skill) {
+function hitRateOf(actor, target, skill, s) {
   const evade = skill.category === "attack" && actor.side !== target.side ? target.evasion ?? 0 : 0;
-  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) - evade));
+  const field = s ? barrierEffects(s, "accuracy").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
+  return Math.min(100, Math.max(0, skill.accuracy + accuracyBonus(actor.skillMods, skill) + field - evade));
 }
 function hitSpecsFor(actor, skill) {
   const passive = skill.hitsOnly ? null : hitSpecOf(actor.skillMods, skill);
@@ -1540,7 +1541,7 @@ function applySelfEffects(s, actor, self, log, random) {
   }
 }
 function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: false, dealt: 0 }) {
-  if (random() * 100 >= hitRateOf(actor, target, skill)) {
+  if (random() * 100 >= hitRateOf(actor, target, skill, s)) {
     log.push(`${target.name} には当たらなかった。`);
     log.fx({ kind: "miss", target: target.key });
     return;
@@ -1989,7 +1990,7 @@ function skillValueParts(s, actor, aimed, skill) {
       if (s.statusEffects[eff.status_effect_id]?.effect_type === "substitute") v.buff += substituteValue(s, actor, target, eff.chance);
     }
   }
-  const acc = hitRateOf(actor, target, skill) / 100;
+  const acc = hitRateOf(actor, target, skill, s) / 100;
   return { damage: v.damage * acc, heal: v.heal * acc, buff: v.buff * acc, debuff: v.debuff * acc };
 }
 function stackable(s, target, def) {
@@ -2061,6 +2062,16 @@ function barrierValue(s, actor, skill) {
       }
       if (e.kind === "crit") {
         const gain = (list) => list.reduce((a, f) => a + fightValueOf(s, f) * ((e.value ?? 0) / 100) * (BATTLE.critMultiplier - 1), 0);
+        v += (gain(friends) - gain(foes)) * n;
+      }
+      if (e.kind === "accuracy") {
+        const gain = (list) => list.reduce((a, f) => {
+          const targets = fieldOf(s, f.side === "ally" ? "enemy" : "ally");
+          if (!targets.length) return a;
+          const before = targets.reduce((x, t) => x + hitRateOf(f, t, FIGHT, s), 0) / targets.length;
+          const after = targets.reduce((x, t) => x + Math.min(100, Math.max(0, hitRateOf(f, t, FIGHT, s) + (e.value ?? 0))), 0) / targets.length;
+          return a + (before > 0 ? fightValueOf(s, f) * (after / before - 1) : 0);
+        }, 0);
         v += (gain(friends) - gain(foes)) * n;
       }
     }

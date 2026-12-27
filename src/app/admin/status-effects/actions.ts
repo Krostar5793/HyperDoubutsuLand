@@ -7,7 +7,7 @@ import type { BuffPayload } from "../skills/BuffsEditor";
 export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal" | "barrier";
 
 /** 結界の種類（計算は src/lib/game/battle.ts） */
-export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "reverse_heal" | "reverse_speed";
+export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "accuracy" | "reverse_heal" | "reverse_speed";
 
 export type StatusEffectPayload = {
   name: string;

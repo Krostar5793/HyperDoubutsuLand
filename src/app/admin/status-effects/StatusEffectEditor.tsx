@@ -94,6 +94,7 @@ const BARRIER_KINDS: Record<BarrierKind, { label: string; help: string; value?: 
   type_seal: { label: "タイプ封印", help: "場の全員（敵も味方も）が、選んだタイプの特技を使えなくなる" },
   damage_cap: { label: "ダメージ上限", help: "1 回の攻撃のダメージの上限（ふだんは 999）を変える", value: "ダメージの上限（1〜999999）", min: 1, max: 999999 },
   crit: { label: "会心率アップ", help: "場の全員の会心率が上がる（− で下がる）", value: "会心率（%。−100〜100）", min: -100, max: 100 },
+  accuracy: { label: "命中率アップ", help: "場の全員（敵も味方も）の特技・「戦う」の命中率が上がる（− で下がる）。回避率を引く前に足す。100% より上にはならない", value: "命中率（%。−100〜100）", min: -100, max: 100 },
   reverse_heal: { label: "回復とダメージの反転", help: "ダメージを受けると回復し、回復するとダメージを受ける（自爆と、ダメージチャレンジの的は反転しない）" },
   reverse_speed: { label: "行動順の反転", help: "素早さの遅い順に行動する（防御・入れ替え・アイテムはこれまでどおり先）" },
 };
@@ -359,7 +360,7 @@ export function StatusEffectEditor({
                       value={draft.barrier_kind ?? "type_seal"}
                       onChange={(e) => {
                         const k = e.target.value as BarrierKind;
-                        setDraft({ ...draft, barrier_kind: k, value: k === "damage_cap" ? 9999 : k === "crit" ? 30 : null });
+                        setDraft({ ...draft, barrier_kind: k, value: k === "damage_cap" ? 9999 : k === "crit" ? 30 : k === "accuracy" ? 20 : null });
                       }}
                       className={input}
                     >
