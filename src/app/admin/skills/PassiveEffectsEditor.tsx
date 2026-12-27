@@ -489,10 +489,10 @@ export function PassiveEffectsEditor({
             )}
             {p.effect_type === "action_speed" && (
               <>
-                <NumberInput min={-100} max={1000} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-20`} />
+                <NumberInput min={-100} max={100000} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: num(e.target.value) })} className={`${box} w-24`} />
                 <span>%</span>
                 <span className="text-xs opacity-60">
-                  行動の順番を決めるときの素早さにかける（+50 で 1.5 倍、−50 で半分。ステータスの素早さは変わらない）。いくつも重なると足し算。素早さの補正がある特技を使うターンは、こちらは無視して特技の補正だけを使う
+                  行動の順番を決めるときの素早さにかける（+50 で 1.5 倍、−50 で半分、+100000 まで。ステータスの素早さは変わらない）。いくつも重なると足し算。素早さの補正がある特技を使うターンは、こちらは無視して特技の補正だけを使う
                 </span>
               </>
             )}

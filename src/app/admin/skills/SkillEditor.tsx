@@ -379,16 +379,16 @@ export function SkillEditor({
                 <span className="font-semibold">素早さの補正（%。行動の順番）</span>
                 <NumberInput
                   min={-100}
-                  max={1000}
+                  max={100000}
                   value={draft.speed_mod ?? ""}
                   placeholder="0"
                   onChange={(e) =>
-                    set("speed_mod", e.target.value === "" || Number(e.target.value) === 0 ? null : Math.min(1000, Math.max(-100, Math.trunc(num(e.target.value)))))
+                    set("speed_mod", e.target.value === "" || Number(e.target.value) === 0 ? null : Math.min(100000, Math.max(-100, Math.trunc(num(e.target.value)))))
                   }
                   className={input}
                 />
                 <span className="block text-xs opacity-60">
-                  この特技を使うターンだけ、素早さにかけて順番を決める（+50 で 1.5 倍、−50 で半分）。0 ならパッシブ特技・装備の補正が乗り、0 以外ならパッシブの補正は無視
+                  この特技を使うターンだけ、素早さにかけて順番を決める（+50 で 1.5 倍、−50 で半分、+100000 まで）。0 ならパッシブ特技・装備の補正が乗り、0 以外ならパッシブの補正は無視
                 </span>
               </label>
               <label className={`flex items-start gap-2 ${isAttack || draft.category === "support" ? "" : "opacity-40"}`}>
