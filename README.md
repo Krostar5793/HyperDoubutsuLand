@@ -820,6 +820,7 @@ wrangler.jsonc         Cloudflare Workers の設定（静的なファイルの�
   | 4 | 0.55 秒 | 10 秒 | 45% |
   | 5 | 0.45 秒 | 12 秒（ヌシ級） | 25% |
 - 失敗すると何ももらえず、マスは進みます。釣りの途中で読み込み直すと、ウキが沈む前なら続きから、過ぎていれば逃げられたことになります（引き直しはできない）。
+- **画像**: エリア一覧（`/admin/areas`）の下の「釣りの画像」で、ウキ・沈んだウキ（アタリ・ファイト中。なければふだんのウキを少し沈める）・水面の背景（長い辺 1920px まで）・アタリの「！」を設定できます（`Status_Icons` の `fishing_bobber` / `fishing_bobber_bite` / `fishing_water` / `fishing_mark`）。画像がないものは仮の絵が出ます。プレビューつき。
 - **ズル対策（ある程度）**: アタリはサーバーの時計で確かめます（沈む前に届いた・受付を大きく過ぎて届いた「合わせる」は失敗）。ファイトは、暴れる時刻を乱数の種から決め、押した・離した時刻の記録をサーバーが同じ計算（`simulateFight`）でやり直して結果を決めます。計算で終わった時刻より実際の時間が短い記録は受け付けません。
 - 数値は `src/lib/game/fishing.ts` の `FISH_LEVELS`。処理は `expedition.ts`（`hookFish`・`fightFish`）、Edge Function の `fish_hook`・`fish_fight`、画面は `src/app/(game)/explore/run/FishingGame.tsx`。`Areas.fishing_miss_rate` は使っていません。
 

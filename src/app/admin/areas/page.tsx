@@ -6,6 +6,8 @@ import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { formatWeekdays, isWeekdayQuest } from "@/lib/game/weekdays";
 import { Loaded, useLoad } from "@/lib/session";
+import { loadStatusIcons } from "@/lib/ui/status-icons";
+import { FishingImageEditor } from "./FishingImageEditor";
 import { areaEditPath, createAreaAction, saveChaptersAction, type ChapterPayload } from "./actions";
 
 type AreaRow = {
@@ -26,17 +28,18 @@ export default function AreasPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const state = useLoad(async (supabase) => {
-    const [{ data, error }, { data: chapters, error: e2 }] = await Promise.all([
+    const [{ data, error }, { data: chapters, error: e2 }, icons] = await Promise.all([
       supabase
         .from("Areas")
         .select("id, name, kind, is_active, is_tutorial, clear_amount, chapter_id, weekdays, squares:Area_Squares(count), bosses:Area_Bosses(count)")
         .order("sort_order")
         .order("id"),
       supabase.from("Story_Chapters").select("id, title, description, sort_order").order("sort_order").order("id"),
+      loadStatusIcons(supabase).catch(() => ({})),
     ]);
     if (error) throw new Error(error.message);
     if (e2) throw new Error(e2.message);
-    return { areas: (data ?? []) as AreaRow[], chapters: chapters ?? [] };
+    return { areas: (data ?? []) as AreaRow[], chapters: chapters ?? [], icons };
   });
 
   const create = async () => {
@@ -55,7 +58,7 @@ export default function AreasPage() {
       </header>
       {error && <p className="m-4 rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <Loaded state={state}>
-        {({ areas, chapters }) => {
+        {({ areas, chapters, icons }) => {
           const tutorial = areas.filter((a) => a.is_tutorial);
           const story = areas.filter((a) => !a.is_tutorial && a.kind !== "event");
           const event = areas.filter((a) => !a.is_tutorial && a.kind === "event");
@@ -77,6 +80,7 @@ export default function AreasPage() {
               />
               <Section title="イベント: 曜日クエスト" areas={event.filter((a) => isWeekdayQuest(a.weekdays))} />
               <Section title="イベント: いつでも" areas={event.filter((a) => !isWeekdayQuest(a.weekdays))} />
+              <FishingImageEditor initial={icons} />
             </div>
           );
         }}

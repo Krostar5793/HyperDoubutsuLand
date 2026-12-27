@@ -6,11 +6,12 @@ import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
 import { clearStatusIconCache, type StatusIconMap } from "@/lib/ui/status-icons";
 
-export type IconSlot = { key: string; label: string };
+/** maxSide: 縮める長い辺（省略するとアイコンと同じ 256px）。hint: ラベルの下に出す小さな説明 */
+export type IconSlot = { key: string; label: string; maxSide?: number; hint?: string };
 
 /** 画像を Images バケットの icons/ フォルダにアップロードして、パスを返す */
-async function uploadIcon(key: string, file: File): Promise<string> {
-  const img = await compressImage(file, IMAGE_MAX_SIDE.icons);
+async function uploadIcon(key: string, file: File, maxSide: number = IMAGE_MAX_SIDE.icons): Promise<string> {
+  const img = await compressImage(file, maxSide);
   const ext = img.ext;
   const path = `icons/${key}-${Date.now()}.${ext}`;
   const { error } = await createClient().storage.from("Images").upload(path, img.blob, {
@@ -33,6 +34,7 @@ export function IconSlotEditor({
   initial,
   columns = 4,
   renderPreview,
+  onChange,
 }: {
   title: string;
   note?: string;
@@ -40,6 +42,8 @@ export function IconSlotEditor({
   initial: StatusIconMap;
   columns?: number;
   renderPreview: (key: string, imagePath: string | null) => React.ReactNode;
+  /** 画像を設定・外したあと（そのキーと新しいパス） */
+  onChange?: (key: string, path: string | null) => void;
 }) {
   const [icons, setIcons] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
@@ -50,6 +54,7 @@ export function IconSlotEditor({
     const { error } = await createClient().rpc("set_status_icon", { p_key: key, p_path: path as string });
     if (error) throw new Error(error.message);
     setIcons((m) => ({ ...m, [key]: path }));
+    onChange?.(key, path);
     clearStatusIconCache();
     notifyChanged();
   };
@@ -70,7 +75,8 @@ export function IconSlotEditor({
   const apply = (key: string, file: File | undefined | null) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) return setMessage({ text: "画像ファイルを選んでください", error: true });
-    run(key, async () => save(key, await uploadIcon(key, file)), "アイコンを設定しました");
+    const maxSide = slots.find((s) => s.key === key)?.maxSide;
+    run(key, async () => save(key, await uploadIcon(key, file, maxSide)), "画像を設定しました");
   };
 
   return (
@@ -84,7 +90,7 @@ export function IconSlotEditor({
         </p>
       )}
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-        {slots.map(({ key, label }) => (
+        {slots.map(({ key, label, hint }) => (
           <div
             key={key}
             onDragOver={(e) => {
@@ -102,6 +108,7 @@ export function IconSlotEditor({
             {renderPreview(key, icons[key] ?? null)}
             <div className="min-w-0 flex-1 space-y-1">
               <div className="font-semibold">{label}</div>
+              {hint && <div className="text-xs opacity-60">{hint}</div>}
               <div className="flex gap-2 text-xs">
                 <label className="cursor-pointer text-emerald-700 underline dark:text-emerald-400">
                   {busy === key ? "アップロード中…" : icons[key] ? "変える" : "画像を選ぶ"}

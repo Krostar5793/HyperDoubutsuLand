@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useStatusIcons } from "@/components/card/StatusIcons";
 import { useText } from "@/components/GameTexts";
 import type { AdvanceResult } from "@/lib/game/expedition";
 import type { StepEvent } from "@/lib/game/explore";
@@ -16,7 +17,71 @@ import {
   type FightInput,
   type FightState,
 } from "@/lib/game/fishing";
+import { publicImageUrl } from "@/lib/game/storage";
 import { fishFightAction, fishHookAction } from "../actions";
+
+/** 仮のウキの絵（画像が設定されていないとき） */
+function DefaultBobber() {
+  return (
+    <svg width="28" height="44" viewBox="0 0 28 44" aria-hidden className="-translate-y-1/2">
+      <line x1="14" y1="0" x2="14" y2="10" stroke="#334155" strokeWidth="1.5" />
+      <ellipse cx="14" cy="20" rx="9" ry="11" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1.5" />
+      <rect x="5" y="20" width="18" height="11" fill="#f8fafc" />
+      <ellipse cx="14" cy="20" rx="9" ry="11" fill="none" stroke="#7f1d1d" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/** 釣りの画面の画像（管理画面の「釣りの画像」。なければ仮の絵） */
+export function FishingScene({
+  icons,
+  sunk,
+  bite,
+  shaking = false,
+  children,
+}: {
+  icons: Record<string, string | null>;
+  /** ウキが沈んでいる（アタリ・ファイト中） */
+  sunk: boolean;
+  /** 「！」を出す */
+  bite: boolean;
+  shaking?: boolean;
+  children?: React.ReactNode;
+}) {
+  const water = publicImageUrl(icons.fishing_water ?? null);
+  const bobber = publicImageUrl(icons.fishing_bobber ?? null);
+  const bobberBite = publicImageUrl(icons.fishing_bobber_bite ?? null);
+  const mark = publicImageUrl(icons.fishing_mark ?? null);
+  // 沈んだウキの画像があれば差し替え（そのときは下にずらさない）。なければふだんのウキを沈める
+  const swapped = sunk && !!bobberBite;
+  const bobberUrl = swapped ? bobberBite : bobber;
+  return (
+    <div
+      className={`relative h-36 overflow-hidden rounded-lg ${water ? "bg-cover bg-center" : "bg-gradient-to-b from-sky-200 to-sky-500 dark:from-sky-800 dark:to-sky-950"}`}
+      style={water ? { backgroundImage: `url(${water})` } : undefined}
+    >
+      {!water && <div className="absolute inset-x-0 top-[55%] h-px bg-white/60" />}
+      <div
+        className={`absolute left-1/2 top-[55%] -translate-x-1/2 transition-transform duration-150 ${sunk ? (swapped ? "" : "translate-y-3") : "fishing-bob"} ${shaking ? "fishing-shake" : ""}`}
+      >
+        {bobberUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={bobberUrl} alt="" className="pointer-events-none h-14 w-14 -translate-y-1/2 object-contain" />
+        ) : (
+          <DefaultBobber />
+        )}
+      </div>
+      {bite &&
+        (mark ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={mark} alt="！" className="fx-pop-in pointer-events-none absolute left-1/2 top-1 h-14 w-14 -translate-x-1/2 object-contain" />
+        ) : (
+          <p className="fx-pop-in absolute left-1/2 top-2 -translate-x-1/2 text-5xl font-black text-red-600 drop-shadow">！</p>
+        ))}
+      {children}
+    </div>
+  );
+}
 
 type FishingEvent = Extract<StepEvent, { type: "fishing" }>;
 type Phase = "wait" | "bite" | "sending" | "fight" | "done";
@@ -43,6 +108,7 @@ export function FishingGame({
   onError: (message: string) => void;
 }) {
   const t = useText();
+  const icons = useStatusIcons();
   const level = FISH_LEVELS[event.difficulty];
   const [phase, setPhase] = useState<Phase>("wait");
   const [message, setMessage] = useState<string | null>(null);
@@ -169,25 +235,13 @@ export function FishingGame({
       </div>
 
       {/* 水面とウキ */}
-      <div className="relative h-36 overflow-hidden rounded-lg bg-gradient-to-b from-sky-200 to-sky-500 dark:from-sky-800 dark:to-sky-950">
-        <div className="absolute inset-x-0 top-[55%] h-px bg-white/60" />
-        <div
-          className={`absolute left-1/2 top-[55%] -translate-x-1/2 transition-transform duration-150 ${sunk ? "translate-y-3" : "fishing-bob"} ${shaking ? "fishing-shake" : ""}`}
-        >
-          <svg width="28" height="44" viewBox="0 0 28 44" aria-hidden className="-translate-y-1/2">
-            <line x1="14" y1="0" x2="14" y2="10" stroke="#334155" strokeWidth="1.5" />
-            <ellipse cx="14" cy="20" rx="9" ry="11" fill="#ef4444" stroke="#7f1d1d" strokeWidth="1.5" />
-            <rect x="5" y="20" width="18" height="11" fill="#f8fafc" />
-            <ellipse cx="14" cy="20" rx="9" ry="11" fill="none" stroke="#7f1d1d" strokeWidth="1.5" />
-          </svg>
-        </div>
-        {phase === "bite" && <p className="fx-pop-in absolute left-1/2 top-2 -translate-x-1/2 text-5xl font-black text-red-600 drop-shadow">！</p>}
+      <FishingScene icons={icons} sunk={sunk} bite={phase === "bite"} shaking={shaking}>
         {warn && <p className="absolute right-3 top-2 animate-pulse text-xl font-black text-red-600 drop-shadow">{t("fishing.warn")}</p>}
         {phase === "wait" && <p className="absolute bottom-2 left-3 text-sm text-white drop-shadow">{t("fishing.wait")}</p>}
         {message && (
           <p className="fx-pop-in absolute inset-x-3 bottom-2 rounded bg-black/60 px-3 py-2 text-center text-sm font-semibold text-white">{message}</p>
         )}
-      </div>
+      </FishingScene>
 
       {/* ファイトのゲージ */}
       {spec && fight && (
