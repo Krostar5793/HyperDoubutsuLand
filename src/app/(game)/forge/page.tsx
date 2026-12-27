@@ -15,7 +15,7 @@ function ForgeContent() {
     const [equipments, materials, owned, items, money, names] = await Promise.all([
       supabase.from("Equipments").select("id, name, description, image_path, growth_per_level, craft_cost, upgrade_cost, effects:Equipment_Effects(*)").order("id"),
       supabase.from("Equipment_Materials").select("equipment_id, purpose, quantity, item:Items(id, name)"),
-      supabase.from("Player_Equipments").select("id, plus, monster_id, equipment_id").eq("owner_id", user.id).order("obtained_at"),
+      supabase.from("Player_Equipments").select("id, plus, monster_id, equipment_id, monster:Player_Monsters(nickname, species:Monster_Species(name))").eq("owner_id", user.id).order("obtained_at"),
       supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", user.id),
       supabase.from("Player_Currencies").select("amount").eq("owner_id", user.id).eq("currency_code", "perica").maybeSingle(),
       loadPassiveNames(supabase),
@@ -38,7 +38,10 @@ function ForgeContent() {
       have: Object.fromEntries((items.data ?? []).map((i) => [i.item_id, i.quantity])),
       names,
       defs,
-      owned: (owned.data ?? []).map((o) => ({ id: o.id, plus: o.plus, equipped: o.monster_id !== null, equipmentId: o.equipment_id })),
+      owned: (owned.data ?? []).map((o) => ({ id: o.id, plus: o.plus, equipped: o.monster_id !== null,
+        wearer: o.monster_id ? (o.monster?.nickname ?? o.monster?.species?.name ?? "？") : null,
+        equipmentId: o.equipment_id,
+      })),
     };
   });
   return <Loaded state={state}>{(d) => <ForgeWorkshop data={d} />}</Loaded>;

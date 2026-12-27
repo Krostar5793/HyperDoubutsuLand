@@ -31,7 +31,7 @@ export type ShopData = {
       }
   )[];
   items: { id: number; name: string; imagePath: string | null; quantity: number; sellPrice: number | null }[];
-  equipments: { id: string; name: string; imagePath: string | null; plus: number; equipped: boolean; sellPrice: number | null }[];
+  equipments: { id: string; name: string; imagePath: string | null; plus: number; equipped: boolean; wearer: string | null; sellPrice: number | null }[];
 };
 
 export function ItemPicture({ path, name, size }: { path: string | null; name: string; size: number }) {
@@ -201,7 +201,7 @@ export function ShopCounter({ data }: { data: ShopData }) {
                       {price === null ? (
                         <span className="text-xs opacity-60">売れません</span>
                       ) : eq.equipped ? (
-                        <span className="text-xs opacity-60">身に着けているので売れません</span>
+                        <span className="text-xs opacity-60">{eq.wearer} が装備中なので売れません</span>
                       ) : (
                         <button
                           disabled={busy}

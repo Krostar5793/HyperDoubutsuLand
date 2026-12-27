@@ -26,7 +26,7 @@ export type ForgeData = {
   have: Record<number, number>;
   names: PassiveNames;
   defs: Def[];
-  owned: { id: string; plus: number; equipped: boolean; equipmentId: number }[];
+  owned: { id: string; plus: number; equipped: boolean; wearer: string | null; equipmentId: number }[];
 };
 
 const btn = "rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40";
@@ -143,7 +143,7 @@ export function ForgeWorkshop({ data }: { data: ForgeData }) {
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="font-semibold">
                     {equipmentName(d.name, o.plus)}
-                    {o.equipped && <span className="ml-2 text-xs font-normal opacity-70">装備中</span>}
+                    {o.equipped && <span className="ml-2 text-xs font-normal opacity-70">{o.wearer} が装備中</span>}
                   </p>
                   <p className="text-xs text-amber-700 dark:text-amber-300">
                     {describeEquipmentEffects(d.effects, o.plus, d.growth, data.names)}

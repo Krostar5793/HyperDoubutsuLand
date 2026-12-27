@@ -15,6 +15,8 @@ export type OwnedEquipment = {
   growth: number;
   imagePath: string | null;
   monsterId: string | null;
+  /** 身に着けているモンスターの名前（ニックネーム、なければ種族名） */
+  wearer: string | null;
   effects: PassiveRow[];
 };
 
@@ -75,7 +77,7 @@ export function EquipmentSection({ monsterId, owned, names }: { monsterId: strin
               {choices.map((e) => (
                 <option key={e.id} value={e.id}>
                   {equipmentName(e.name, e.plus)}
-                  {e.monsterId ? "（ほかのモンスターが装備中）" : ""}
+                  {e.monsterId ? `（${e.wearer} が装備中）` : ""}
                 </option>
               ))}
             </select>

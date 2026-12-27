@@ -22,7 +22,7 @@ function ShopContent() {
       supabase.from("Player_Items").select("quantity, item:Items(id, name, image_path, sell_price)").eq("owner_id", user.id).gt("quantity", 0).order("item_id"),
       supabase
         .from("Player_Equipments")
-        .select("id, plus, monster_id, equipment:Equipments(name, image_path, sell_price)")
+        .select("id, plus, monster_id, equipment:Equipments(name, image_path, sell_price), monster:Player_Monsters(nickname, species:Monster_Species(name))")
         .eq("owner_id", user.id)
         .order("obtained_at"),
       supabase.from("Player_Currencies").select("amount").eq("owner_id", user.id).eq("currency_code", "perica").maybeSingle(),
@@ -61,6 +61,7 @@ function ShopContent() {
                 imagePath: r.equipment.image_path,
                   plus: r.plus,
                 equipped: r.monster_id !== null,
+                wearer: r.monster_id ? (r.monster?.nickname ?? r.monster?.species?.name ?? "？") : null,
                 sellPrice: r.equipment.sell_price,
               },
             ]

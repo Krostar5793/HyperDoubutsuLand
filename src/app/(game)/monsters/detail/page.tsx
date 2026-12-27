@@ -118,7 +118,7 @@ function MonsterDetailContent() {
         loadSizeRules(supabase),
         supabase
           .from("Player_Equipments")
-          .select("id, plus, monster_id, equipment:Equipments(name, growth_per_level, image_path, effects:Equipment_Effects(*))")
+          .select("id, plus, monster_id, equipment:Equipments(name, growth_per_level, image_path, effects:Equipment_Effects(*)), monster:Player_Monsters(nickname, species:Monster_Species(name))")
           .eq("owner_id", user.id)
           .order("obtained_at"),
         parentIds.length ? supabase.from("Monster_Species").select("id, name, rank, image_path").in("id", parentIds) : Promise.resolve({ data: [] }),
@@ -140,6 +140,7 @@ function MonsterDetailContent() {
           growth: Number(e.equipment!.growth_per_level),
           imagePath: e.equipment!.image_path,
           monsterId: e.monster_id,
+          wearer: e.monster_id ? (e.monster?.nickname ?? e.monster?.species?.name ?? "？") : null,
           effects: [...(e.equipment!.effects ?? [])]
             .sort((a, b) => a.sort_order - b.sort_order)
             .map((x) => ({ ...x, skill_id: 0 }) as PassiveRow),
