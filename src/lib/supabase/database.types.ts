@@ -2624,6 +2624,9 @@ isOneToOne: false
 "save_game_texts":
 { Args: { "p_texts": Json }; Returns: undefined
                            },
+"save_help_pages":
+{ Args: { "p_pages": Json }; Returns: undefined
+                           },
 "save_house_settings":
 { Args: { "p_daycare_minutes": number,"p_daycare_slots": number,"p_hatchery_slots": number,"p_species_egg_image_path"?: string,"p_species_egg_minutes": number }; Returns: undefined
                            },

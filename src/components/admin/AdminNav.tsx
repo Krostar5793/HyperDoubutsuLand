@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /** 管理者用の画面のメニュー */
-export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "events" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" | "battle" | "blackMarket" | "images" | "elements" | "wikiEditors" }) {
+export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "events" | "skills" | "status" | "items" | "sizes" | "ranks" | "equipments" | "shop" | "fusion" | "skillTypes" | "scenes" | "arena" | "battle" | "blackMarket" | "images" | "elements" | "wikiEditors" | "help" }) {
   const items = [
     { key: "ui", href: "/admin/ui", label: "UIエディタ" },
     { key: "areas", href: "/admin/areas", label: "エリア" },
@@ -22,6 +22,7 @@ export function AdminNav({ current }: { current: "ui" | "species" | "areas" | "e
     { key: "ranks", href: "/admin/ranks", label: "ランク" },
     { key: "battle", href: "/admin/battle", label: "戦闘" },
     { key: "images", href: "/admin/images", label: "画像" },
+    { key: "help", href: "/admin/help", label: "ヘルプ" },
     { key: "wikiEditors", href: "/admin/wiki-editors", label: "攻略の編集者" },
   ] as const;
   return (
