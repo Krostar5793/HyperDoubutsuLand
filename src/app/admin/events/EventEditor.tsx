@@ -33,6 +33,18 @@ export type MissionDraft = RewardDraft & {
   item_id: number | null;
   target: number;
 };
+export type RaidRewardDraft = RewardDraft & { id?: number; kind: "shared" | "personal"; threshold: number };
+export type RaidDraft = {
+  id?: number;
+  area_id: number | null;
+  name: string;
+  hp: number;
+  /** 開始（日本時間の datetime-local。空ならイベントの開始と同時） */
+  starts: string;
+  damage_total?: number;
+  rewards: RaidRewardDraft[];
+};
+type AreaOption = Option & { kind: string; event_id: number | null; challenge_turns: number | null };
 type Draft = {
   id?: number;
   name: string;
@@ -47,6 +59,7 @@ type Draft = {
   item_ids: number[];
   exchanges: ExchangeDraft[];
   missions: MissionDraft[];
+  raids: RaidDraft[];
 };
 
 const input = "w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
@@ -122,7 +135,7 @@ function EventForm({
   onDone,
 }: {
   initial: Draft;
-  areas: (Option & { kind: string; event_id: number | null })[];
+  areas: AreaOption[];
   items: (Option & { event_id: number | null })[];
   equipments: Option[];
   species: Option[];
@@ -137,6 +150,8 @@ function EventForm({
   const toggle = (k: "area_ids" | "item_ids", id: number) => set(k, d[k].includes(id) ? d[k].filter((x) => x !== id) : [...d[k], id]);
   const setExchange = (i: number, v: ExchangeDraft) => set("exchanges", d.exchanges.map((x, j) => (j === i ? v : x)));
   const setMission = (i: number, v: MissionDraft) => set("missions", d.missions.map((x, j) => (j === i ? v : x)));
+  const setRaid = (i: number, v: RaidDraft) => set("raids", d.raids.map((x, j) => (j === i ? v : x)));
+  const challengeAreas = areas.filter((a) => a.challenge_turns != null);
   const move = <T,>(list: T[], i: number, dir: -1 | 1) => {
     const j = i + dir;
     if (j < 0 || j >= list.length) return list;
@@ -177,6 +192,17 @@ function EventForm({
       if ((m.metric === "clear" || m.metric === "win") && m.area_scope === "area" && !m.area_id) return `ミッション ${i + 1}: エリアを選んでください`;
       if (m.reward_kind !== "perica" && !m.reward_id) return `ミッション ${i + 1}: 報酬を選んでください`;
     }
+    for (const [i, r] of d.raids.entries()) {
+      if (!r.name.trim()) return `レイド ${i + 1}: ボスの名前を入れてください`;
+      if (!r.area_id) return `レイド ${i + 1}: エリアを選んでください`;
+      if (d.raids.some((x, j) => j !== i && x.area_id === r.area_id)) return `レイド ${i + 1}: 同じエリアを 2 つのレイドに使えません`;
+      if (r.starts && (fromJstInput(r.starts) < fromJstInput(d.starts) || fromJstInput(r.starts) >= fromJstInput(d.ends)))
+        return `レイド ${i + 1}: 開始はイベントの期間の中にしてください`;
+      for (const [k, w] of r.rewards.entries()) {
+        if (w.kind === "shared" && w.threshold > 100) return `レイド ${i + 1} のほうび ${k + 1}: みんなのほうびは 100% までにしてください`;
+        if (w.reward_kind !== "perica" && !w.reward_id) return `レイド ${i + 1} のほうび ${k + 1}: ほうびを選んでください`;
+      }
+    }
     return null;
   };
 
@@ -185,7 +211,9 @@ function EventForm({
     if (p) return setMessage({ text: p, error: true });
     setBusy(true);
     setMessage(null);
-    const { error } = await createClient().rpc("save_event", {
+    const supabase = createClient();
+    const raidAreas = d.raids.map((r) => r.area_id!);
+    const { data: eid, error } = await supabase.rpc("save_event", {
       p_event: {
         id: d.id ?? null,
         name: d.name,
@@ -196,14 +224,22 @@ function EventForm({
         starts_at: fromJstInput(d.starts),
         ends_at: fromJstInput(d.ends),
         sort_order: d.sort_order,
-        area_ids: d.area_ids,
+        area_ids: [...new Set([...d.area_ids, ...raidAreas])],
         item_ids: d.item_ids,
       },
       p_exchanges: d.exchanges as never,
       p_missions: d.missions as never,
     });
+    if (error) {
+      setBusy(false);
+      return setMessage({ text: error.message, error: true });
+    }
+    const raids = await supabase.rpc("save_event_raids", {
+      p_event_id: eid,
+      p_raids: d.raids.map((r) => ({ id: r.id, area_id: r.area_id, name: r.name, hp: r.hp, rewards: r.rewards, starts_at: r.starts ? fromJstInput(r.starts) : "" })) as never,
+    });
     setBusy(false);
-    if (error) return setMessage({ text: error.message, error: true });
+    if (raids.error) return setMessage({ text: `イベントは保存しましたが、レイドを保存できませんでした: ${raids.error.message}`, error: true });
     notifyChanged();
     onDone();
   };
@@ -446,6 +482,108 @@ function EventForm({
         </p>
       </section>
 
+      <section className="space-y-2">
+        <h3 className="font-bold">レイド（みんなで HP を削る巨大ボス）</h3>
+        {d.raids.map((r, i) => (
+          <div key={i} className="space-y-2 rounded border-2 border-purple-300 p-2 dark:border-purple-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={r.name} onChange={(e) => setRaid(i, { ...r, name: e.target.value })} placeholder="ボスの名前（表示用）" className={`${small} min-w-40 flex-1`} />
+              <span className="font-semibold">エリア</span>
+              <select value={r.area_id ?? ""} onChange={(e) => setRaid(i, { ...r, area_id: e.target.value ? Number(e.target.value) : null })} className={`${small} max-w-56`}>
+                <option value="">（ダメージチャレンジのエリア）</option>
+                {challengeAreas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}（{a.challenge_turns} ターン）
+                  </option>
+                ))}
+              </select>
+              <span className="ml-auto flex gap-1">
+                <button onClick={() => set("raids", move(d.raids, i, -1))} className="px-1">↑</button>
+                <button onClick={() => set("raids", move(d.raids, i, 1))} className="px-1">↓</button>
+                <button
+                  onClick={() => (!r.id || confirm(`レイド「${r.name}」を消しますか？（みんなのダメージの記録も消えます）`)) && set("raids", d.raids.filter((_, j) => j !== i))}
+                  className="px-1 text-red-600"
+                >
+                  ✕
+                </button>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">HP</span>
+              <NumberInput min={1} value={r.hp} onChange={(e) => setRaid(i, { ...r, hp: Math.max(1, Number(e.target.value) || 1) })} className={`${small} w-36`} />
+              <span className="font-semibold">開始（日本時間）</span>
+              <input type="datetime-local" value={r.starts} onChange={(e) => setRaid(i, { ...r, starts: e.target.value })} className={small} />
+              {r.starts && (
+                <button onClick={() => setRaid(i, { ...r, starts: "" })} className="text-xs underline">
+                  イベントと同時にする
+                </button>
+              )}
+              {!r.starts && <span className="text-xs opacity-60">空ならイベントの開始と同時</span>}
+              {r.id != null && (
+                <span className="ml-auto text-xs">
+                  いまの合計ダメージ {(r.damage_total ?? 0).toLocaleString()}
+                  <button
+                    onClick={async () => {
+                      if (!confirm(`レイド「${r.name}」の記録（みんなのダメージ・ほうびの受け取り）を消して、HP を満タンに戻しますか？`)) return;
+                      const { error } = await createClient().rpc("reset_event_raid", { p_raid_id: r.id! });
+                      if (error) return setMessage({ text: error.message, error: true });
+                      setRaid(i, { ...r, damage_total: 0 });
+                      setMessage({ text: `レイド「${r.name}」の記録を消しました` });
+                    }}
+                    className="ml-2 rounded border border-red-400 px-2 py-0.5 text-red-600"
+                  >
+                    記録を消す
+                  </button>
+                </span>
+              )}
+            </div>
+            <div className="space-y-1 pl-2">
+              {r.rewards.map((w, k) => (
+                <div key={k} className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={w.kind}
+                    onChange={(e) => setRaid(i, { ...r, rewards: r.rewards.map((x, j) => (j === k ? { ...w, kind: e.target.value as RaidRewardDraft["kind"] } : x)) })}
+                    className={small}
+                  >
+                    <option value="shared">みんなで HP を削ったら（%）</option>
+                    <option value="personal">自分の合計ダメージ</option>
+                  </select>
+                  <NumberInput
+                    min={1}
+                    max={w.kind === "shared" ? 100 : undefined}
+                    value={w.threshold}
+                    onChange={(e) => setRaid(i, { ...r, rewards: r.rewards.map((x, j) => (j === k ? { ...w, threshold: Math.max(1, Number(e.target.value) || 1) } : x)) })}
+                    className={`${small} w-28`}
+                  />
+                  <span>{w.kind === "shared" ? "%" : "以上"} →</span>
+                  <RewardFields value={w} onChange={(v) => setRaid(i, { ...r, rewards: r.rewards.map((x, j) => (j === k ? { ...w, ...v } : x)) })} lists={lists} />
+                  <button onClick={() => setRaid(i, { ...r, rewards: r.rewards.filter((_, j) => j !== k) })} className="ml-auto px-1 text-red-600">
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <button
+                onClick={() => setRaid(i, { ...r, rewards: [...r.rewards, { kind: "shared", threshold: 50, ...emptyReward() }] })}
+                className="rounded border border-black/20 px-2 py-0.5 text-xs dark:border-white/20"
+              >
+                ＋ ほうびを足す
+              </button>
+            </div>
+          </div>
+        ))}
+        <button
+          onClick={() => set("raids", [...d.raids, { area_id: null, name: "", hp: 1000000, starts: "", rewards: [] }])}
+          className="rounded border border-black/20 px-3 py-1 dark:border-white/20"
+        >
+          ＋ レイドを足す
+        </button>
+        <p className="text-xs opacity-60">
+          エリアはエリアエディタで「イベント探索」のダメージチャレンジ（ターン数あり）として作ってください（保存するとこのイベントの限定エリアになります）。
+          みんなが 1 回の挑戦で与えたダメージを合計して HP を削り、0 になったら討伐完了（それ以降は挑戦できません）。
+          みんなのほうびは、一度でも挑戦した人全員が受け取れます。ほうびはイベントの期間中に受け取ります。
+        </p>
+      </section>
+
       <div className="flex gap-3">
         <button onClick={save} disabled={busy} className="rounded bg-emerald-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
           イベントを保存
@@ -467,6 +605,7 @@ export function EventEditor({
   events,
   exchanges,
   missions,
+  raids,
   areas,
   items,
   equipments,
@@ -476,7 +615,8 @@ export function EventEditor({
   events: EventRow[];
   exchanges: (ExchangeDraft & { event_id: number })[];
   missions: (MissionDraft & { event_id: number })[];
-  areas: (Option & { kind: string; event_id: number | null })[];
+  raids: (Omit<RaidDraft, "starts"> & { event_id: number; starts_at: string | null })[];
+  areas: AreaOption[];
   items: (Option & { event_id: number | null })[];
   equipments: Option[];
   species: Option[];
@@ -499,6 +639,9 @@ export function EventEditor({
           item_ids: items.filter((a) => a.event_id === e.id).map((a) => a.id),
           exchanges: exchanges.filter((x) => x.event_id === e.id),
           missions: missions.filter((x) => x.event_id === e.id),
+          raids: raids
+            .filter((x) => x.event_id === e.id)
+            .map((x) => ({ id: x.id, area_id: x.area_id, name: x.name, hp: x.hp, damage_total: x.damage_total, rewards: x.rewards, starts: x.starts_at ? toJstInput(x.starts_at) : "" })),
         }
       : {
           name: "",
@@ -513,6 +656,7 @@ export function EventEditor({
           item_ids: [],
           exchanges: [],
           missions: [],
+          raids: [],
         };
   const status = (e: EventRow) => {
     const now = Date.now();
@@ -545,7 +689,8 @@ export function EventEditor({
             <span className="opacity-70">{formatPeriod(e)}（日本時間）</span>
             <span className="ml-auto text-xs opacity-60">
               エリア {areas.filter((a) => a.event_id === e.id).length} / アイテム {items.filter((a) => a.event_id === e.id).length} / 交換{" "}
-              {exchanges.filter((x) => x.event_id === e.id).length} / ミッション {missions.filter((x) => x.event_id === e.id).length}
+              {exchanges.filter((x) => x.event_id === e.id).length} / ミッション {missions.filter((x) => x.event_id === e.id).length} / レイド{" "}
+              {raids.filter((x) => x.event_id === e.id).length}
             </span>
           </button>
         ),

@@ -79,16 +79,40 @@ export function describeReward(r: Reward, names: RewardNames): string {
 }
 
 /** ミッション */
-export type MissionMetric = "clear" | "win" | "gain_item" | "exchange";
+export type MissionMetric = "clear" | "win" | "gain_item" | "exchange" | "raid_damage";
 export type AreaScope = "any" | "event" | "area";
 export const MISSION_METRICS: Record<MissionMetric, string> = {
   clear: "探索をクリアする（回）",
   win: "戦闘に勝つ（回。ボスを含む）",
   gain_item: "アイテムを手に入れる（個）",
   exchange: "特別交換をする（回）",
+  raid_damage: "レイドでダメージを与える（合計）",
 };
 export const AREA_SCOPES: Record<AreaScope, string> = {
   event: "このイベントのエリア",
   any: "どのエリアでも",
   area: "エリアを指定",
 };
+
+/** レイド（共有 HP。Event_Raids） */
+export type RaidRow = {
+  id: number;
+  event_id: number;
+  area_id: number;
+  name: string;
+  hp: number;
+  starts_at: string | null;
+  damage_total: number;
+  defeated_at: string | null;
+};
+export const RAID_COLUMNS = "id, event_id, area_id, name, hp, starts_at, damage_total, defeated_at";
+
+/** レイドの状態: 始まる前 / 挑戦できる / 倒された */
+export type RaidStatus = "before" | "open" | "defeated";
+export function raidStatus(r: Pick<RaidRow, "starts_at" | "defeated_at">, now = Date.now()): RaidStatus {
+  if (r.defeated_at) return "defeated";
+  if (r.starts_at && Date.parse(r.starts_at) > now) return "before";
+  return "open";
+}
+/** 残り HP（0 未満にはしない） */
+export const raidHpLeft = (r: Pick<RaidRow, "hp" | "damage_total">) => Math.max(0, r.hp - r.damage_total);

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
-import { eventPath, formatJst, isEventOpen, timeLeft } from "@/lib/game/events";
+import { eventPath, formatJst, isEventOpen, raidHpLeft, raidStatus, timeLeft } from "@/lib/game/events";
 import { WEEKDAY_NAMES, formatWeekdays, isWeekdayQuest, gameWeekday, openToday } from "@/lib/game/weekdays";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { expeditionPath } from "./actions";
@@ -42,7 +42,7 @@ function ExplorePageContent() {
       supabase
         .from("Areas")
         .select(
-          "id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, challenge_turns, event_id, event:Events(id, name, starts_at, ends_at), squares:Area_Squares(count)",
+          "id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, challenge_turns, event_id, event:Events(id, name, starts_at, ends_at), raid:Event_Raids(id, name, hp, starts_at, damage_total, defeated_at), squares:Area_Squares(count)",
         )
         .eq("is_active", true)
         .eq("is_tutorial", false)
@@ -138,6 +138,7 @@ type AreaRow = {
   challenge_turns: number | null;
   event_id: number | null;
   event: { id: number; name: string; starts_at: string; ends_at: string } | null;
+  raid: { id: number; name: string; hp: number; starts_at: string | null; damage_total: number; defeated_at: string | null } | null;
   squares: { count: number }[] | null;
 };
 type ListProps = { areas: AreaRow[]; cleared: Set<number>; active: boolean; tickets: number };
@@ -262,6 +263,7 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                   <span className="ml-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white">ダメージチャレンジ</span>
                 )}
                 {a.event && <span className="ml-1 rounded-full bg-rose-500 px-2 py-0.5 text-xs font-semibold text-white">期間限定</span>}
+                {a.raid && <span className="ml-1 rounded-full bg-purple-600 px-2 py-0.5 text-xs font-semibold text-white">レイド</span>}
                 {cleared.has(a.id) && <span className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">クリア済み</span>}
                 <h2 className="mt-1 text-lg font-bold">{a.name}</h2>
                 {a.description && <p className="mt-1 text-sm opacity-80">{a.description}</p>}
@@ -270,6 +272,19 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                   {a.challenge_turns != null ? `ボスに ${a.challenge_turns} ターンで与えたダメージを競う` : "ボス"} / クリア報酬{" "}
                   {a.clear_amount.toLocaleString()} P
                 </p>
+                {a.raid && (
+                  <div className="mt-2 max-w-sm">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-semibold">{a.raid.name} の HP（みんなで削る）</span>
+                      <span className="tabular-nums">
+                        {raidHpLeft(a.raid).toLocaleString()} / {Number(a.raid.hp).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-2.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+                      <div className="h-full bg-gradient-to-r from-rose-500 to-purple-600" style={{ width: `${(raidHpLeft(a.raid) / a.raid.hp) * 100}%` }} />
+                    </div>
+                  </div>
+                )}
                 {a.challenge_turns != null && (
                   <Link href={`/explore/ranking?area=${a.id}`} className="mt-1 inline-block text-sm font-semibold text-rose-700 underline dark:text-rose-300">
                     ランキングを見る →
@@ -282,7 +297,11 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                   挑戦できます
                 </span>
               ) : (
-                !active && (
+                a.raid && raidStatus(a.raid) !== "open" ? (
+                  <span className="shrink-0 text-right text-sm font-semibold">
+                    {raidStatus(a.raid) === "defeated" ? "討伐完了！" : `${formatJst(a.raid.starts_at!)} に開始`}
+                  </span>
+                ) : !active && (
                   <div className="flex flex-col items-end gap-2">
                     <StartButton areaId={a.id} />
                     {cleared.has(a.id) && a.challenge_turns == null && <SkipButton areaId={a.id} areaName={a.name} tickets={tickets} />}

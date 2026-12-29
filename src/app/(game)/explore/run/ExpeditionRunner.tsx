@@ -34,7 +34,15 @@ type Names = {
   currencies: Record<string, string>;
 };
 /** ダメージチャレンジの記録の結果（record_challenge_score） */
-type ChallengeResult = { damage: number; best: number; improved: boolean; previous: number | null; rank: number };
+type ChallengeResult = {
+  damage: number;
+  best: number;
+  improved: boolean;
+  previous: number | null;
+  rank: number;
+  /** レイドのエリアなら、レイドに足したあとの状態 */
+  raid?: { id: number; event_id: number; name: string; hp: number; total: number; mine: number; rank: number; defeated: boolean };
+};
 
 type BattleSummary = {
   outcome: "won" | "lost" | "fled";
@@ -646,6 +654,27 @@ function ChallengeSummary({ result, areaId }: { result: ChallengeResult; areaId:
         )}
         <span className="ml-2">いま {result.rank} 位</span>
       </p>
+      {result.raid && (
+        <div className="mt-2 space-y-1 border-t border-amber-400/60 pt-2">
+          <p className="text-sm font-bold">
+            レイド「{result.raid.name}」に {result.damage.toLocaleString()} ダメージ！
+            {result.raid.defeated && <span className="ml-1 text-rose-600 dark:text-rose-300">討伐完了！</span>}
+          </p>
+          <div className="h-3 overflow-hidden rounded-full bg-black/10 dark:bg-white/15">
+            <div
+              className="h-full bg-gradient-to-r from-rose-500 to-purple-600"
+              style={{ width: `${(Math.max(0, result.raid.hp - result.raid.total) / result.raid.hp) * 100}%` }}
+            />
+          </div>
+          <p className="text-xs tabular-nums">
+            ボスの残り HP {Math.max(0, result.raid.hp - result.raid.total).toLocaleString()} / {result.raid.hp.toLocaleString()}
+            <span className="ml-2">あなたの合計 {result.raid.mine.toLocaleString()}（{result.raid.rank} 位）</span>
+          </p>
+          <Link href={`/event?id=${result.raid.event_id}`} className="inline-block text-sm font-semibold underline">
+            レイドのほうびを見る →
+          </Link>
+        </div>
+      )}
       {areaId && (
         <Link href={`/explore/ranking?area=${areaId}`} className="mt-1 inline-block text-sm font-semibold underline">
           ランキングを見る →

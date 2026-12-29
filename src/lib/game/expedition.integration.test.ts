@@ -443,6 +443,45 @@ run("探索と戦闘（結合テスト）", () => {
     // スキップはできない
     await expect(skipExpedition(db, userId, ch, { random: always })).rejects.toThrow("スキップできません");
   });
+  it("レイド: ダメージチャレンジで与えたダメージをみんなの合計に足し、HP が 0 になったら討伐完了で挑戦できなくなる", async () => {
+    const boss = (await db.from("Area_Bosses").select("species_id").eq("area_id", areaId).single()).data!.species_id;
+    const ch = (
+      await db.from("Areas").insert({ name: "レイドの的", kind: "event", clear_amount: 10, challenge_turns: 2 }).select("id").single()
+    ).data!.id;
+    ok(await db.from("Area_Bosses").insert({ area_id: ch, slot: 1, species_id: boss, level: 1 }));
+    const ev = (
+      await db
+        .from("Events")
+        .insert({ name: "レイドのテスト", starts_at: new Date(Date.now() - 3600e3).toISOString(), ends_at: new Date(Date.now() + 86400e3).toISOString() })
+        .select("id")
+        .single()
+    ).data!.id;
+    ok(await db.from("Areas").update({ event_id: ev }).eq("id", ch));
+    const raid = (await db.from("Event_Raids").insert({ event_id: ev, area_id: ch, name: "大ボス", hp: 1 }).select("id").single()).data!.id;
+    try {
+      const always = () => 0.5;
+      // 始まる前は挑戦できない
+      ok(await db.from("Event_Raids").update({ starts_at: new Date(Date.now() + 3600e3).toISOString() }).eq("id", raid));
+      await expect(startExpedition(db, userId, ch)).rejects.toThrow("に始まります");
+      ok(await db.from("Event_Raids").update({ starts_at: null }).eq("id", raid));
+
+      const { expeditionId } = await startExpedition(db, userId, ch);
+      const r = await advanceExpedition(db, userId, expeditionId, { random: always });
+      const b = await fightToEnd(r.battleId!, always);
+      const dmg = b.state.challenge!.damage;
+      expect(dmg).toBeGreaterThan(0);
+      expect((b.details.challenge as { raid: unknown }).raid).toMatchObject({ id: raid, hp: 1, total: dmg, mine: dmg, rank: 1, defeated: true });
+      const row = (await db.from("Event_Raids").select("damage_total, defeated_at").eq("id", raid).single()).data!;
+      expect(Number(row.damage_total)).toBe(dmg);
+      expect(row.defeated_at).not.toBeNull();
+      expect((await db.from("Raid_Contributions").select("damage, runs").eq("raid_id", raid).eq("owner_id", userId).single()).data).toMatchObject({ runs: 1 });
+      // 倒されたあとは挑戦できない
+      await expect(startExpedition(db, userId, ch)).rejects.toThrow("もう倒されました");
+    } finally {
+      await db.from("Events").delete().eq("id", ev);
+      await db.from("Areas").delete().eq("id", ch);
+    }
+  });
 
   it("選択イベント: 道を見せて選ぶまで進まない。選んだ道で採取・特別な宝箱・モンスターハウス（勝つと特別な宝箱）が起き、スキップではランダムに選ぶ", async () => {
     ok(await db.from("Expeditions").update({ status: "abandoned", battle_id: null }).eq("owner_id", userId).eq("status", "exploring"));

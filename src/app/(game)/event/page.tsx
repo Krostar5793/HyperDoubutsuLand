@@ -7,12 +7,14 @@ import { GameScreen } from "@/components/stage/GameScreen";
 import { WikiMarkdown } from "@/components/wiki/WikiMarkdown";
 import {
   EVENT_COLUMNS,
+  RAID_COLUMNS,
   formatPeriod,
   isEventOpen,
   timeLeft,
   type AreaScope,
   type EventRow,
   type MissionMetric,
+  type RaidRow,
   type Reward,
   type RewardNames,
 } from "@/lib/game/events";
@@ -21,6 +23,7 @@ import { gameDay } from "@/lib/game/weekdays";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { EventExchange, type ExchangeRow } from "./EventExchange";
 import { EventMissions, type MissionRow } from "./EventMissions";
+import { EventRaid, type RaidRankRow, type RaidRewardRow, type RaidView } from "./EventRaid";
 
 const PERIOD_DAY = "2000-01-01";
 
@@ -31,7 +34,7 @@ function EventContent() {
     const { data: ev, error } = await supabase.from("Events").select(EVENT_COLUMNS).eq("id", id).maybeSingle();
     if (error) throw new Error(error.message);
     if (!ev || !isEventOpen(ev as EventRow)) return null;
-    const [areas, items, exchanges, missions, myExchanges, myMissions] = await Promise.all([
+    const [areas, items, exchanges, missions, myExchanges, myMissions, raids, active] = await Promise.all([
       supabase.from("Areas").select("id, name, description").eq("event_id", id).eq("is_active", true).order("sort_order").order("id"),
       supabase.from("Items").select("id, name, image_path").eq("event_id", id).order("id"),
       supabase
@@ -46,10 +49,47 @@ function EventContent() {
         .order("sort_order"),
       supabase.from("Player_Event_Exchanges").select("exchange_id, count").eq("owner_id", user.id),
       supabase.from("Player_Event_Missions").select("mission_id, day, progress, claimed_at").eq("owner_id", user.id).in("day", [PERIOD_DAY, gameDay()]),
+      supabase.from("Event_Raids").select(`${RAID_COLUMNS}, area:Areas(challenge_turns)`).eq("event_id", id).order("sort_order"),
+      supabase.from("Expeditions").select("id").eq("owner_id", user.id).eq("status", "exploring").limit(1),
     ]);
-    for (const r of [areas, items, exchanges, missions]) if (r.error) throw new Error(r.error.message);
+    for (const r of [areas, items, exchanges, missions, raids]) if (r.error) throw new Error(r.error.message);
+    // レイド: ほうび・自分の記録・受け取り済み・ランキング
+    const raidIds = (raids.data ?? []).map((r) => r.id);
+    const [raidRewards, myRaid, ranking] = await Promise.all([
+      raidIds.length
+        ? supabase
+            .from("Raid_Rewards")
+            .select("id, raid_id, kind, threshold, reward_kind, reward_id, reward_quantity, reward_level")
+            .in("raid_id", raidIds)
+            .order("sort_order")
+        : Promise.resolve({ data: [] as never[], error: null }),
+      raidIds.length ? supabase.from("Raid_Contributions").select("raid_id, damage, runs").eq("owner_id", user.id).in("raid_id", raidIds) : Promise.resolve({ data: [] as never[] }),
+      Promise.all(raidIds.map((rid) => supabase.rpc("raid_ranking", { p_raid_id: rid, p_limit: 10 }))),
+    ]);
+    if (raidRewards.error) throw new Error(raidRewards.error.message);
+    const rewardIds = (raidRewards.data ?? []).map((w) => w.id);
+    const claims = rewardIds.length
+      ? await supabase.from("Player_Raid_Claims").select("reward_id").eq("owner_id", user.id).in("reward_id", rewardIds)
+      : { data: [] as { reward_id: number }[] };
+    const claimed = new Set((claims.data ?? []).map((c) => c.reward_id));
+    const raidViews = (raids.data ?? []).map((r, i): RaidView => {
+      const mine = (myRaid.data ?? []).find((c) => c.raid_id === r.id);
+      return {
+        ...(r as unknown as RaidRow),
+        hp: Number(r.hp),
+        damage_total: Number(r.damage_total),
+        turns: (r.area as { challenge_turns: number | null } | null)?.challenge_turns ?? null,
+        mine: Number(mine?.damage ?? 0),
+        runs: mine?.runs ?? 0,
+        rewards: (raidRewards.data ?? [])
+          .filter((w) => w.raid_id === r.id)
+          .map((w) => ({ ...(w as unknown as RaidRewardRow), threshold: Number(w.threshold), claimed: claimed.has(w.id) })),
+        ranking: ((ranking[i]?.data ?? []) as RaidRankRow[]),
+      };
+    });
+    const raidAreaIds = new Set(raidViews.map((r) => r.area_id));
     // 報酬・交換に出てくるものの名前と、持っている数
-    const rewards = [...(exchanges.data ?? []), ...(missions.data ?? [])] as Reward[];
+    const rewards = [...(exchanges.data ?? []), ...(missions.data ?? []), ...(raidRewards.data ?? [])] as Reward[];
     const ids = (kind: Reward["reward_kind"]) => [...new Set(rewards.filter((r) => r.reward_kind === kind && r.reward_id).map((r) => r.reward_id!))];
     const itemIds = [...new Set([...ids("item"), ...(exchanges.data ?? []).map((x) => x.cost_item_id), ...(items.data ?? []).map((i) => i.id)])];
     const [itemNames, equipNames, speciesNames, have] = await Promise.all([
@@ -68,7 +108,9 @@ function EventContent() {
     const progress = new Map((myMissions.data ?? []).map((r) => [`${r.mission_id}:${r.day}`, r]));
     return {
       ev: ev as EventRow,
-      areas: areas.data ?? [],
+      areas: (areas.data ?? []).filter((a) => !raidAreaIds.has(a.id)),
+      raids: raidViews,
+      busyExpedition: (active.data ?? []).length > 0,
       items: items.data ?? [],
       names,
       itemImages: Object.fromEntries((itemNames.data ?? []).map((r) => [r.id, r.image_path])) as Record<number, string | null>,
@@ -122,6 +164,16 @@ function EventContent() {
             {d.ev.description && (
               <section className="rounded-xl bg-black/5 p-4 text-sm dark:bg-white/10">
                 <WikiMarkdown body={d.ev.description} />
+              </section>
+            )}
+
+            {d.raids.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="text-lg font-bold">レイド</h2>
+                {d.busyExpedition && <p className="text-xs opacity-70">探索中は挑戦できません（いまの探索を終えてから挑戦してください）。</p>}
+                {d.raids.map((r) => (
+                  <EventRaid key={r.id} raid={r} names={d.names} busyExpedition={d.busyExpedition} />
+                ))}
               </section>
             )}
 

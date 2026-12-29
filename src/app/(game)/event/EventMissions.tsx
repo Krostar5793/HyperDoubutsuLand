@@ -31,6 +31,8 @@ function conditionText(m: MissionRow, names: RewardNames): string {
       return `${names.items[m.item_id ?? 0] ?? "アイテム"} を ${m.target.toLocaleString()} 個手に入れる`;
     case "exchange":
       return `特別交換を ${m.target.toLocaleString()} 回する`;
+    case "raid_damage":
+      return `レイドでダメージを合計 ${m.target.toLocaleString()} 与える`;
   }
 }
 

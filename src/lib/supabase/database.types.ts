@@ -879,6 +879,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Event_Raids": {
+                  Row: {
+                    "area_id": number,"damage_total": number,"defeated_at": string | null,"event_id": number,"hp": number,"id": number,"name": string,"sort_order": number,"starts_at": string | null,"raid_open": boolean | null
+                  }
+                  ComputedFields: "raid_open"
+                  Insert: {
+                    "area_id": number,"damage_total"?: number,"defeated_at"?: string | null,"event_id": number,"hp": number,"id"?: never,"name": string,"sort_order"?: number,"starts_at"?: string | null
+                  }
+                  Update: {
+                    "area_id"?: number,"damage_total"?: number,"defeated_at"?: string | null,"event_id"?: number,"hp"?: number,"id"?: never,"name"?: string,"sort_order"?: number,"starts_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Event_Raids_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: true
+      referencedRelation: "Areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Event_Raids_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "Events"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Events": {
                   Row: {
                     "banner_path": string | null,"created_at": string,"description": string,"ends_at": string,"id": number,"name": string,"sort_order": number,"starts_at": string,"summary": string,"wiki_page_id": number | null
@@ -1533,6 +1559,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Raid_Claims": {
+                  Row: {
+                    "claimed_at": string,"owner_id": string,"reward_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "claimed_at"?: string,"owner_id": string,"reward_id": number
+                  }
+                  Update: {
+                    "claimed_at"?: string,"owner_id"?: string,"reward_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Raid_Claims_reward_id_fkey"
+      columns: ["reward_id"]
+isOneToOne: false
+      referencedRelation: "Raid_Rewards"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Scene_Views": {
                   Row: {
                     "owner_id": string,"scene_id": number,"seen_at": string
@@ -1570,6 +1616,52 @@ isOneToOne: false
       columns: ["dish_item_id"]
 isOneToOne: false
       referencedRelation: "Items"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Raid_Contributions": {
+                  Row: {
+                    "damage": number,"owner_id": string,"raid_id": number,"runs": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "damage"?: number,"owner_id": string,"raid_id": number,"runs"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "damage"?: number,"owner_id"?: string,"raid_id"?: number,"runs"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Raid_Contributions_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Raid_Contributions_raid_id_fkey"
+      columns: ["raid_id"]
+isOneToOne: false
+      referencedRelation: "Event_Raids"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Raid_Rewards": {
+                  Row: {
+                    "id": number,"kind": string,"raid_id": number,"reward_id": number | null,"reward_kind": string,"reward_level": number | null,"reward_quantity": number,"sort_order": number,"threshold": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: never,"kind": string,"raid_id": number,"reward_id"?: number | null,"reward_kind": string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number,"threshold": number
+                  }
+                  Update: {
+                    "id"?: never,"kind"?: string,"raid_id"?: number,"reward_id"?: number | null,"reward_kind"?: string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number,"threshold"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Raid_Rewards_raid_id_fkey"
+      columns: ["raid_id"]
+isOneToOne: false
+      referencedRelation: "Event_Raids"
       referencedColumns: ["id"]
     }
                   ]
@@ -2271,6 +2363,9 @@ isOneToOne: false
 "claim_event_mission":
 { Args: { "p_mission_id": number }; Returns: undefined
                            },
+"claim_raid_reward":
+{ Args: { "p_reward_id": number }; Returns: undefined
+                           },
 "cleared_area_ids":
 { Args: Record<PropertyKey, never>; Returns: number[]
                            },
@@ -2449,6 +2544,14 @@ isOneToOne: false
 "plant_seed":
 { Args: { "p_seed_item_id": number,"p_slot": number }; Returns: string
                            },
+"raid_open":
+{ Args: { "r": Omit<Database["public"]['Tables']["Event_Raids"]['Row'], Database["public"]['Tables']["Event_Raids"]['ComputedFields']> }; Returns: boolean
+                           },
+"raid_ranking":
+{ Args: { "p_limit"?: number,"p_raid_id": number }; Returns: {
+              "damage": number,"is_me": boolean,"name": string,"rank": number,"runs": number
+            }[]
+                           },
 "rank_exp_rate":
 { Args: { "p_rank": string }; Returns: number
                            },
@@ -2466,6 +2569,9 @@ isOneToOne: false
                            },
 "reset_challenge_scores":
 { Args: { "p_area_id": number }; Returns: number
+                           },
+"reset_event_raid":
+{ Args: { "p_raid_id": number }; Returns: undefined
                            },
 "reset_ui_layout":
 { Args: { "p_screen_key": string }; Returns: undefined
@@ -2508,6 +2614,9 @@ isOneToOne: false
                            },
 "save_event":
 { Args: { "p_event": Json,"p_exchanges": Json,"p_missions": Json }; Returns: number
+                           },
+"save_event_raids":
+{ Args: { "p_event_id": number,"p_raids": Json }; Returns: undefined
                            },
 "save_fusion_recipes":
 { Args: { "p_quad"?: Json,"p_recipes": Json,"p_selectable": Json }; Returns: undefined
