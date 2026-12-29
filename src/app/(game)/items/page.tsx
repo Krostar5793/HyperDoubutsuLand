@@ -31,7 +31,7 @@ function ItemsPageContent() {
       supabase
         .from("Player_Items")
         .select(
-          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_level, egg_species_id, egg_hatch_minutes, learn_skill_id, egg_species:Monster_Species!Items_egg_species_id_fkey(name), learn_skill:Skills!Items_learn_skill_id_fkey(name))",
+          "quantity, item:Items(id, name, description, image_path, usable_in_field, usable_in_battle, usable_in_explore, effect_type, effect_value, effect_mode, effect_target, effect_stat, effect_stages, effect_turns, dish_recruit_percent, seed_grow_minutes, seed_min_quantity, seed_max_quantity, seed_return_min, seed_return_max, egg_rank, egg_level, egg_species_id, egg_hatch_minutes, learn_skill_id, event_id, event:Events(name), egg_species:Monster_Species!Items_egg_species_id_fkey(name), learn_skill:Skills!Items_learn_skill_id_fkey(name))",
         )
         .eq("owner_id", user.id)
         .gt("quantity", 0)
@@ -84,6 +84,11 @@ function ItemsPageContent() {
                         <div className="min-w-0 flex-1">
                           <div className="font-semibold">
                             {o.item.name} <span className="font-normal opacity-70">×{o.quantity}</span>
+                            {o.item.event_id != null && (
+                              <span className="ml-2 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                {o.item.event ? `${o.item.event.name} 限定` : "イベント限定"}
+                              </span>
+                            )}
                           </div>
                           {o.item.description && <div className="text-xs opacity-70">{o.item.description}</div>}
                           {o.item.effect_type !== "none" && <div className="text-xs opacity-80">効果: {describeItemEffect(o.item)}</div>}

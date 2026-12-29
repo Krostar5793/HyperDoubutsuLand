@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { EventBanners } from "@/components/EventBanners";
+import { eventPath, loadOpenEvents, type EventRow } from "@/lib/game/events";
 import {
   formatWikiDate,
   NO_CATEGORY,
@@ -15,6 +17,12 @@ export default function WikiIndex() {
   const [pages, setPages] = useState<WikiPage[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [events, setEvents] = useState<EventRow[]>([]);
+
+  // 開催中のイベントのバナー（読めなくても記事の一覧は出す）
+  useEffect(() => {
+    loadOpenEvents(supabase).then(setEvents, () => setEvents([]));
+  }, [supabase]);
 
   useEffect(() => {
     if (!ready) return;
@@ -46,6 +54,7 @@ export default function WikiIndex() {
 
   return (
     <div className="space-y-6">
+      <EventBanners events={events} hrefOf={(e) => (e.wiki_page_id ? `/wiki/article?id=${e.wiki_page_id}` : eventPath(e.id))} />
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}

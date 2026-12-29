@@ -1,0 +1,183 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { GameScreen } from "@/components/stage/GameScreen";
+import { WikiMarkdown } from "@/components/wiki/WikiMarkdown";
+import {
+  EVENT_COLUMNS,
+  formatPeriod,
+  isEventOpen,
+  timeLeft,
+  type AreaScope,
+  type EventRow,
+  type MissionMetric,
+  type Reward,
+  type RewardNames,
+} from "@/lib/game/events";
+import { publicImageUrl } from "@/lib/game/storage";
+import { gameDay } from "@/lib/game/weekdays";
+import { Loaded, useLoad, useSession } from "@/lib/session";
+import { EventExchange, type ExchangeRow } from "./EventExchange";
+import { EventMissions, type MissionRow } from "./EventMissions";
+
+const PERIOD_DAY = "2000-01-01";
+
+function EventContent() {
+  const { user } = useSession();
+  const id = Number(useSearchParams().get("id"));
+  const state = useLoad(async (supabase) => {
+    const { data: ev, error } = await supabase.from("Events").select(EVENT_COLUMNS).eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!ev || !isEventOpen(ev as EventRow)) return null;
+    const [areas, items, exchanges, missions, myExchanges, myMissions] = await Promise.all([
+      supabase.from("Areas").select("id, name, description").eq("event_id", id).eq("is_active", true).order("sort_order").order("id"),
+      supabase.from("Items").select("id, name, image_path").eq("event_id", id).order("id"),
+      supabase
+        .from("Event_Exchanges")
+        .select("id, cost_item_id, cost_quantity, reward_kind, reward_id, reward_quantity, reward_level, limit_per_player")
+        .eq("event_id", id)
+        .order("sort_order"),
+      supabase
+        .from("Event_Missions")
+        .select("id, kind, title, metric, area_scope, area_id, item_id, target, reward_kind, reward_id, reward_quantity, reward_level")
+        .eq("event_id", id)
+        .order("sort_order"),
+      supabase.from("Player_Event_Exchanges").select("exchange_id, count").eq("owner_id", user.id),
+      supabase.from("Player_Event_Missions").select("mission_id, day, progress, claimed_at").eq("owner_id", user.id).in("day", [PERIOD_DAY, gameDay()]),
+    ]);
+    for (const r of [areas, items, exchanges, missions]) if (r.error) throw new Error(r.error.message);
+    // 報酬・交換に出てくるものの名前と、持っている数
+    const rewards = [...(exchanges.data ?? []), ...(missions.data ?? [])] as Reward[];
+    const ids = (kind: Reward["reward_kind"]) => [...new Set(rewards.filter((r) => r.reward_kind === kind && r.reward_id).map((r) => r.reward_id!))];
+    const itemIds = [...new Set([...ids("item"), ...(exchanges.data ?? []).map((x) => x.cost_item_id), ...(items.data ?? []).map((i) => i.id)])];
+    const [itemNames, equipNames, speciesNames, have] = await Promise.all([
+      itemIds.length ? supabase.from("Items").select("id, name, image_path").in("id", itemIds) : Promise.resolve({ data: [] }),
+      ids("equipment").length ? supabase.from("Equipments").select("id, name").in("id", ids("equipment")) : Promise.resolve({ data: [] }),
+      ids("monster").length ? supabase.from("Monster_Species").select("id, name").in("id", ids("monster")) : Promise.resolve({ data: [] }),
+      itemIds.length ? supabase.from("Player_Items").select("item_id, quantity").eq("owner_id", user.id).in("item_id", itemIds) : Promise.resolve({ data: [] }),
+    ]);
+    const names: RewardNames = {
+      items: Object.fromEntries((itemNames.data ?? []).map((r) => [r.id, r.name])),
+      equipments: Object.fromEntries((equipNames.data ?? []).map((r) => [r.id, r.name])),
+      species: Object.fromEntries((speciesNames.data ?? []).map((r) => [r.id, r.name])),
+    };
+    const areaNames = Object.fromEntries((areas.data ?? []).map((a) => [a.id, a.name]));
+    const used = new Map((myExchanges.data ?? []).map((r) => [r.exchange_id, r.count]));
+    const progress = new Map((myMissions.data ?? []).map((r) => [`${r.mission_id}:${r.day}`, r]));
+    return {
+      ev: ev as EventRow,
+      areas: areas.data ?? [],
+      items: items.data ?? [],
+      names,
+      itemImages: Object.fromEntries((itemNames.data ?? []).map((r) => [r.id, r.image_path])) as Record<number, string | null>,
+      have: Object.fromEntries((have.data ?? []).map((r) => [r.item_id, r.quantity])) as Record<number, number>,
+      exchanges: (exchanges.data ?? []).map((x): ExchangeRow => ({ ...(x as ExchangeRow), used: used.get(x.id) ?? 0 })),
+      missions: (missions.data ?? []).map((m): MissionRow => {
+        const p = progress.get(`${m.id}:${m.kind === "daily" ? gameDay() : PERIOD_DAY}`);
+        return {
+          ...(m as unknown as Omit<MissionRow, "progress" | "claimed" | "metric" | "area_scope" | "areaName">),
+          metric: m.metric as MissionMetric,
+          area_scope: m.area_scope as AreaScope,
+          areaName: m.area_id ? (areaNames[m.area_id] ?? null) : null,
+          progress: Number(p?.progress ?? 0),
+          claimed: !!p?.claimed_at,
+        };
+      }),
+    };
+  });
+
+  return (
+    <Loaded state={state}>
+      {(d) =>
+        !d ? (
+          <div className="space-y-3">
+            <p className="opacity-70">このイベントは開催していません（期間が終わったか、まだ始まっていません）。</p>
+            <Link href="/" className="text-sm underline">
+              ← ホームへ
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <header className="space-y-2">
+              {publicImageUrl(d.ev.banner_path) && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={publicImageUrl(d.ev.banner_path)!} alt="" className="aspect-[4/1] w-full rounded-xl object-cover" />
+              )}
+              <h1 className="text-2xl font-bold">{d.ev.name}</h1>
+              <p className="text-sm">
+                <span className="mr-2 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">開催中</span>
+                {formatPeriod(d.ev)}（日本時間・{timeLeft(d.ev.ends_at)}）
+              </p>
+              {d.ev.wiki_page_id && (
+                <Link
+                  href={`/wiki/article?id=${d.ev.wiki_page_id}`}
+                  className="inline-block rounded-lg border-2 border-sky-500 px-3 py-1.5 text-sm font-semibold text-sky-800 dark:text-sky-200"
+                >
+                  📖 攻略記事を読む
+                </Link>
+              )}
+            </header>
+            {d.ev.description && (
+              <section className="rounded-xl bg-black/5 p-4 text-sm dark:bg-white/10">
+                <WikiMarkdown body={d.ev.description} />
+              </section>
+            )}
+
+            {d.areas.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="text-lg font-bold">限定エリア</h2>
+                <ul className="space-y-2">
+                  {d.areas.map((a) => (
+                    <li key={a.id} className="flex items-center justify-between gap-3 rounded-lg border-2 border-orange-300 p-3">
+                      <div>
+                        <div className="font-semibold">{a.name}</div>
+                        {a.description && <div className="text-xs opacity-70">{a.description}</div>}
+                      </div>
+                      <Link href="/explore?kind=event" className="shrink-0 rounded-lg bg-orange-500 px-3 py-1.5 text-sm font-semibold text-white">
+                        探索へ →
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {d.items.length > 0 && (
+              <section className="space-y-2">
+                <h2 className="text-lg font-bold">限定アイテム</h2>
+                <ul className="flex flex-wrap gap-2">
+                  {d.items.map((i) => (
+                    <li key={i.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-3 py-1.5 text-sm dark:border-white/15">
+                      {publicImageUrl(i.image_path) && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={publicImageUrl(i.image_path)!} alt="" className="h-6 w-6 object-contain" />
+                      )}
+                      {i.name}
+                      <span className="tabular-nums opacity-70">×{(d.have[i.id] ?? 0).toLocaleString()}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs opacity-60">限定アイテムは、イベントが終わっても持ったままです（特別交換はイベントの期間中だけです）。</p>
+              </section>
+            )}
+
+            {d.exchanges.length > 0 && <EventExchange rows={d.exchanges} names={d.names} have={d.have} itemImages={d.itemImages} />}
+            {d.missions.length > 0 && <EventMissions rows={d.missions} names={d.names} />}
+          </div>
+        )
+      }
+    </Loaded>
+  );
+}
+
+export default function EventPage() {
+  return (
+    <GameScreen screen="event">
+      <Suspense>
+        <EventContent />
+      </Suspense>
+    </GameScreen>
+  );
+}

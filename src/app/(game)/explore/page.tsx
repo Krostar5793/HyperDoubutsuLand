@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { GameScreen } from "@/components/stage/GameScreen";
+import { eventPath, formatJst, isEventOpen, timeLeft } from "@/lib/game/events";
 import { WEEKDAY_NAMES, formatWeekdays, isWeekdayQuest, gameWeekday, openToday } from "@/lib/game/weekdays";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { expeditionPath } from "./actions";
@@ -40,7 +41,9 @@ function ExplorePageContent() {
     const [{ data: areas, error }, { data: active }, { data: cleared }, { data: tickets }, { data: chapters }] = await Promise.all([
       supabase
         .from("Areas")
-        .select("id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, challenge_turns, squares:Area_Squares(count)")
+        .select(
+          "id, name, description, kind, clear_amount, clear_currency_code, chapter_id, weekdays, challenge_turns, event_id, event:Events(id, name, starts_at, ends_at), squares:Area_Squares(count)",
+        )
         .eq("is_active", true)
         .eq("is_tutorial", false)
         .order("sort_order")
@@ -53,7 +56,8 @@ function ExplorePageContent() {
     ]);
     if (error) throw new Error(error.message);
     return {
-      areas: areas ?? [],
+      // 限定エリアは、イベントの期間中だけ出す
+      areas: (areas ?? []).filter((a) => a.event_id == null || (a.event && isEventOpen(a.event))),
       chapters: chapters ?? [],
       active,
       cleared: new Set((cleared ?? []).map(Number)),
@@ -132,6 +136,8 @@ type AreaRow = {
   chapter_id: number | null;
   weekdays: number[] | null;
   challenge_turns: number | null;
+  event_id: number | null;
+  event: { id: number; name: string; starts_at: string; ends_at: string } | null;
   squares: { count: number }[] | null;
 };
 type ListProps = { areas: AreaRow[]; cleared: Set<number>; active: boolean; tickets: number };
@@ -175,14 +181,35 @@ function StoryList({ areas, chapters, ...rest }: ListProps & { chapters: { id: n
 }
 
 /** イベント探索: 今日の曜日クエスト → いつでも挑戦できるイベント → ほかの曜日のクエスト（暗く表示） */
-function EventList({ areas, ...rest }: ListProps) {
+function EventList({ areas: all, ...rest }: ListProps) {
   const today = gameWeekday();
+  // 期間限定イベントのエリアは、イベントごとにいちばん上へ
+  const limited = all.filter((a) => a.event);
+  const events = [...new Map(limited.map((a) => [a.event!.id, a.event!])).values()];
+  const areas = all.filter((a) => !a.event);
   const weekly = areas.filter((a) => isWeekdayQuest(a.weekdays));
   const todays = weekly.filter((a) => openToday(a.weekdays, today));
   const others = weekly.filter((a) => !openToday(a.weekdays, today));
   const always = areas.filter((a) => !isWeekdayQuest(a.weekdays));
   return (
     <div className="space-y-5">
+      {events.map((ev) => (
+        <section key={ev.id} className="space-y-2 rounded-xl border-2 border-rose-400 bg-rose-50/50 p-3 dark:bg-rose-950/30">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-bold">
+              <span className="mr-2 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">期間限定</span>
+              {ev.name}
+            </h2>
+            <Link href={eventPath(ev.id)} className="text-sm font-semibold text-rose-700 underline dark:text-rose-300">
+              イベントページへ →
+            </Link>
+          </div>
+          <p className="text-xs opacity-70">
+            {formatJst(ev.ends_at)} まで（日本時間・{timeLeft(ev.ends_at)}）
+          </p>
+          <AreaCards areas={limited.filter((a) => a.event!.id === ev.id)} {...rest} />
+        </section>
+      ))}
       {weekly.length > 0 && (
         <section className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -234,6 +261,7 @@ function AreaCards({ areas, cleared, active, tickets, locked = false }: ListProp
                 {a.challenge_turns != null && (
                   <span className="ml-1 rounded-full bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white">ダメージチャレンジ</span>
                 )}
+                {a.event && <span className="ml-1 rounded-full bg-rose-500 px-2 py-0.5 text-xs font-semibold text-white">期間限定</span>}
                 {cleared.has(a.id) && <span className="ml-1 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">クリア済み</span>}
                 <h2 className="mt-1 text-lg font-bold">{a.name}</h2>
                 {a.description && <p className="mt-1 text-sm opacity-80">{a.description}</p>}

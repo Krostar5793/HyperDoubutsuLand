@@ -19,6 +19,7 @@ export const WIDGETS = {
   arena_lobby: "闘技場",
   shop_counter: "ショップ",
   black_market_counter: "闇市",
+  event_page: "イベント",
   forge_workshop: "鍛冶工房",
   dex: "図鑑",
   house: "マイハウス",
@@ -62,6 +63,7 @@ export const SCREENS = {
   dex: { name: "図鑑", path: "/dex", kind: "page", widgets: ["status_bar", "dex"] },
   house: { name: "マイハウス", path: "/house", kind: "page", widgets: ["status_bar", "house"] },
   help: { name: "ヘルプ", path: "/help", kind: "page", widgets: ["status_bar", "help"] },
+  event: { name: "イベント", path: null, kind: "page", widgets: ["status_bar", "event_page"] },
   account: { name: "アカウント", path: "/account", kind: "page", widgets: ["status_bar", "account"] },
   battle: {
     name: "戦闘",

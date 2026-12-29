@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { EventBanners } from "@/components/EventBanners";
 import { GameScreen } from "@/components/stage/GameScreen";
+import { eventPath, loadOpenEvents } from "@/lib/game/events";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { devGrantItems, devGrantMonster, devGrantPerica } from "./dev-actions";
 import { expeditionPath } from "./explore/actions";
@@ -15,22 +17,26 @@ const MENU = [
 function HomeContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase) => {
-    const [{ data: profile }, { count }, { data: active }] = await Promise.all([
+    const [{ data: profile }, { count }, { data: active }, events] = await Promise.all([
       supabase.from("profiles").select("display_name").eq("id", user.id).maybeSingle(),
       supabase.from("Player_Monsters").select("id", { count: "exact", head: true }).eq("owner_id", user.id),
       supabase.from("Expeditions").select("id").eq("owner_id", user.id).eq("status", "exploring").maybeSingle(),
+      // イベントが読めなくても、ホームは出す
+      loadOpenEvents(supabase).catch(() => []),
     ]);
-    return { profile, count: count ?? 0, active };
+    return { profile, count: count ?? 0, active, events };
   });
 
   return (
     <Loaded state={state}>
-      {({ profile, count, active }) => (
+      {({ profile, count, active, events }) => (
         <div className="space-y-6">
           <section>
             <h1 className="text-2xl font-bold">ようこそ、{profile?.display_name ?? user.email} さん</h1>
             <p className="mt-1 text-sm opacity-70">所持モンスター {count} 体</p>
           </section>
+
+          <EventBanners events={events} hrefOf={(e) => eventPath(e.id)} />
 
           {active && (
             <Link

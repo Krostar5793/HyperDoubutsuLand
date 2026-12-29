@@ -1,0 +1,555 @@
+"use client";
+
+import { useState } from "react";
+import { NumberInput } from "@/components/NumberInput";
+import {
+  AREA_SCOPES,
+  MISSION_METRICS,
+  formatPeriod,
+  fromJstInput,
+  isEventOpen,
+  toJstInput,
+  type AreaScope,
+  type EventRow,
+  type MissionMetric,
+  type RewardKind,
+} from "@/lib/game/events";
+import { publicImageUrl } from "@/lib/game/storage";
+import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
+import { notifyChanged } from "@/lib/session";
+import { createClient } from "@/lib/supabase/client";
+
+type Option = { id: number; name: string };
+
+export type RewardDraft = { reward_kind: RewardKind; reward_id: number | null; reward_quantity: number; reward_level: number | null };
+export type ExchangeDraft = RewardDraft & { id?: number; cost_item_id: number | null; cost_quantity: number; limit_per_player: number | null };
+export type MissionDraft = RewardDraft & {
+  id?: number;
+  kind: "period" | "daily";
+  title: string;
+  metric: MissionMetric;
+  area_scope: AreaScope;
+  area_id: number | null;
+  item_id: number | null;
+  target: number;
+};
+type Draft = {
+  id?: number;
+  name: string;
+  summary: string;
+  description: string;
+  banner_path: string | null;
+  wiki_page_id: number | null;
+  starts: string;
+  ends: string;
+  sort_order: number;
+  area_ids: number[];
+  item_ids: number[];
+  exchanges: ExchangeDraft[];
+  missions: MissionDraft[];
+};
+
+const input = "w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
+const small = "rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900";
+const REWARD_KINDS: Record<RewardKind, string> = { item: "アイテム", equipment: "装備", monster: "モンスター", perica: "ペリーカ" };
+
+const emptyReward = (): RewardDraft => ({ reward_kind: "item", reward_id: null, reward_quantity: 1, reward_level: null });
+
+/** 報酬の選び方（種類・中身・数・レベル） */
+function RewardFields({
+  value,
+  onChange,
+  lists,
+}: {
+  value: RewardDraft;
+  onChange: (v: RewardDraft) => void;
+  lists: { items: Option[]; equipments: Option[]; species: Option[] };
+}) {
+  const options = value.reward_kind === "item" ? lists.items : value.reward_kind === "equipment" ? lists.equipments : value.reward_kind === "monster" ? lists.species : [];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <select
+        value={value.reward_kind}
+        onChange={(e) => {
+          const k = e.target.value as RewardKind;
+          onChange({ ...value, reward_kind: k, reward_id: null, reward_level: k === "monster" ? 1 : null, reward_quantity: k === "perica" ? 1000 : 1 });
+        }}
+        className={small}
+      >
+        {(Object.keys(REWARD_KINDS) as RewardKind[]).map((k) => (
+          <option key={k} value={k}>
+            {REWARD_KINDS[k]}
+          </option>
+        ))}
+      </select>
+      {value.reward_kind !== "perica" && (
+        <select value={value.reward_id ?? ""} onChange={(e) => onChange({ ...value, reward_id: e.target.value ? Number(e.target.value) : null })} className={`${small} max-w-48`}>
+          <option value="">（選ぶ）</option>
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {value.reward_kind === "monster" && (
+        <>
+          Lv
+          <NumberInput min={1} max={99} value={value.reward_level ?? 1} onChange={(e) => onChange({ ...value, reward_level: Number(e.target.value) || 1 })} className={`${small} w-14`} />
+        </>
+      )}
+      {value.reward_kind === "perica" ? "" : "×"}
+      <NumberInput
+        min={1}
+        max={999999}
+        value={value.reward_quantity}
+        onChange={(e) => onChange({ ...value, reward_quantity: Number(e.target.value) || 1 })}
+        className={`${small} w-20`}
+      />
+      {value.reward_kind === "perica" && "P"}
+    </span>
+  );
+}
+
+/** 1 つのイベントの編集 */
+function EventForm({
+  initial,
+  areas,
+  items,
+  equipments,
+  species,
+  wiki,
+  onDone,
+}: {
+  initial: Draft;
+  areas: (Option & { kind: string; event_id: number | null })[];
+  items: (Option & { event_id: number | null })[];
+  equipments: Option[];
+  species: Option[];
+  wiki: Option[];
+  onDone: () => void;
+}) {
+  const [d, setD] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
+  const lists = { items, equipments, species };
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
+  const toggle = (k: "area_ids" | "item_ids", id: number) => set(k, d[k].includes(id) ? d[k].filter((x) => x !== id) : [...d[k], id]);
+  const setExchange = (i: number, v: ExchangeDraft) => set("exchanges", d.exchanges.map((x, j) => (j === i ? v : x)));
+  const setMission = (i: number, v: MissionDraft) => set("missions", d.missions.map((x, j) => (j === i ? v : x)));
+  const move = <T,>(list: T[], i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return list;
+    const next = [...list];
+    [next[i], next[j]] = [next[j], next[i]];
+    return next;
+  };
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const img = await compressImage(file, IMAGE_MAX_SIDE.events);
+      const path = `events/banner-${Date.now()}.${img.ext}`;
+      const { error } = await createClient().storage.from("Images").upload(path, img.blob, { cacheControl: "3600", upsert: false, contentType: img.type || undefined });
+      if (error) throw new Error(error.message);
+      set("banner_path", path);
+      setMessage({ text: "バナーをアップロードしました（「イベントを保存」で反映されます）" });
+    } catch (e) {
+      setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const problem = (): string | null => {
+    if (!d.name.trim()) return "イベントの名前を入れてください";
+    if (!d.starts || !d.ends) return "開始と終了の日時を入れてください";
+    if (fromJstInput(d.ends) <= fromJstInput(d.starts)) return "終了は開始より後にしてください";
+    for (const [i, x] of d.exchanges.entries()) {
+      if (!x.cost_item_id) return `交換 ${i + 1}: 払うアイテムを選んでください`;
+      if (x.reward_kind !== "perica" && !x.reward_id) return `交換 ${i + 1}: もらうものを選んでください`;
+    }
+    for (const [i, m] of d.missions.entries()) {
+      if (!m.title.trim()) return `ミッション ${i + 1}: 名前を入れてください`;
+      if (m.metric === "gain_item" && !m.item_id) return `ミッション ${i + 1}: 数えるアイテムを選んでください`;
+      if ((m.metric === "clear" || m.metric === "win") && m.area_scope === "area" && !m.area_id) return `ミッション ${i + 1}: エリアを選んでください`;
+      if (m.reward_kind !== "perica" && !m.reward_id) return `ミッション ${i + 1}: 報酬を選んでください`;
+    }
+    return null;
+  };
+
+  const save = async () => {
+    const p = problem();
+    if (p) return setMessage({ text: p, error: true });
+    setBusy(true);
+    setMessage(null);
+    const { error } = await createClient().rpc("save_event", {
+      p_event: {
+        id: d.id ?? null,
+        name: d.name,
+        summary: d.summary,
+        description: d.description,
+        banner_path: d.banner_path,
+        wiki_page_id: d.wiki_page_id,
+        starts_at: fromJstInput(d.starts),
+        ends_at: fromJstInput(d.ends),
+        sort_order: d.sort_order,
+        area_ids: d.area_ids,
+        item_ids: d.item_ids,
+      },
+      p_exchanges: d.exchanges as never,
+      p_missions: d.missions as never,
+    });
+    setBusy(false);
+    if (error) return setMessage({ text: error.message, error: true });
+    notifyChanged();
+    onDone();
+  };
+
+  const remove = async () => {
+    if (!d.id || !confirm(`「${d.name}」を消しますか？（交換・ミッション・進み具合も消えます。限定エリア・アイテムは残り、イベントなしになります）`)) return;
+    setBusy(true);
+    const { error } = await createClient().rpc("delete_event", { p_event_id: d.id });
+    setBusy(false);
+    if (error) return setMessage({ text: error.message, error: true });
+    notifyChanged();
+    onDone();
+  };
+
+  const banner = publicImageUrl(d.banner_path);
+  return (
+    <div className="space-y-4 rounded-xl bg-white p-4 text-sm dark:bg-neutral-950">
+      {message && (
+        <p className={`rounded p-2 ${message.error ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
+          {message.text}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1">
+          <span className="font-semibold">名前</span>
+          <input value={d.name} onChange={(e) => set("name", e.target.value)} className={input} placeholder="お正月イベント" />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">バナーの一言</span>
+          <input value={d.summary} onChange={(e) => set("summary", e.target.value)} className={input} placeholder="限定エリアと特別交換を開催中！" />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">開始（日本時間）</span>
+          <input type="datetime-local" value={d.starts} onChange={(e) => set("starts", e.target.value)} className={input} />
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">終了（日本時間）</span>
+          <input type="datetime-local" value={d.ends} onChange={(e) => set("ends", e.target.value)} className={input} />
+          <span className="block text-xs opacity-60">この時刻になった瞬間に終わります（例: 1/8 0:00 なら 1/7 23:59 まで）</span>
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">攻略記事（バナー・イベントページから開く）</span>
+          <select value={d.wiki_page_id ?? ""} onChange={(e) => set("wiki_page_id", e.target.value ? Number(e.target.value) : null)} className={input}>
+            <option value="">（なし）</option>
+            {wiki.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs opacity-60">記事は「攻略」の画面で書きます。攻略トップのバナーは、記事があれば記事へ、なければイベントページへ飛びます</span>
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">並び順（小さいほど上）</span>
+          <NumberInput value={d.sort_order} onChange={(e) => set("sort_order", Number(e.target.value) || 0)} className={input} />
+        </label>
+      </div>
+
+      <div className="space-y-1">
+        <span className="font-semibold">バナー画像</span>
+        <div className="flex flex-wrap items-center gap-3">
+          {banner ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={banner} alt="" className="aspect-[4/1] w-80 rounded object-cover" />
+          ) : (
+            <span className="flex aspect-[4/1] w-80 items-center justify-center rounded bg-gradient-to-r from-rose-600 via-amber-500 to-rose-600 font-black text-white">{d.name || "（名前）"}</span>
+          )}
+          <label className="cursor-pointer text-emerald-700 underline dark:text-emerald-400">
+            {busy ? "アップロード中…" : banner ? "画像を変える" : "画像を選ぶ"}
+            <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={(e) => upload(e.target.files?.[0])} />
+          </label>
+          {banner && (
+            <button onClick={() => set("banner_path", null)} className="underline opacity-70">
+              外す
+            </button>
+          )}
+        </div>
+        <p className="text-xs opacity-60">横 4 : 縦 1 で表示します（はみ出すところは切り抜き）。画像がなければ名前を出します。</p>
+      </div>
+
+      <label className="block space-y-1">
+        <span className="font-semibold">イベントページの説明（Markdown）</span>
+        <textarea value={d.description} onChange={(e) => set("description", e.target.value)} rows={6} className={`${input} font-mono`} />
+      </label>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <fieldset className="space-y-1">
+          <legend className="font-semibold">限定エリア（期間外は出発・スキップできず、一覧にも出ません）</legend>
+          <div className="max-h-48 space-y-0.5 overflow-y-auto rounded border border-black/10 p-2 dark:border-white/15">
+            {areas.map((a) => {
+              const other = a.event_id != null && a.event_id !== d.id;
+              return (
+                <label key={a.id} className={`flex items-center gap-2 ${other && !d.area_ids.includes(a.id) ? "opacity-50" : ""}`}>
+                  <input type="checkbox" checked={d.area_ids.includes(a.id)} onChange={() => toggle("area_ids", a.id)} />
+                  {a.name}
+                  <span className="text-xs opacity-60">{a.kind === "event" ? "イベント探索" : "ストーリー"}</span>
+                  {other && <span className="text-xs text-amber-700">（別のイベント）</span>}
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs opacity-60">エリアの中身（マス・敵・報酬）はエリアエディタで作ります。探索の種類は「イベント探索」にしておくと、イベント探索の一番上に出ます。</p>
+        </fieldset>
+        <fieldset className="space-y-1">
+          <legend className="font-semibold">限定アイテム（「○○ 限定」の印。期間が終わっても持ったまま）</legend>
+          <div className="max-h-48 space-y-0.5 overflow-y-auto rounded border border-black/10 p-2 dark:border-white/15">
+            {items.map((a) => {
+              const other = a.event_id != null && a.event_id !== d.id;
+              return (
+                <label key={a.id} className={`flex items-center gap-2 ${other && !d.item_ids.includes(a.id) ? "opacity-50" : ""}`}>
+                  <input type="checkbox" checked={d.item_ids.includes(a.id)} onChange={() => toggle("item_ids", a.id)} />
+                  {a.name}
+                  {other && <span className="text-xs text-amber-700">（別のイベント）</span>}
+                </label>
+              );
+            })}
+          </div>
+          <p className="text-xs opacity-60">アイテムの中身・画像はアイテムエディタで作ります。限定エリアの落とし物・宝箱・クリア報酬などで手に入るようにしてください。</p>
+        </fieldset>
+      </div>
+
+      <section className="space-y-2">
+        <h3 className="font-bold">特別交換</h3>
+        {d.exchanges.map((x, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2 rounded border border-black/10 p-2 dark:border-white/15">
+            <span className="font-semibold">払う</span>
+            <select value={x.cost_item_id ?? ""} onChange={(e) => setExchange(i, { ...x, cost_item_id: e.target.value ? Number(e.target.value) : null })} className={`${small} max-w-48`}>
+              <option value="">（アイテム）</option>
+              {items.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            ×
+            <NumberInput min={1} max={999999} value={x.cost_quantity} onChange={(e) => setExchange(i, { ...x, cost_quantity: Number(e.target.value) || 1 })} className={`${small} w-20`} />
+            <span className="font-semibold">→ もらう</span>
+            <RewardFields value={x} onChange={(v) => setExchange(i, { ...x, ...v })} lists={lists} />
+            <span className="font-semibold">上限</span>
+            <NumberInput
+              min={1}
+              value={x.limit_per_player ?? ""}
+              placeholder="無制限"
+              onChange={(e) => setExchange(i, { ...x, limit_per_player: e.target.value === "" ? null : Math.max(1, Number(e.target.value) || 1) })}
+              className={`${small} w-20`}
+            />
+            回
+            <span className="ml-auto flex gap-1">
+              <button onClick={() => set("exchanges", move(d.exchanges, i, -1))} className="px-1">↑</button>
+              <button onClick={() => set("exchanges", move(d.exchanges, i, 1))} className="px-1">↓</button>
+              <button onClick={() => set("exchanges", d.exchanges.filter((_, j) => j !== i))} className="px-1 text-red-600">✕</button>
+            </span>
+          </div>
+        ))}
+        <button
+          onClick={() => set("exchanges", [...d.exchanges, { cost_item_id: d.item_ids[0] ?? null, cost_quantity: 10, limit_per_player: null, ...emptyReward() }])}
+          className="rounded border border-black/20 px-3 py-1 dark:border-white/20"
+        >
+          ＋ 交換を足す
+        </button>
+        <p className="text-xs opacity-60">上限は 1 人が交換できる回数（空なら無制限）。モンスターは 1 回に 10 体まで。</p>
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="font-bold">ミッション</h3>
+        {d.missions.map((m, i) => (
+          <div key={i} className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={m.kind} onChange={(e) => setMission(i, { ...m, kind: e.target.value as MissionDraft["kind"] })} className={small}>
+                <option value="period">イベント期間</option>
+                <option value="daily">デイリー</option>
+              </select>
+              <input value={m.title} onChange={(e) => setMission(i, { ...m, title: e.target.value })} placeholder="ミッションの名前" className={`${small} min-w-48 flex-1`} />
+              <span className="ml-auto flex gap-1">
+                <button onClick={() => set("missions", move(d.missions, i, -1))} className="px-1">↑</button>
+                <button onClick={() => set("missions", move(d.missions, i, 1))} className="px-1">↓</button>
+                <button onClick={() => set("missions", d.missions.filter((_, j) => j !== i))} className="px-1 text-red-600">✕</button>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">条件</span>
+              <select value={m.metric} onChange={(e) => setMission(i, { ...m, metric: e.target.value as MissionMetric })} className={small}>
+                {(Object.keys(MISSION_METRICS) as MissionMetric[]).map((k) => (
+                  <option key={k} value={k}>
+                    {MISSION_METRICS[k]}
+                  </option>
+                ))}
+              </select>
+              {(m.metric === "clear" || m.metric === "win") && (
+                <>
+                  <select value={m.area_scope} onChange={(e) => setMission(i, { ...m, area_scope: e.target.value as AreaScope })} className={small}>
+                    {(Object.keys(AREA_SCOPES) as AreaScope[]).map((k) => (
+                      <option key={k} value={k}>
+                        {AREA_SCOPES[k]}
+                      </option>
+                    ))}
+                  </select>
+                  {m.area_scope === "area" && (
+                    <select value={m.area_id ?? ""} onChange={(e) => setMission(i, { ...m, area_id: e.target.value ? Number(e.target.value) : null })} className={`${small} max-w-48`}>
+                      <option value="">（エリア）</option>
+                      {areas.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              )}
+              {m.metric === "gain_item" && (
+                <select value={m.item_id ?? ""} onChange={(e) => setMission(i, { ...m, item_id: e.target.value ? Number(e.target.value) : null })} className={`${small} max-w-48`}>
+                  <option value="">（アイテム）</option>
+                  {items.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <NumberInput min={1} value={m.target} onChange={(e) => setMission(i, { ...m, target: Math.max(1, Number(e.target.value) || 1) })} className={`${small} w-24`} />
+              <span className="font-semibold">報酬</span>
+              <RewardFields value={m} onChange={(v) => setMission(i, { ...m, ...v })} lists={lists} />
+            </div>
+          </div>
+        ))}
+        <button
+          onClick={() =>
+            set("missions", [
+              ...d.missions,
+              { kind: "period", title: "", metric: "clear", area_scope: "event", area_id: null, item_id: null, target: 1, ...emptyReward() },
+            ])
+          }
+          className="rounded border border-black/20 px-3 py-1 dark:border-white/20"
+        >
+          ＋ ミッションを足す
+        </button>
+        <p className="text-xs opacity-60">
+          進み具合はイベントの期間中だけ数えます。デイリーは毎朝 6 時（日本時間）にリセット。報酬は期間中（デイリーはその日のうち）に受け取れます。
+          ミッションを消すと、その進み具合も消えます。
+        </p>
+      </section>
+
+      <div className="flex gap-3">
+        <button onClick={save} disabled={busy} className="rounded bg-emerald-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
+          イベントを保存
+        </button>
+        <button onClick={onDone} disabled={busy} className="rounded border border-black/20 px-4 py-2 dark:border-white/20">
+          閉じる
+        </button>
+        {d.id && (
+          <button onClick={remove} disabled={busy} className="ml-auto rounded border border-red-500 px-4 py-2 text-red-600">
+            イベントを消す
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function EventEditor({
+  events,
+  exchanges,
+  missions,
+  areas,
+  items,
+  equipments,
+  species,
+  wiki,
+}: {
+  events: EventRow[];
+  exchanges: (ExchangeDraft & { event_id: number })[];
+  missions: (MissionDraft & { event_id: number })[];
+  areas: (Option & { kind: string; event_id: number | null })[];
+  items: (Option & { event_id: number | null })[];
+  equipments: Option[];
+  species: Option[];
+  wiki: Option[];
+}) {
+  const [open, setOpen] = useState<number | "new" | null>(null);
+  const draftOf = (e: EventRow | null): Draft =>
+    e
+      ? {
+          id: e.id,
+          name: e.name,
+          summary: e.summary,
+          description: e.description,
+          banner_path: e.banner_path,
+          wiki_page_id: e.wiki_page_id,
+          starts: toJstInput(e.starts_at),
+          ends: toJstInput(e.ends_at),
+          sort_order: e.sort_order,
+          area_ids: areas.filter((a) => a.event_id === e.id).map((a) => a.id),
+          item_ids: items.filter((a) => a.event_id === e.id).map((a) => a.id),
+          exchanges: exchanges.filter((x) => x.event_id === e.id),
+          missions: missions.filter((x) => x.event_id === e.id),
+        }
+      : {
+          name: "",
+          summary: "",
+          description: "",
+          banner_path: null,
+          wiki_page_id: null,
+          starts: "2027-01-01T00:00",
+          ends: "2027-01-08T00:00",
+          sort_order: 0,
+          area_ids: [],
+          item_ids: [],
+          exchanges: [],
+          missions: [],
+        };
+  const status = (e: EventRow) => {
+    const now = Date.now();
+    if (isEventOpen(e, now)) return <span className="rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">開催中</span>;
+    if (Date.parse(e.starts_at) > now) return <span className="rounded bg-sky-600 px-1.5 py-0.5 text-xs font-bold text-white">開催前</span>;
+    return <span className="rounded bg-neutral-500 px-1.5 py-0.5 text-xs font-bold text-white">終了</span>;
+  };
+  const rest = { areas, items, equipments, species, wiki, onDone: () => setOpen(null) };
+  return (
+    <div className="space-y-3 p-4">
+      {open === "new" ? (
+        <EventForm key="new" initial={draftOf(null)} {...rest} />
+      ) : (
+        <button onClick={() => setOpen("new")} className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white">
+          ＋ 新しいイベント
+        </button>
+      )}
+      {events.length === 0 && <p className="text-sm opacity-60">まだイベントがありません。</p>}
+      {events.map((e) =>
+        open === e.id ? (
+          <EventForm key={e.id} initial={draftOf(e)} {...rest} />
+        ) : (
+          <button
+            key={e.id}
+            onClick={() => setOpen(e.id)}
+            className="flex w-full flex-wrap items-center gap-3 rounded-xl bg-white p-3 text-left text-sm hover:ring-2 hover:ring-emerald-500 dark:bg-neutral-950"
+          >
+            {status(e)}
+            <span className="font-semibold">{e.name}</span>
+            <span className="opacity-70">{formatPeriod(e)}（日本時間）</span>
+            <span className="ml-auto text-xs opacity-60">
+              エリア {areas.filter((a) => a.event_id === e.id).length} / アイテム {items.filter((a) => a.event_id === e.id).length} / 交換{" "}
+              {exchanges.filter((x) => x.event_id === e.id).length} / ミッション {missions.filter((x) => x.event_id === e.id).length}
+            </span>
+          </button>
+        ),
+      )}
+    </div>
+  );
+}

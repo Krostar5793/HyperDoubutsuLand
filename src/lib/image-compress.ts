@@ -12,6 +12,7 @@ export const IMAGE_MAX_SIDE = {
   equipments: 256,
   icons: 256,
   slots: 256,
+  events: 1280,
   ui: 1920,
   wiki: 1280,
 } as const;
