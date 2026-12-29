@@ -48,7 +48,9 @@ function EventContent() {
         .order("sort_order"),
       supabase
         .from("Event_Missions")
-        .select("id, kind, title, metric, area_scope, area_id, item_id, target, reward_kind, reward_id, reward_quantity, reward_level")
+        .select(
+          "id, kind, title, metric, area_scope, area_id, item_id, target, prereq_mission_id, rewards:Event_Mission_Rewards(reward_kind, reward_id, reward_quantity, reward_level, sort_order)",
+        )
         .eq("event_id", id)
         .order("sort_order"),
       supabase.from("Player_Event_Exchanges").select("exchange_id, count").eq("owner_id", user.id),
@@ -93,7 +95,7 @@ function EventContent() {
     });
     const raidAreaIds = new Set(raidViews.map((r) => r.area_id));
     // 報酬・交換に出てくるものの名前と、持っている数
-    const rewards = [...(exchanges.data ?? []), ...(missions.data ?? []), ...(raidRewards.data ?? [])] as Reward[];
+    const rewards = [...(exchanges.data ?? []), ...(missions.data ?? []).flatMap((m) => m.rewards ?? []), ...(raidRewards.data ?? [])] as Reward[];
     const ids = (kind: Reward["reward_kind"]) => [...new Set(rewards.filter((r) => r.reward_kind === kind && r.reward_id).map((r) => r.reward_id!))];
     const itemIds = [...new Set([...ids("item"), ...(exchanges.data ?? []).map((x) => x.cost_item_id), ...(items.data ?? []).map((i) => i.id)])];
     const [itemNames, equipNames, speciesNames, have] = await Promise.all([
@@ -124,7 +126,8 @@ function EventContent() {
       missions: (missions.data ?? []).map((m): MissionRow => {
         const p = progress.get(`${m.id}:${m.kind === "daily" ? gameDay() : PERIOD_DAY}`);
         return {
-          ...(m as unknown as Omit<MissionRow, "progress" | "claimed" | "metric" | "area_scope" | "areaName">),
+          ...(m as unknown as Omit<MissionRow, "progress" | "claimed" | "metric" | "area_scope" | "areaName" | "rewards">),
+          rewards: [...(m.rewards ?? [])].sort((a, b) => a.sort_order - b.sort_order) as Reward[],
           metric: m.metric as MissionMetric,
           area_scope: m.area_scope as AreaScope,
           areaName: m.area_id ? (areaNames[m.area_id] ?? null) : null,

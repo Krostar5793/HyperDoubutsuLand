@@ -5,8 +5,11 @@ import { describeReward, type AreaScope, type MissionMetric, type Reward, type R
 import { notifyChanged } from "@/lib/session";
 import { createClient } from "@/lib/supabase/client";
 
-export type MissionRow = Reward & {
+export type MissionRow = {
   id: number;
+  rewards: Reward[];
+  /** 前提ミッション（その報酬を受け取るまで暗く、受け取れない） */
+  prereq_mission_id: number | null;
   kind: string;
   title: string;
   metric: MissionMetric;
@@ -36,6 +39,19 @@ function conditionText(m: MissionRow, names: RewardNames): string {
   }
 }
 
+/** 報酬（複数）を「A ×1、B ×2」の形に */
+const rewardsText = (m: MissionRow, names: RewardNames) => m.rewards.map((r) => describeReward(r, names)).join("、") || "なし";
+
+/**
+ * 前提ミッションの状態: open = 挑戦できる / locked = 前提の報酬をまだ受け取っていない（暗く出す） /
+ * hidden = 前提もまだ locked（一覧が長くならないよう、出さずに件数だけ出す）
+ */
+function lockState(m: MissionRow, byId: Map<number, MissionRow>, depth = 0): "open" | "locked" | "hidden" {
+  const pre = m.prereq_mission_id != null ? byId.get(m.prereq_mission_id) : undefined;
+  if (!pre || pre.claimed || depth > 50) return "open";
+  return lockState(pre, byId, depth + 1) === "open" ? "locked" : "hidden";
+}
+
 /** イベントミッション（期間中・デイリー）。達成したら報酬を受け取る */
 export function EventMissions({ rows, names }: { rows: MissionRow[]; names: RewardNames }) {
   const [busy, setBusy] = useState(false);
@@ -47,13 +63,16 @@ export function EventMissions({ rows, names }: { rows: MissionRow[]; names: Rewa
     const { error } = await createClient().rpc("claim_event_mission", { p_mission_id: m.id });
     setBusy(false);
     if (error) return setMessage({ text: error.message, error: true });
-    setMessage({ text: `「${m.title}」の報酬（${describeReward(m, names)}）を受け取りました` });
+    setMessage({ text: `「${m.title}」の報酬（${rewardsText(m, names)}）を受け取りました` });
     notifyChanged();
   };
 
+  const byId = new Map(rows.map((m) => [m.id, m]));
   const group = (kind: "daily" | "period", title: string, note: string) => {
-    const list = rows.filter((m) => m.kind === kind);
-    if (!list.length) return null;
+    const all = rows.filter((m) => m.kind === kind);
+    if (!all.length) return null;
+    const list = all.filter((m) => lockState(m, byId) !== "hidden");
+    const hidden = all.length - list.length;
     return (
       <div className="space-y-2">
         <h3 className="font-bold">
@@ -62,15 +81,29 @@ export function EventMissions({ rows, names }: { rows: MissionRow[]; names: Rewa
         <ul className="space-y-2">
           {list.map((m) => {
             const done = m.progress >= m.target;
+            const locked = lockState(m, byId) === "locked";
+            const pre = locked ? byId.get(m.prereq_mission_id!) : undefined;
             return (
               <li
                 key={m.id}
-                className={`flex flex-wrap items-center gap-3 rounded-lg border-2 p-3 ${m.claimed ? "border-black/10 opacity-60 dark:border-white/15" : done ? "border-emerald-500" : "border-sky-300"}`}
+                className={`flex flex-wrap items-center gap-3 rounded-lg border-2 p-3 ${
+                  locked
+                    ? "border-black/10 bg-black/5 opacity-50 grayscale dark:border-white/15 dark:bg-white/5"
+                    : m.claimed
+                      ? "border-black/10 opacity-60 dark:border-white/15"
+                      : done
+                        ? "border-emerald-500"
+                        : "border-sky-300"
+                }`}
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="font-semibold">{m.title}</div>
+                  <div className="font-semibold">
+                    {locked && "🔒 "}
+                    {m.title}
+                  </div>
+                  {pre && <div className="text-xs font-semibold">「{pre.title}」の報酬を受け取ると挑戦できます（進み具合はもう数えています）</div>}
                   <div className="text-xs opacity-70">
-                    {conditionText(m, names)} / 報酬: {describeReward(m, names)}
+                    {conditionText(m, names)} / 報酬: {rewardsText(m, names)}
                   </div>
                   <div className="h-2 overflow-hidden rounded bg-black/10 dark:bg-white/15">
                     <div className="h-full bg-sky-500" style={{ width: `${Math.min(100, (m.progress / m.target) * 100)}%` }} />
@@ -83,7 +116,7 @@ export function EventMissions({ rows, names }: { rows: MissionRow[]; names: Rewa
                   <span className="text-sm font-semibold">受け取り済み</span>
                 ) : (
                   <button
-                    disabled={!done || busy}
+                    disabled={!done || locked || busy}
                     onClick={() => claim(m)}
                     className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-30"
                   >
@@ -94,6 +127,7 @@ export function EventMissions({ rows, names }: { rows: MissionRow[]; names: Rewa
             );
           })}
         </ul>
+        {hidden > 0 && <p className="text-xs opacity-60">この先に {hidden} 件のミッションがあります（前のミッションの報酬を受け取ると出てきます）。</p>}
       </div>
     );
   };

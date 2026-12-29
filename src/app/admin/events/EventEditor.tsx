@@ -23,8 +23,13 @@ type Option = { id: number; name: string };
 
 export type RewardDraft = { reward_kind: RewardKind; reward_id: number | null; reward_quantity: number; reward_level: number | null };
 export type ExchangeDraft = RewardDraft & { id?: number; cost_item_id: number | null; cost_quantity: number; limit_per_player: number | null };
-export type MissionDraft = RewardDraft & {
+export type MissionDraft = {
   id?: number;
+  /** 画面の中だけの目印（保存済みなら id、新しいものは負の数）。前提ミッションの指定に使う */
+  ref: number;
+  /** 前提ミッション（ref）。その報酬を受け取るまで暗くなる */
+  prereq: number | null;
+  rewards: RewardDraft[];
   kind: "period" | "daily";
   title: string;
   metric: MissionMetric;
@@ -193,7 +198,13 @@ function EventForm({
       if (!m.title.trim()) return `ミッション ${i + 1}: 名前を入れてください`;
       if (m.metric === "gain_item" && !m.item_id) return `ミッション ${i + 1}: 数えるアイテムを選んでください`;
       if ((m.metric === "clear" || m.metric === "win") && m.area_scope === "area" && !m.area_id) return `ミッション ${i + 1}: エリアを選んでください`;
-      if (m.reward_kind !== "perica" && !m.reward_id) return `ミッション ${i + 1}: 報酬を選んでください`;
+      if (!m.rewards.length) return `ミッション ${i + 1}: 報酬を 1 つ以上足してください`;
+      if (m.rewards.some((r) => r.reward_kind !== "perica" && !r.reward_id)) return `ミッション ${i + 1}: 報酬を選んでください`;
+      if (m.prereq != null) {
+        const j = d.missions.findIndex((x) => x.ref === m.prereq);
+        if (j < 0) return `ミッション ${i + 1}: 前提ミッションが見つかりません（選び直してください）`;
+        if (j >= i) return `ミッション ${i + 1}: 前提ミッションは、一覧でそれより上に置いてください`;
+      }
     }
     for (const [i, r] of d.raids.entries()) {
       if (!r.name.trim()) return `レイド ${i + 1}: ボスの名前を入れてください`;
@@ -232,7 +243,18 @@ function EventForm({
         item_ids: d.item_ids,
       },
       p_exchanges: d.exchanges as never,
-      p_missions: d.missions as never,
+      p_missions: d.missions.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        title: m.title,
+        metric: m.metric,
+        area_scope: m.area_scope,
+        area_id: m.area_id,
+        item_id: m.item_id,
+        target: m.target,
+        rewards: m.rewards,
+        prereq_index: m.prereq == null ? null : d.missions.findIndex((x) => x.ref === m.prereq),
+      })) as never,
     });
     if (error) {
       setBusy(false);
@@ -434,7 +456,17 @@ function EventForm({
               <span className="ml-auto flex gap-1">
                 <button onClick={() => set("missions", move(d.missions, i, -1))} className="px-1">↑</button>
                 <button onClick={() => set("missions", move(d.missions, i, 1))} className="px-1">↓</button>
-                <button onClick={() => set("missions", d.missions.filter((_, j) => j !== i))} className="px-1 text-red-600">✕</button>
+                <button
+                  onClick={() =>
+                    set(
+                      "missions",
+                      d.missions.filter((_, j) => j !== i).map((x) => (x.prereq === m.ref ? { ...x, prereq: null } : x)),
+                    )
+                  }
+                  className="px-1 text-red-600"
+                >
+                  ✕
+                </button>
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -478,8 +510,38 @@ function EventForm({
                 </select>
               )}
               <NumberInput min={1} value={m.target} onChange={(e) => setMission(i, { ...m, target: Math.max(1, Number(e.target.value) || 1) })} className={`${small} w-24`} />
-              <span className="font-semibold">報酬</span>
-              <RewardFields value={m} onChange={(v) => setMission(i, { ...m, ...v })} lists={lists} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">前提</span>
+              <select
+                value={m.prereq ?? ""}
+                onChange={(e) => setMission(i, { ...m, prereq: e.target.value === "" ? null : Number(e.target.value) })}
+                className={`${small} max-w-72`}
+              >
+                <option value="">（なし: 最初から挑戦できる）</option>
+                {d.missions.slice(0, i).map((x, j) => (
+                  <option key={x.ref} value={x.ref}>
+                    {j + 1}. {x.title || "（名前なし）"}
+                  </option>
+                ))}
+              </select>
+              {m.prereq != null && <span className="text-xs opacity-60">の報酬を受け取るまで暗く表示（進み具合はその前から数える）</span>}
+            </div>
+            <div className="space-y-1">
+              {m.rewards.map((r, k) => (
+                <div key={k} className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{k === 0 ? "報酬" : "　　"}</span>
+                  <RewardFields value={r} onChange={(v) => setMission(i, { ...m, rewards: m.rewards.map((x, j) => (j === k ? v : x)) })} lists={lists} />
+                  {m.rewards.length > 1 && (
+                    <button onClick={() => setMission(i, { ...m, rewards: m.rewards.filter((_, j) => j !== k) })} className="px-1 text-red-600">
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+              <button onClick={() => setMission(i, { ...m, rewards: [...m.rewards, emptyReward()] })} className="rounded border border-black/20 px-2 py-0.5 text-xs dark:border-white/20">
+                ＋ 報酬を足す
+              </button>
             </div>
           </div>
         ))}
@@ -487,7 +549,18 @@ function EventForm({
           onClick={() =>
             set("missions", [
               ...d.missions,
-              { kind: "period", title: "", metric: "clear", area_scope: "event", area_id: null, item_id: null, target: 1, ...emptyReward() },
+              {
+                ref: Math.min(0, ...d.missions.map((x) => x.ref)) - 1,
+                prereq: d.missions.length ? d.missions[d.missions.length - 1].ref : null,
+                kind: "period",
+                title: "",
+                metric: "clear",
+                area_scope: "event",
+                area_id: null,
+                item_id: null,
+                target: 1,
+                rewards: [emptyReward()],
+              },
             ])
           }
           className="rounded border border-black/20 px-3 py-1 dark:border-white/20"
@@ -496,7 +569,8 @@ function EventForm({
         </button>
         <p className="text-xs opacity-60">
           進み具合はイベントの期間中だけ数えます。デイリーは毎朝 6 時（日本時間）にリセット。報酬は期間中（デイリーはその日のうち）に受け取れます。
-          ミッションを消すと、その進み具合も消えます。
+          ミッションを消すと、その進み具合も消えます。前提ミッションを決めると、前提の報酬を受け取るまで暗く表示されます（その先のミッションは件数だけ出ます）。
+          新しく足したミッションは、ひとつ上のミッションが前提になります（「なし」にもできます）。
         </p>
       </section>
 

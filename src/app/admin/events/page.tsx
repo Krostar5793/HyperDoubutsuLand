@@ -11,7 +11,7 @@ export default function EventsAdminPage() {
     const [events, exchanges, missions, raids, areas, items, equipments, species, wiki] = await Promise.all([
       supabase.from("Events").select(EVENT_COLUMNS).order("starts_at", { ascending: false }),
       supabase.from("Event_Exchanges").select("*").order("sort_order"),
-      supabase.from("Event_Missions").select("*").order("sort_order"),
+      supabase.from("Event_Missions").select("*, rewards:Event_Mission_Rewards(*)").order("sort_order"),
       supabase.from("Event_Raids").select("id, event_id, area_id, name, hp, starts_at, damage_total, rewards:Raid_Rewards(*)").order("sort_order"),
       supabase.from("Areas").select("id, name, kind, event_id, is_tutorial, challenge_turns").order("sort_order").order("id"),
       supabase.from("Items").select("id, name, event_id").order("id"),
@@ -23,7 +23,14 @@ export default function EventsAdminPage() {
     return {
       events: (events.data ?? []) as EventRow[],
       exchanges: (exchanges.data ?? []) as unknown as (ExchangeDraft & { event_id: number })[],
-      missions: (missions.data ?? []) as unknown as (MissionDraft & { event_id: number })[],
+      missions: (missions.data ?? []).map(({ rewards, prereq_mission_id, ...m }) => ({
+        ...m,
+        ref: m.id,
+        prereq: prereq_mission_id,
+        rewards: [...(rewards ?? [])]
+          .sort((a, b) => a.sort_order - b.sort_order)
+          .map((r) => ({ reward_kind: r.reward_kind, reward_id: r.reward_id, reward_quantity: r.reward_quantity, reward_level: r.reward_level })),
+      })) as unknown as (MissionDraft & { event_id: number })[],
       raids: (raids.data ?? []).map((r) => ({
         ...r,
         hp: Number(r.hp),

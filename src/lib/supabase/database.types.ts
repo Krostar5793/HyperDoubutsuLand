@@ -847,16 +847,36 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"Event_Missions": {
+                },"Event_Mission_Rewards": {
                   Row: {
-                    "area_id": number | null,"area_scope": string,"event_id": number,"id": number,"item_id": number | null,"kind": string,"metric": string,"reward_id": number | null,"reward_kind": string,"reward_level": number | null,"reward_quantity": number,"sort_order": number,"target": number,"title": string
+                    "id": number,"mission_id": number,"reward_id": number | null,"reward_kind": string,"reward_level": number | null,"reward_quantity": number,"sort_order": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id"?: number | null,"area_scope"?: string,"event_id": number,"id"?: never,"item_id"?: number | null,"kind": string,"metric": string,"reward_id"?: number | null,"reward_kind": string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number,"target": number,"title": string
+                    "id"?: never,"mission_id": number,"reward_id"?: number | null,"reward_kind": string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number
                   }
                   Update: {
-                    "area_id"?: number | null,"area_scope"?: string,"event_id"?: number,"id"?: never,"item_id"?: number | null,"kind"?: string,"metric"?: string,"reward_id"?: number | null,"reward_kind"?: string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number,"target"?: number,"title"?: string
+                    "id"?: never,"mission_id"?: number,"reward_id"?: number | null,"reward_kind"?: string,"reward_level"?: number | null,"reward_quantity"?: number,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Event_Mission_Rewards_mission_id_fkey"
+      columns: ["mission_id"]
+isOneToOne: false
+      referencedRelation: "Event_Missions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"Event_Missions": {
+                  Row: {
+                    "area_id": number | null,"area_scope": string,"event_id": number,"id": number,"item_id": number | null,"kind": string,"metric": string,"prereq_mission_id": number | null,"sort_order": number,"target": number,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id"?: number | null,"area_scope"?: string,"event_id": number,"id"?: never,"item_id"?: number | null,"kind": string,"metric": string,"prereq_mission_id"?: number | null,"sort_order"?: number,"target": number,"title": string
+                  }
+                  Update: {
+                    "area_id"?: number | null,"area_scope"?: string,"event_id"?: number,"id"?: never,"item_id"?: number | null,"kind"?: string,"metric"?: string,"prereq_mission_id"?: number | null,"sort_order"?: number,"target"?: number,"title"?: string
                   }
                   Relationships: [
                     {
@@ -876,6 +896,12 @@ isOneToOne: false
       columns: ["item_id"]
 isOneToOne: false
       referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Event_Missions_prereq_mission_id_fkey"
+      columns: ["prereq_mission_id"]
+isOneToOne: false
+      referencedRelation: "Event_Missions"
       referencedColumns: ["id"]
     }
                   ]
