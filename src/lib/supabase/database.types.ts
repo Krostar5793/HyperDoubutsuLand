@@ -907,14 +907,14 @@ isOneToOne: false
                   ]
                 },"Events": {
                   Row: {
-                    "banner_path": string | null,"created_at": string,"description": string,"ends_at": string,"id": number,"name": string,"sort_order": number,"starts_at": string,"summary": string,"wiki_page_id": number | null
+                    "announce_at": string | null,"banner_path": string | null,"created_at": string,"description": string,"ends_at": string,"id": number,"name": string,"sort_order": number,"starts_at": string,"summary": string,"wiki_page_id": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "banner_path"?: string | null,"created_at"?: string,"description"?: string,"ends_at": string,"id"?: never,"name": string,"sort_order"?: number,"starts_at": string,"summary"?: string,"wiki_page_id"?: number | null
+                    "announce_at"?: string | null,"banner_path"?: string | null,"created_at"?: string,"description"?: string,"ends_at": string,"id"?: never,"name": string,"sort_order"?: number,"starts_at": string,"summary"?: string,"wiki_page_id"?: number | null
                   }
                   Update: {
-                    "banner_path"?: string | null,"created_at"?: string,"description"?: string,"ends_at"?: string,"id"?: never,"name"?: string,"sort_order"?: number,"starts_at"?: string,"summary"?: string,"wiki_page_id"?: number | null
+                    "announce_at"?: string | null,"banner_path"?: string | null,"created_at"?: string,"description"?: string,"ends_at"?: string,"id"?: never,"name"?: string,"sort_order"?: number,"starts_at"?: string,"summary"?: string,"wiki_page_id"?: number | null
                   }
                   Relationships: [
                     {

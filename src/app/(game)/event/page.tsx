@@ -8,7 +8,9 @@ import { WikiMarkdown } from "@/components/wiki/WikiMarkdown";
 import {
   EVENT_COLUMNS,
   RAID_COLUMNS,
+  formatJst,
   formatPeriod,
+  isEventAnnounced,
   isEventOpen,
   timeLeft,
   type AreaScope,
@@ -33,7 +35,9 @@ function EventContent() {
   const state = useLoad(async (supabase) => {
     const { data: ev, error } = await supabase.from("Events").select(EVENT_COLUMNS).eq("id", id).maybeSingle();
     if (error) throw new Error(error.message);
-    if (!ev || !isEventOpen(ev as EventRow)) return null;
+    if (!ev) return null;
+    // 予告中: 名前・期間・説明だけ（交換・ミッションなどは始まってから）
+    if (!isEventOpen(ev as EventRow)) return isEventAnnounced(ev as EventRow) ? { preview: true as const, ev: ev as EventRow } : null;
     const [areas, items, exchanges, missions, myExchanges, myMissions, raids, active] = await Promise.all([
       supabase.from("Areas").select("id, name, description").eq("event_id", id).eq("is_active", true).order("sort_order").order("id"),
       supabase.from("Items").select("id, name, image_path").eq("event_id", id).order("id"),
@@ -107,6 +111,7 @@ function EventContent() {
     const used = new Map((myExchanges.data ?? []).map((r) => [r.exchange_id, r.count]));
     const progress = new Map((myMissions.data ?? []).map((r) => [`${r.mission_id}:${r.day}`, r]));
     return {
+      preview: false as const,
       ev: ev as EventRow,
       areas: (areas.data ?? []).filter((a) => !raidAreaIds.has(a.id)),
       raids: raidViews,
@@ -140,27 +145,22 @@ function EventContent() {
               ← ホームへ
             </Link>
           </div>
+        ) : d.preview ? (
+          <div className="space-y-5">
+            <EventHeader ev={d.ev} />
+            <p className="rounded-xl border-2 border-sky-400 bg-sky-50 p-4 text-sm font-semibold text-sky-900 dark:bg-sky-950/50 dark:text-sky-100">
+              {formatJst(d.ev.starts_at)}（日本時間）に始まります（{timeLeft(d.ev.starts_at).replace("あと", "開始まであと")}）。
+              限定エリア・特別交換・ミッションなどは、始まってから遊べます。
+            </p>
+            {d.ev.description && (
+              <section className="rounded-xl bg-black/5 p-4 text-sm dark:bg-white/10">
+                <WikiMarkdown body={d.ev.description} />
+              </section>
+            )}
+          </div>
         ) : (
           <div className="space-y-5">
-            <header className="space-y-2">
-              {publicImageUrl(d.ev.banner_path) && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={publicImageUrl(d.ev.banner_path)!} alt="" className="aspect-[4/1] w-full rounded-xl object-cover" />
-              )}
-              <h1 className="text-2xl font-bold">{d.ev.name}</h1>
-              <p className="text-sm">
-                <span className="mr-2 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">開催中</span>
-                {formatPeriod(d.ev)}（日本時間・{timeLeft(d.ev.ends_at)}）
-              </p>
-              {d.ev.wiki_page_id && (
-                <Link
-                  href={`/wiki/article?id=${d.ev.wiki_page_id}`}
-                  className="inline-block rounded-lg border-2 border-sky-500 px-3 py-1.5 text-sm font-semibold text-sky-800 dark:text-sky-200"
-                >
-                  📖 攻略記事を読む
-                </Link>
-              )}
-            </header>
+            <EventHeader ev={d.ev} />
             {d.ev.description && (
               <section className="rounded-xl bg-black/5 p-4 text-sm dark:bg-white/10">
                 <WikiMarkdown body={d.ev.description} />
@@ -221,6 +221,36 @@ function EventContent() {
         )
       }
     </Loaded>
+  );
+}
+
+/** バナー・名前・期間・攻略記事へのボタン */
+function EventHeader({ ev }: { ev: EventRow }) {
+  const open = isEventOpen(ev);
+  return (
+    <header className="space-y-2">
+      {publicImageUrl(ev.banner_path) && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={publicImageUrl(ev.banner_path)!} alt="" className="aspect-[4/1] w-full rounded-xl object-cover" />
+      )}
+      <h1 className="text-2xl font-bold">{ev.name}</h1>
+      <p className="text-sm">
+        {open ? (
+          <span className="mr-2 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">開催中</span>
+        ) : (
+          <span className="mr-2 rounded bg-sky-600 px-1.5 py-0.5 text-xs font-bold text-white">開催予告</span>
+        )}
+        {formatPeriod(ev)}（日本時間{open ? `・${timeLeft(ev.ends_at)}` : ""}）
+      </p>
+      {ev.wiki_page_id && (
+        <Link
+          href={`/wiki/article?id=${ev.wiki_page_id}`}
+          className="inline-block rounded-lg border-2 border-sky-500 px-3 py-1.5 text-sm font-semibold text-sky-800 dark:text-sky-200"
+        >
+          📖 攻略記事を読む
+        </Link>
+      )}
+    </header>
   );
 }
 

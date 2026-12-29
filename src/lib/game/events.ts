@@ -9,22 +9,29 @@ export type EventRow = {
   description: string;
   banner_path: string | null;
   wiki_page_id: number | null;
+  /** 予告の開始（この時刻から開始までバナーだけ出す。null なら予告なし） */
+  announce_at: string | null;
   starts_at: string;
   ends_at: string;
   sort_order: number;
 };
 
-export const EVENT_COLUMNS = "id, name, summary, description, banner_path, wiki_page_id, starts_at, ends_at, sort_order";
+export const EVENT_COLUMNS = "id, name, summary, description, banner_path, wiki_page_id, announce_at, starts_at, ends_at, sort_order";
 
 /** 開催中か（管理者には期間外のイベントも読めるので、画面ではこれで確かめる） */
 export const isEventOpen = (e: Pick<EventRow, "starts_at" | "ends_at">, now = Date.now()) =>
   Date.parse(e.starts_at) <= now && now < Date.parse(e.ends_at);
 
-/** 開催中のイベント（並び順 → 早く始まった順） */
+/** 予告中か（予告の開始は過ぎたが、まだ始まっていない） */
+export const isEventAnnounced = (e: Pick<EventRow, "announce_at" | "starts_at">, now = Date.now()) =>
+  !!e.announce_at && Date.parse(e.announce_at) <= now && now < Date.parse(e.starts_at);
+
+/** バナーを出すイベント: 開催中と予告中（開催中が先 → 並び順 → 早く始まる順） */
 export async function loadOpenEvents(supabase: SupabaseClient<Database>): Promise<EventRow[]> {
   const { data, error } = await supabase.from("Events").select(EVENT_COLUMNS).order("sort_order").order("starts_at");
   if (error) throw new Error(error.message);
-  return ((data ?? []) as EventRow[]).filter((e) => isEventOpen(e));
+  const list = (data ?? []) as EventRow[];
+  return [...list.filter((e) => isEventOpen(e)), ...list.filter((e) => isEventAnnounced(e))];
 }
 
 export const eventPath = (id: number) => `/event?id=${id}`;

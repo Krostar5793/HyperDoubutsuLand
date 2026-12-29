@@ -52,6 +52,8 @@ type Draft = {
   description: string;
   banner_path: string | null;
   wiki_page_id: number | null;
+  /** 予告の開始（空なら予告なし） */
+  announce: string;
   starts: string;
   ends: string;
   sort_order: number;
@@ -182,6 +184,7 @@ function EventForm({
     if (!d.name.trim()) return "イベントの名前を入れてください";
     if (!d.starts || !d.ends) return "開始と終了の日時を入れてください";
     if (fromJstInput(d.ends) <= fromJstInput(d.starts)) return "終了は開始より後にしてください";
+    if (d.announce && fromJstInput(d.announce) >= fromJstInput(d.starts)) return "予告の開始は、イベントの開始より前にしてください";
     for (const [i, x] of d.exchanges.entries()) {
       if (!x.cost_item_id) return `交換 ${i + 1}: 払うアイテムを選んでください`;
       if (x.reward_kind !== "perica" && !x.reward_id) return `交換 ${i + 1}: もらうものを選んでください`;
@@ -221,6 +224,7 @@ function EventForm({
         description: d.description,
         banner_path: d.banner_path,
         wiki_page_id: d.wiki_page_id,
+        announce_at: d.announce ? fromJstInput(d.announce) : "",
         starts_at: fromJstInput(d.starts),
         ends_at: fromJstInput(d.ends),
         sort_order: d.sort_order,
@@ -279,6 +283,20 @@ function EventForm({
           <span className="font-semibold">終了（日本時間）</span>
           <input type="datetime-local" value={d.ends} onChange={(e) => set("ends", e.target.value)} className={input} />
           <span className="block text-xs opacity-60">この時刻になった瞬間に終わります（例: 1/8 0:00 なら 1/7 23:59 まで）</span>
+        </label>
+        <label className="space-y-1">
+          <span className="font-semibold">予告の開始（日本時間・空なら予告なし）</span>
+          <span className="flex items-center gap-2">
+            <input type="datetime-local" value={d.announce} onChange={(e) => set("announce", e.target.value)} className={input} />
+            {d.announce && (
+              <button type="button" onClick={() => set("announce", "")} className="shrink-0 text-xs underline">
+                予告なし
+              </button>
+            )}
+          </span>
+          <span className="block text-xs opacity-60">
+            この時刻から開始まで、ホーム・攻略トップに「開催予告」のバナーを出します。イベントページでは名前・期間・説明・攻略記事だけ見られます（交換・ミッション・限定エリア・レイドは開始から）。
+          </span>
         </label>
         <label className="space-y-1">
           <span className="font-semibold">攻略記事（バナー・イベントページから開く）</span>
@@ -632,6 +650,7 @@ export function EventEditor({
           description: e.description,
           banner_path: e.banner_path,
           wiki_page_id: e.wiki_page_id,
+          announce: e.announce_at ? toJstInput(e.announce_at) : "",
           starts: toJstInput(e.starts_at),
           ends: toJstInput(e.ends_at),
           sort_order: e.sort_order,
@@ -649,6 +668,7 @@ export function EventEditor({
           description: "",
           banner_path: null,
           wiki_page_id: null,
+          announce: "",
           starts: "2027-01-01T00:00",
           ends: "2027-01-08T00:00",
           sort_order: 0,
@@ -661,7 +681,9 @@ export function EventEditor({
   const status = (e: EventRow) => {
     const now = Date.now();
     if (isEventOpen(e, now)) return <span className="rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">開催中</span>;
-    if (Date.parse(e.starts_at) > now) return <span className="rounded bg-sky-600 px-1.5 py-0.5 text-xs font-bold text-white">開催前</span>;
+    if (e.announce_at && Date.parse(e.announce_at) <= now && now < Date.parse(e.starts_at))
+      return <span className="rounded bg-sky-600 px-1.5 py-0.5 text-xs font-bold text-white">予告中</span>;
+    if (Date.parse(e.starts_at) > now) return <span className="rounded bg-sky-400 px-1.5 py-0.5 text-xs font-bold text-white">開催前</span>;
     return <span className="rounded bg-neutral-500 px-1.5 py-0.5 text-xs font-bold text-white">終了</span>;
   };
   const rest = { areas, items, equipments, species, wiki, onDone: () => setOpen(null) };
