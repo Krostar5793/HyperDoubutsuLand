@@ -1018,7 +1018,7 @@ function bringReserve(s, log, side = "ally") {
 }
 function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => {
-    const usable = hasAilment(s, e, "seal") ? [] : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk));
+    const usable = hasAilment(s, e, "seal") ? [] : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk) && (!sk.revive || fallenOf(s, e.side).length > 0));
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id };
   });
@@ -1472,6 +1472,7 @@ function boostSkill(skill, power, chance) {
   };
 }
 function bestTargetOf(s, actor, skill) {
+  if (skill.revive) return fallenOf(s, actor.side)[0]?.key;
   if (skill.target !== "enemy" && skill.target !== "ally") return void 0;
   const pool = fieldOf(s, skill.target === "enemy" ? actor.side === "ally" ? "enemy" : "ally" : actor.side);
   if (pool.length === 0) return void 0;
@@ -1482,7 +1483,12 @@ function performSkill(s, actor, skill, c, log, random) {
   if (hits > 1) log.push(`${hits} 回連続！`);
   const forced = c.anyTarget && c.target ? get(s, c.target) : void 0;
   const outcome = { hit: false, dealt: 0, struck: [] };
-  for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+  if (skill.revive) {
+    const targets = reviveTargets(s, actor, skill, c.target, random);
+    if (targets.length === 0) log.push("しかし、倒れた仲間はいない。");
+    for (const t of targets) reviveFighter(s, t, skill.revive, log, random, outcome);
+  }
+  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
       if (t.fainted) break;
@@ -1848,6 +1854,33 @@ function faint(s, f, log) {
   log.fx({ kind: "faint", target: f.key });
   bringReserve(s, log, f.side);
 }
+function fallenOf(s, side) {
+  return s.fighters.filter((f) => f.side === side && f.fainted).sort((a, b) => a.slot - b.slot);
+}
+function reviveTargets(s, actor, skill, chosen, random) {
+  const fallen = fallenOf(s, actor.side);
+  if (skill.target === "all_allies" || skill.target === "everyone") return fallen;
+  const c = chosen ? fallen.find((f) => f.key === chosen) : void 0;
+  return c ? [c] : fallen.length ? [fallen[Math.floor(random() * fallen.length)]] : [];
+}
+function reviveFighter(s, f, r, log, random, outcome) {
+  if (!f.fainted) return;
+  if (random() * 100 >= r.chance) {
+    log.push(`しかし、${f.name} は生き返らなかった…`);
+    log.fx({ kind: "miss", target: f.key });
+    return;
+  }
+  outcome.hit = true;
+  f.fainted = false;
+  f.hp = Math.max(1, Math.min(f.stats.hp, Math.floor(f.stats.hp * r.hpPercent / 100)));
+  f.defending = false;
+  f.downs = noDowns();
+  delete f.ups;
+  delete f.buffs;
+  delete f.ailments;
+  log.push(`${f.name} は生き返った！`);
+  log.fx({ kind: "revive", target: f.key, hp: f.hp });
+}
 function endureOf(s, f) {
   const state = ailmentsOf(s, f, "endure")[0];
   if (state) return { def: state.def, ailmentId: state.id };
@@ -2195,6 +2228,15 @@ function autoCommand(s, actor) {
     const pool2 = skill.target === "self" ? [actor] : skill.target === "everyone" ? [...foes, ...friends] : skill.target === "enemy" || skill.target === "all_enemies" ? foes : friends;
     if (pool2.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    if (skill.revive) {
+      const fallen = fallenOf(s, actor.side);
+      if (fallen.length === 0) continue;
+      const worth = (f) => skill.revive.chance / 100 * f.stats.hp * (1 + skill.revive.hpPercent / 100);
+      const parts = (list) => ({ damage: 0, heal: list.reduce((a, f) => a + worth(f), 0), buff: 0, debuff: 0 });
+      if (skill.target === "ally") for (const f of fallen) candidates.push({ skill, target: f.key, parts: parts([f]), mp, cost: 0 });
+      else candidates.push({ skill, parts: parts(fallen), mp, cost: 0 });
+      continue;
+    }
     if (skill.gamble) {
       candidates.push({ skill, parts: gambleValueParts(s, actor, skill), mp, cost: 0 });
       continue;
@@ -2214,7 +2256,7 @@ function autoCommand(s, actor) {
     }
   }
   if (candidates.length === 0) return null;
-  const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) ? "heal" : null;
+  const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && (friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) || fallenOf(s, actor.side).length > 0) ? "heal" : null;
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
   const favor = new Set(actor.autoFavor ?? []);
@@ -2306,6 +2348,7 @@ function toSkillDefs(r) {
     ignoreSubstitute: s.ignore_substitute ?? false,
     speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
     gamble: gambleOf(s),
+    revive: s.category === "heal" && s.revive_chance != null && (s.target === "ally" || s.target === "all_allies") ? { chance: Number(s.revive_chance), hpPercent: Number(s.revive_hp_percent) } : null,
     effects: r.effects.filter((e) => e.skill_id === s.id && !e.to_self).map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
     buffs: r.buffs.filter((b) => b.skill_id === s.id && !b.to_self).map(toSkillBuff),
     // 使った本人（自分）への効果

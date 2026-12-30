@@ -153,6 +153,12 @@ export type SkillDef = {
   speedMod?: number | null;
   /** ダイス・スロット: 使うと、出目・揃った絵柄で決まる特技が出る（出た特技の MP は払わない。gamble.ts） */
   gamble?: GambleSpec | null;
+  /**
+   * 蘇生（回復の特技で、対象が味方 1 体・味方全体のとき）: 対象は倒れた味方（場から外れたものも）で、
+   * chance % の確率で、最大 HP の hpPercent % で生き返る。回復量（威力）は使わない。
+   * 場にいたものはその場で起き上がり、場から外れていたものはスタンバイに戻る
+   */
+  revive?: { chance: number; hpPercent: number } | null;
 };
 
 /**
@@ -624,6 +630,8 @@ export type BattleEffect =
   | { kind: "down"; target: string; stat: DownStat; stages: number; changed: boolean }
   | { kind: "resist"; target: string }
   | { kind: "faint"; target: string }
+  /** 生き返った（hp: 生き返ったあとの HP） */
+  | { kind: "revive"; target: string; hp: number }
   | { kind: "enter"; target: string; replaces?: string[] }
   | { kind: "switch"; out: string; in: string }
   /** 戦闘を止めての入れ替え: 入れ替えたあとの場（左端のマス）と、下がった・入ったモンスター */
@@ -996,7 +1004,9 @@ export function enemyCommands(s: BattleState, random: () => number): Command[] {
   return fieldOf(s, "enemy").map((e) => {
     const usable = hasAilment(s, e, "seal")
       ? []
-      : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk));
+      : e.skillIds
+          .map((id) => s.skills[id])
+          .filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk) && (!sk.revive || fallenOf(s, e.side).length > 0));
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     return pick.id === 0
       ? { actor: e.key, type: "fight" as const }
@@ -1548,6 +1558,7 @@ function boostSkill(skill: SkillDef, power: number, chance: number): SkillDef {
 
 /** ダイス・スロットで出た特技を使う相手（1 体を狙う特技は、いちばん効果のありそうな相手） */
 function bestTargetOf(s: BattleState, actor: Fighter, skill: SkillDef): string | undefined {
+  if (skill.revive) return fallenOf(s, actor.side)[0]?.key;
   if (skill.target !== "enemy" && skill.target !== "ally") return undefined;
   const pool = fieldOf(s, skill.target === "enemy" ? (actor.side === "ally" ? "enemy" : "ally") : actor.side);
   if (pool.length === 0) return undefined;
@@ -1563,7 +1574,13 @@ function performSkill(s: BattleState, actor: Fighter, skill: SkillDef, c: Extrac
   const forced = (c as { anyTarget?: boolean }).anyTarget && c.target ? get(s, c.target) : undefined;
   // 1 体にでも当たったか（自分への効果の条件）と、与えたダメージの合計（吸収）
   const outcome = { hit: false, dealt: 0, struck: [] as Fighter[] };
-  for (const aimed of forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+  // 蘇生: 倒れた味方を確率で生き返らせる（ヒット数・身代わりは関係なし）
+  if (skill.revive) {
+    const targets = reviveTargets(s, actor, skill, c.target, random);
+    if (targets.length === 0) log.push("しかし、倒れた仲間はいない。");
+    for (const t of targets) reviveFighter(s, t, skill.revive, log, random, outcome);
+  }
+  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
     // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
@@ -2072,6 +2089,46 @@ function faint(s: BattleState, f: Fighter, log: Recorder) {
   bringReserve(s, log, f.side);
 }
 
+/** 倒れた仲間（場から外れたものも。枠の小さい順） */
+export function fallenOf(s: Pick<BattleState, "fighters">, side: Fighter["side"]): Fighter[] {
+  return s.fighters.filter((f) => f.side === side && f.fainted).sort((a, b) => a.slot - b.slot);
+}
+
+/** 蘇生の特技の対象: 味方 1 体なら選んだ倒れた仲間（いなければ倒れた仲間のだれか）、味方全体なら倒れた仲間の全員 */
+function reviveTargets(s: BattleState, actor: Fighter, skill: SkillDef, chosen: string | undefined, random: () => number): Fighter[] {
+  const fallen = fallenOf(s, actor.side);
+  if (skill.target === "all_allies" || skill.target === "everyone") return fallen;
+  const c = chosen ? fallen.find((f) => f.key === chosen) : undefined;
+  return c ? [c] : fallen.length ? [fallen[Math.floor(random() * fallen.length)]] : [];
+}
+
+/** 生き返らせる（確率）。状態異常・ステータスの上下は消えた状態で起き上がる */
+function reviveFighter(
+  s: BattleState,
+  f: Fighter,
+  r: NonNullable<SkillDef["revive"]>,
+  log: Recorder,
+  random: () => number,
+  outcome: { hit: boolean },
+) {
+  if (!f.fainted) return;
+  if (random() * 100 >= r.chance) {
+    log.push(`しかし、${f.name} は生き返らなかった…`);
+    log.fx({ kind: "miss", target: f.key });
+    return;
+  }
+  outcome.hit = true;
+  f.fainted = false;
+  f.hp = Math.max(1, Math.min(f.stats.hp, Math.floor((f.stats.hp * r.hpPercent) / 100)));
+  f.defending = false;
+  f.downs = noDowns();
+  delete f.ups;
+  delete f.buffs;
+  delete f.ailments;
+  log.push(`${f.name} は生き返った！`);
+  log.fx({ kind: "revive", target: f.key, hp: f.hp });
+}
+
 /** 生き残る効果（状態の「生き残る」→ パッシブ特技・装備の順）。なければ null */
 function endureOf(s: BattleState, f: Fighter): { def: StatusEffectDef; ailmentId: string | null } | null {
   const state = ailmentsOf(s, f, "endure")[0];
@@ -2574,6 +2631,16 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
             : friends;
     if (pool.length === 0) continue;
     const mp = mpCostOf(actor, skill);
+    // 蘇生: 倒れた仲間がいるときだけ。生き返る見込み（確率 × (生き返ったときの HP + 最大 HP)）を回復の見込みにする
+    if (skill.revive) {
+      const fallen = fallenOf(s, actor.side);
+      if (fallen.length === 0) continue;
+      const worth = (f: Fighter) => (skill.revive!.chance / 100) * f.stats.hp * (1 + skill.revive!.hpPercent / 100);
+      const parts = (list: Fighter[]): ValueParts => ({ damage: 0, heal: list.reduce((a, f) => a + worth(f), 0), buff: 0, debuff: 0 });
+      if (skill.target === "ally") for (const f of fallen) candidates.push({ skill, target: f.key, parts: parts([f]), mp, cost: 0 });
+      else candidates.push({ skill, parts: parts(fallen), mp, cost: 0 });
+      continue;
+    }
     // ダイス・スロット: 出る特技の見込みを、出る確率で重みをつけて足す
     if (skill.gamble) {
       candidates.push({ skill, parts: gambleValueParts(s, actor, skill), mp, cost: 0 });
@@ -2603,7 +2670,7 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
         ? "buff"
         : tactic === "weaken"
           ? "debuff"
-          : tactic === "careful" && friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE)
+          : tactic === "careful" && (friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) || fallenOf(s, actor.side).length > 0)
             ? "heal"
             : null;
   // 優先するものが見込める候補があれば、その中から（優先するものの大きさ → 合計 の順で）選ぶ

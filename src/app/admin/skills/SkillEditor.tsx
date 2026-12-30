@@ -53,6 +53,8 @@ const NEW_SKILL: EditorSkill = {
   stat_ref_percent: null,
   ignore_substitute: false,
   speed_mod: null,
+  revive_chance: null,
+  revive_hp_percent: 50,
   gamble_kind: null,
   slot_reels: 3,
   slot_speed: 6,
@@ -135,6 +137,8 @@ export function SkillEditor({
       stat_ref_percent: rest.attack_stat === "hp" || rest.attack_stat === "mp" ? rest.stat_ref_percent : null,
       ignore_substitute: (rest.category === "attack" || rest.category === "support") && rest.ignore_substitute,
       speed_mod: rest.category === "passive" ? null : rest.speed_mod,
+      revive_chance: rest.category === "heal" && (rest.target === "ally" || rest.target === "all_allies") ? rest.revive_chance : null,
+      revive_hp_percent: rest.revive_hp_percent,
       gamble_kind: rest.category === "passive" ? null : rest.gamble_kind,
       slot_reels: rest.slot_reels,
       slot_speed: rest.slot_speed,
@@ -351,6 +355,48 @@ export function SkillEditor({
                   heal={draft.category === "heal"}
                   onChange={(c) => set("stat_curve", c)}
                 />
+              )}
+              {draft.category === "heal" && (draft.target === "ally" || draft.target === "all_allies") && (
+                <div className="space-y-1 rounded border border-black/10 p-2 sm:col-span-2 dark:border-white/15">
+                  <label className="flex items-center gap-2 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={draft.revive_chance !== null}
+                      onChange={(e) => set("revive_chance", e.target.checked ? 100 : null)}
+                    />
+                    蘇生（倒れた味方を生き返らせる）
+                  </label>
+                  {draft.revive_chance !== null && (
+                    <div className="flex flex-wrap items-center gap-3 text-sm">
+                      <label className="flex items-center gap-1">
+                        <span className="whitespace-nowrap">生き返る確率</span>
+                        <NumberInput
+                          min={0}
+                          max={100}
+                          value={draft.revive_chance}
+                          onChange={(e) => set("revive_chance", Math.min(100, Math.max(0, num(e.target.value))))}
+                          className={`${input} w-20`}
+                        />
+                        %
+                      </label>
+                      <label className="flex items-center gap-1">
+                        <span className="whitespace-nowrap">生き返ったときの HP: 最大 HP の</span>
+                        <NumberInput
+                          min={1}
+                          max={100}
+                          value={draft.revive_hp_percent}
+                          onChange={(e) => set("revive_hp_percent", Math.min(100, Math.max(1, num(e.target.value, 50))))}
+                          className={`${input} w-20`}
+                        />
+                        %
+                      </label>
+                    </div>
+                  )}
+                  <p className="text-xs opacity-60">
+                    オンにすると、対象は倒れた味方だけになります（{draft.target === "all_allies" ? "倒れた味方の全員" : "倒れた味方 1 体"}）。回復量・威力は使いません。
+                    状態異常やステータスの上下は消えた状態で起き上がります。場から外れていた仲間はスタンバイに戻ります。
+                  </p>
+                </div>
               )}
               {isAttack && (
                 <StatusBonusEditor

@@ -51,6 +51,8 @@ export default function SkillsPage() {
       stat_ref_percent: s.stat_ref_percent == null ? null : Number(s.stat_ref_percent),
       ignore_substitute: s.ignore_substitute ?? false,
       speed_mod: s.speed_mod ?? null,
+      revive_chance: s.revive_chance == null ? null : Number(s.revive_chance),
+      revive_hp_percent: Number(s.revive_hp_percent),
       gamble_kind: (s.gamble_kind as EditorSkill["gamble_kind"]) ?? null,
       slot_reels: s.slot_reels,
       slot_speed: Number(s.slot_speed),

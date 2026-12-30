@@ -7,7 +7,7 @@ import { SlotMachine } from "@/components/battle/SlotMachine";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
+import { autoCommand, canChoose, fallenOf, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -136,6 +136,18 @@ function applyEffect(view: BattleState, e: BattleEffect) {
       }
       break;
     }
+    case "revive": {
+      const f = get(e.target);
+      if (f) {
+        f.fainted = false;
+        f.hp = e.hp;
+        f.downs = Object.fromEntries(Object.keys(f.downs).map((k) => [k, 0])) as typeof f.downs;
+        delete f.ups;
+        delete f.buffs;
+        delete f.ailments;
+      }
+      break;
+    }
     case "enter": {
       const f = get(e.target);
       if (f) f.onField = true;
@@ -173,7 +185,7 @@ type Step =
   | { kind: "items" }
   /** スロットの目押し */
   | { kind: "slot"; skill: SkillDef }
-  | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command };
+  | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command; revive?: boolean };
 
 /**
  * 戦闘画面。場に出ている味方のコマンドを 1 体ずつ選び、全員分そろったらサーバーに送る。
@@ -647,7 +659,7 @@ export function BattleView({
           f={a}
           fx={fx[a.key]}
           active={!playing && a.key === current?.key && !state.result}
-          selectable={targetStep?.side === "ally" && !a.fainted}
+          selectable={targetStep?.side === "ally" && (targetStep.revive ? a.fainted : !a.fainted)}
           onClick={() => targetStep && choose(targetStep.make(a.key))}
         />
       )}
@@ -722,7 +734,7 @@ export function BattleView({
               {skills.map((sk) => (
                 <li key={sk.id}>
                   <button
-                    disabled={mpCostOf(current, sk) > current.mp || !!typeSealOf(cmdState, current, sk)}
+                    disabled={mpCostOf(current, sk) > current.mp || !!typeSealOf(cmdState, current, sk) || (!!sk.revive && fallenOf(cmdState, "ally").length === 0)}
                     title={typeSealOf(cmdState, current, sk) ? `${typeSealOf(cmdState, current, sk)!.def.name}${typeSealOf(cmdState, current, sk)!.field ? "で" : "されていて"}使えない` : undefined}
                     onClick={() => {
                       if (sk.gamble?.kind === "slot") {
@@ -731,6 +743,7 @@ export function BattleView({
                         setStep({
                           kind: "target",
                           side: sk.target,
+                          revive: !!sk.revive,
                           make: (t) => ({ actor: current.key, type: "skill", skillId: sk.id, target: t }),
                         });
                       } else {
@@ -805,7 +818,23 @@ export function BattleView({
               onCancel={() => setStep({ kind: "skills" })}
             />
           )}
-          {targetStep && <p className="text-sm text-sky-700 dark:text-sky-300">対象を選んでください</p>}
+          {targetStep && (
+            <p className="text-sm text-sky-700 dark:text-sky-300">{targetStep.revive ? "生き返らせる仲間を選んでください" : "対象を選んでください"}</p>
+          )}
+          {targetStep?.revive && (
+            // 倒れて場から外れた仲間もいるので、名前のボタンでも選べるようにする
+            <div className="flex flex-wrap gap-1">
+              {fallenOf(cmdState, "ally").map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => choose(targetStep.make(f.key))}
+                  className="rounded border border-black/15 px-2 py-1 text-sm hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          )}
           {step.kind !== "menu" && step.kind !== "slot" && (
             <button onClick={() => setStep({ kind: "menu" })} className="text-sm underline">
               戻る

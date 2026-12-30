@@ -42,6 +42,10 @@ export type SkillPayload = {
   ignore_substitute: boolean;
   /** 行動の素早さの補正（%）。null なら補正なし（パッシブ特技・装備の補正が乗る） */
   speed_mod: number | null;
+  /** 蘇生（回復で対象が味方 1 体・味方全体のとき）: 倒れた味方が生き返る確率（%）。null なら蘇生しない */
+  revive_chance: number | null;
+  /** 蘇生: 生き返ったときの HP（最大 HP の %） */
+  revive_hp_percent: number;
   /** ダイス・スロット（null ならふつうの特技） */
   gamble_kind: "dice" | "slot" | null;
   slot_reels: number;

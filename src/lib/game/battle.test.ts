@@ -2062,3 +2062,55 @@ describe("結界", () => {
     expect(autoCommand(mine, get(mine, "a1"))).toMatchObject({ type: "skill", skillId: 402 });
   });
 });
+
+describe("蘇生", () => {
+  const raise: SkillDef = { ...heal, id: 60, name: "そせい", mp_cost: 0, revive: { chance: 50, hpPercent: 50 } };
+  const raiseAll: SkillDef = { ...raise, id: 61, name: "みんなそせい", target: "all_allies", revive: { chance: 100, hpPercent: 25 } };
+  const make = (skills: SkillDef[], allies: FighterInput[]) =>
+    createBattle({ allies, enemies: [enemy(1, { stats: stats({ hp: 999, atk: 1, spd: 1 }) })], skills, statusEffects: effects, boss: false });
+
+  it("確率で、倒れた味方が最大 HP の % で生き返る（場にいたものはその場で起き上がる）", () => {
+    const allies = [ally(1, { stats: stats({ spd: 99 }), skillIds: [60] }), ally(2, { hp: 0 })];
+    // 倒れて場に残っている
+    const onField = () => {
+      const st = make([raise], allies);
+      st.fighters.find((f) => f.key === "a2")!.onField = true;
+      return st;
+    };
+    const ok = runTurn(onField(), [{ actor: "a1", type: "skill", skillId: 60, target: "a2" }], () => 0.3);
+    const a2 = ok.fighters.find((f) => f.key === "a2")!;
+    expect(a2.fainted).toBe(false);
+    expect(a2.hp).toBe(50);
+    expect(a2.onField).toBe(true);
+    expect(ok.log[0].join()).toContain("味方2 は生き返った！");
+    // 確率に外れると生き返らない
+    const ng = runTurn(onField(), [{ actor: "a1", type: "skill", skillId: 60, target: "a2" }], () => 0.7);
+    expect(ng.fighters.find((f) => f.key === "a2")!.fainted).toBe(true);
+    expect(ng.log[0].join()).toContain("生き返らなかった");
+  });
+
+  it("味方全体: 倒れた仲間の全員。場から外れていた仲間はスタンバイに戻る。状態は消える", () => {
+    const allies = [ally(1, { stats: stats({ spd: 99 }), skillIds: [61] }), ally(2, { hp: 0 }), ally(3, { hp: 0 })];
+    const st = make([raiseAll], allies);
+    const a3 = st.fighters.find((f) => f.key === "a3")!;
+    a3.onField = false;
+    a3.downs.atk = 2;
+    const t = runTurn(st, [{ actor: "a1", type: "skill", skillId: 61 }], mid);
+    const r2 = t.fighters.find((f) => f.key === "a2")!;
+    const r3 = t.fighters.find((f) => f.key === "a3")!;
+    expect([r2.fainted, r3.fainted]).toEqual([false, false]);
+    expect(r2.hp).toBe(25);
+    expect(r3.onField).toBe(false);
+    expect(r3.downs.atk).toBe(0);
+  });
+
+  it("倒れた仲間がいなければ何も起きない。AI は倒れた仲間がいるときだけ使う", () => {
+    const allies = [ally(1, { stats: stats({ spd: 99 }), skillIds: [61], tactic: "careful" }), ally(2)];
+    const st = make([raiseAll], allies);
+    expect(runTurn(st, [{ actor: "a1", type: "skill", skillId: 61 }], mid).log[0].join()).toContain("倒れた仲間はいない");
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    expect(autoCommand(st, me)?.type).toBe("fight");
+    st.fighters.find((f) => f.key === "a2")!.fainted = true;
+    expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 61 });
+  });
+});

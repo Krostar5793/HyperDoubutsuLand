@@ -64,6 +64,10 @@ export function toSkillDefs(r: SkillRows): SkillDef[] {
     ignoreSubstitute: s.ignore_substitute ?? false,
     speedMod: s.speed_mod == null ? null : Number(s.speed_mod),
     gamble: gambleOf(s),
+    revive:
+      s.category === "heal" && s.revive_chance != null && (s.target === "ally" || s.target === "all_allies")
+        ? { chance: Number(s.revive_chance), hpPercent: Number(s.revive_hp_percent) }
+        : null,
     effects: r.effects
       .filter((e) => e.skill_id === s.id && !e.to_self)
       .map((e) => ({ status_effect_id: e.status_effect_id, chance: Number(e.chance) })),
