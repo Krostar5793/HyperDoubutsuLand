@@ -24,7 +24,18 @@ export type LabMonster = {
   imagePath: string | null;
   level: number;
   place: string;
+  /** ロックしている（合成の親に選べない） */
+  locked?: boolean;
 };
+
+/** バトル・スタンバイにいるモンスターを親にするときは、ひとこと確かめる（やめたら false） */
+export function confirmPartyParents(monsters: LabMonster[], ids: string[]): boolean {
+  const inParty = ids.map((id) => monsters.find((m) => m.id === id)).filter((m): m is LabMonster => !!m && (m.place === "バトル" || m.place === "スタンバイ"));
+  if (!inParty.length) return true;
+  return confirm(
+    `${inParty.map((m) => `${m.name}（${m.place}）`).join("、")} は編成に入っています。合成の素材にすると、合成したときにいなくなります。選びますか？`,
+  );
+}
 
 /** 親の並べ替え（レベルの降順が読み込んだときの並び）。昇順・降順は別に選ぶ */
 const SORTS = {
@@ -119,6 +130,8 @@ export function FusionLab({
 
   const toggleParent = (id: string) => {
     setMessage(null);
+    // 編成に入っているモンスターを選ぶときは、ひとこと確かめる（外すときは確かめない）
+    if (!parents.includes(id) && !confirmPartyParents(monsters, [id])) return;
     const next = parents.includes(id) ? parents.filter((p) => p !== id) : [...parents, id].slice(-2);
     setParents(next);
     setPreview(null);
@@ -210,20 +223,31 @@ export function FusionLab({
           <ul className="flex max-h-[480px] flex-wrap gap-2 overflow-y-auto">
             {shown.map((m) => {
               const on = parents.includes(m.id);
+              const blocked = m.place === "預り所" || m.locked;
               return (
                 <li key={m.id}>
                   <button
-                    disabled={pending || m.place === "預り所"}
+                    disabled={pending || blocked}
                     onClick={() => toggleParent(m.id)}
-                    className={`block rounded-xl text-left ${on ? "ring-2 ring-emerald-500" : ""} ${m.place === "預り所" ? "cursor-not-allowed opacity-40 grayscale" : ""}`}
-                    title={m.place === "預り所" ? "マイハウスの預り所に預けているので合成できません" : `${m.element ? `${m.element}属性` : "属性なし"} / ${m.place}`}
+                    className={`relative block rounded-xl text-left ${on ? "ring-2 ring-emerald-500" : ""} ${blocked ? "cursor-not-allowed opacity-40 grayscale" : ""}`}
+                    title={
+                      m.locked
+                        ? "ロックしているので合成できません（モンスターの詳細でロックを外せます）"
+                        : m.place === "預り所"
+                          ? "マイハウスの預り所に預けているので合成できません"
+                          : `${m.element ? `${m.element}属性` : "属性なし"} / ${m.place}`
+                    }
                   >
+                    {m.locked && (
+                      <span className="pointer-events-none absolute -top-1 -right-1 z-10 rounded-full bg-neutral-800 px-1.5 text-xs text-white shadow">🔒</span>
+                    )}
                     <MonsterCardView
                       layout={cardLayout}
                       data={{ name: m.name, speciesName: m.speciesName, imagePath: m.imagePath, level: m.level, rank: m.rank }}
                     />
                     <span className="block px-1 text-xs opacity-70">
                       {m.element ? `${m.element}属性` : "属性なし"} / {m.place}
+                      {m.locked && " / ロック中"}
                     </span>
                   </button>
                 </li>

@@ -23,6 +23,7 @@ import { toRankTable } from "@/lib/game/ranks";
 import { Loaded, useLoad, useSession } from "@/lib/session";
 import { MonsterActions } from "./MonsterActions";
 import { AutoSettings } from "./AutoSettings";
+import { LockToggle } from "./LockToggle";
 import { NicknameEditor } from "./NicknameEditor";
 import { EquipmentSection, type OwnedEquipment } from "./EquipmentSection";
 import { DiceTables } from "./DiceTables";
@@ -201,6 +202,9 @@ function MonsterDetailContent() {
                 <MonsterImage imagePath={species.image_path} name={species.name} size={96} />
                 <div>
                   <NicknameEditor monsterId={m.id} nickname={m.nickname} speciesName={species.name} />
+                  <div className="mt-1">
+                    <LockToggle monsterId={m.id} locked={m.locked} />
+                  </div>
                   <p className="text-sm opacity-70">
                     {species.name}
                     {species.rank && ` / ランク ${species.rank}`} / サイズ {size} / {SLOT_LABEL(m.party_slot, m.in_storage)}
@@ -334,6 +338,7 @@ function MonsterDetailContent() {
                 skills={skills.filter((k) => k.category !== "passive").map((k) => ({ id: k.id, name: k.name ?? "特技" }))}
               />
               <MonsterActions
+                locked={m.locked}
                 monsterId={m.id}
                 limitPoints={m.limit_points}
                 allocations={allocations}

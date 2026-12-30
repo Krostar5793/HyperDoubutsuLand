@@ -306,7 +306,8 @@ export async function searchFusion(supabase: Admin, userId: string): Promise<Fus
     supabase.from("Monster_Species").select("id, image_path"),
   ]);
   const parents: FusionParent[] = rows(monsters)
-    .filter((m) => m.species && m.level >= FUSION.minParentLevel)
+    // ロックしているモンスターは親の候補にしない
+    .filter((m) => m.species && m.level >= FUSION.minParentLevel && !m.locked)
     .map((m) => ({ ...m, species: m.species as FusionSpecies, skillIds: [] }));
 
   // すべての 2 体の組み合わせで、生まれる子を調べる

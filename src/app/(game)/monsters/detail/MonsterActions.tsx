@@ -12,8 +12,11 @@ export function MonsterActions({
   limitPoints,
   allocations,
   note,
+  locked = false,
 }: {
   monsterId: string;
+  /** ロック中はリリースできない */
+  locked?: boolean;
   limitPoints: number;
   allocations: Allocation[];
   /** ステータスの表の下に出す注意書き */
@@ -72,8 +75,9 @@ export function MonsterActions({
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
 
       <section>
+        {locked && <p className="mb-2 text-xs opacity-70">ロック中はリリースできません（上の「🔒 ロック中」を押すと外せます）。</p>}
         <button
-          disabled={pending}
+          disabled={pending || locked}
           onClick={() => {
             if (confirm("このモンスターをリリースします。元に戻せません。よろしいですか？")) {
               run(async () => {
@@ -83,7 +87,7 @@ export function MonsterActions({
               });
             }
           }}
-          className="rounded-md border border-red-600 px-3 py-2 text-sm text-red-700 dark:text-red-400"
+          className="rounded-md border border-red-600 px-3 py-2 text-sm text-red-700 disabled:opacity-40 dark:text-red-400"
         >
           リリースする
         </button>

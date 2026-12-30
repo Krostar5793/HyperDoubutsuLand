@@ -60,6 +60,8 @@ export type FusionParent = {
   parent_b_species_id?: number | null;
   /** その個体が今使える特技（個体の特技があればそれ、なければ図鑑の特技） */
   skillIds: number[];
+  /** ロックしている（合成の親に使えない） */
+  locked?: boolean;
 };
 
 export type FusionRecipe = { parent_a_species_id: number; parent_b_species_id: number; child_species_id: number };
@@ -184,6 +186,7 @@ const parentsKey = (p: FusionParent) =>
 /** 合成できる親か（レベルと、同じ個体でないか） */
 export function checkParents(a: FusionParent, b: FusionParent): string | null {
   if (a.id === b.id) return "同じモンスターどうしは合成できません";
+  if (a.locked || b.locked) return "ロックしているモンスターは合成に使えません（モンスターの詳細でロックを外してください）";
   if (a.level < FUSION.minParentLevel || b.level < FUSION.minParentLevel) {
     return `合成できるのは Lv${FUSION.minParentLevel} 以上のモンスターです`;
   }

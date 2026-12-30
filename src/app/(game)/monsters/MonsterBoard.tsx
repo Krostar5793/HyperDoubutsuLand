@@ -27,6 +27,8 @@ export type BoardMonster = {
   size: number;
   /** 図鑑番号（並べ替え用） */
   speciesId: number;
+  /** ロックしている（合成の親に使えず、リリースもできない） */
+  locked?: boolean;
 };
 
 /** 控えの並べ替え（obtained は手に入れた順。読み込んだときの並び）。昇順・降順は別に選ぶ */
@@ -128,6 +130,11 @@ export function MonsterBoard({
           サイズ {m.size}
         </span>
       )}
+      {m.locked && (
+        <span className="pointer-events-none absolute -right-1 -top-1 rounded-full bg-neutral-800 px-1.5 text-[11px] text-white shadow" title="ロック中">
+          🔒
+        </span>
+      )}
     </span>
   );
 
@@ -193,12 +200,14 @@ export function MonsterBoard({
             </Link>
           ) : embedded ? (
             <button
+              disabled={selectedMonster.locked}
+              title={selectedMonster.locked ? "ロック中はリリースできません" : undefined}
               onClick={() => {
                 if (confirm(`${selectedMonster.name} をリリースします。元に戻せません。よろしいですか？`)) {
                   run(() => releaseMonsterAction(selectedMonster.id));
                 }
               }}
-              className="rounded bg-red-500/80 px-2 py-1"
+              className="rounded bg-red-500/80 px-2 py-1 disabled:opacity-40"
             >
               リリース
             </button>
@@ -315,9 +324,10 @@ export function MonsterBoard({
                 <span className="flex gap-1">
                 {embedded && (
                   <button
-                    disabled={pending}
+                    disabled={pending || m.locked}
+                    title={m.locked ? "ロック中はリリースできません" : undefined}
                     onClick={() => confirm(`${m.name} をリリースします。よろしいですか？`) && run(() => releaseMonsterAction(m.id))}
-                    className="rounded border border-red-500 px-2 py-1 text-xs text-red-600"
+                    className="rounded border border-red-500 px-2 py-1 text-xs text-red-600 disabled:opacity-40"
                   >
                     リリース
                   </button>

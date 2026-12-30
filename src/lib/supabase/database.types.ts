@@ -1567,14 +1567,14 @@ isOneToOne: false
                   ]
                 },"Player_Monsters": {
                   Row: {
-                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_favor_skills": (number)[],"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_daycare": boolean,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"nickname": string | null,"obtained_at": string,"owner_id": string,"parent_a_species_id": number | null,"parent_b_species_id": number | null,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
+                    "alloc_atk": number,"alloc_def": number,"alloc_hp": number,"alloc_int": number,"alloc_mp": number,"alloc_spd": number,"auto_favor_skills": (number)[],"auto_off_skills": (number)[],"exp": number,"growth_bonus": NonNullable<Json>,"id": string,"in_daycare": boolean,"in_storage": boolean,"level": number,"level_cap": number,"limit_points": number,"locked": boolean,"nickname": string | null,"obtained_at": string,"owner_id": string,"parent_a_species_id": number | null,"parent_b_species_id": number | null,"party_slot": number | null,"source": string | null,"species_id": number,"stat_bonus": NonNullable<Json>,"tactic": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"locked"?: boolean,"nickname"?: string | null,"obtained_at"?: string,"owner_id": string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id": number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Update: {
-                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
+                    "alloc_atk"?: number,"alloc_def"?: number,"alloc_hp"?: number,"alloc_int"?: number,"alloc_mp"?: number,"alloc_spd"?: number,"auto_favor_skills"?: (number)[],"auto_off_skills"?: (number)[],"exp"?: number,"growth_bonus"?: NonNullable<Json>,"id"?: string,"in_daycare"?: boolean,"in_storage"?: boolean,"level"?: number,"level_cap"?: number,"limit_points"?: number,"locked"?: boolean,"nickname"?: string | null,"obtained_at"?: string,"owner_id"?: string,"parent_a_species_id"?: number | null,"parent_b_species_id"?: number | null,"party_slot"?: number | null,"source"?: string | null,"species_id"?: number,"stat_bonus"?: NonNullable<Json>,"tactic"?: string
                   }
                   Relationships: [
                     {
@@ -2727,6 +2727,9 @@ isOneToOne: false
                            },
 "set_monster_auto":
 { Args: { "p_auto_favor_skills"?: (number)[],"p_auto_off_skills": (number)[],"p_monster_id": string,"p_tactic": string }; Returns: undefined
+                           },
+"set_monster_lock":
+{ Args: { "p_locked": boolean,"p_monster_id": string }; Returns: undefined
                            },
 "set_monster_nickname":
 { Args: { "p_monster_id": string,"p_nickname": string }; Returns: string

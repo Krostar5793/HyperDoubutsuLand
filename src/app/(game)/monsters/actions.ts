@@ -48,7 +48,7 @@ export async function loadBoardAction(): Promise<{ monsters: BoardMonster[]; box
   const [{ data: monsters, error }, { data: profile }] = await Promise.all([
     supabase
       .from("Player_Monsters")
-      .select("id, nickname, level, party_slot, in_storage, in_daycare, species_id, species:Monster_Species(name, rank, image_path, size)")
+      .select("id, nickname, level, party_slot, in_storage, in_daycare, locked, species_id, species:Monster_Species(name, rank, image_path, size)")
       .eq("owner_id", userId)
       .order("obtained_at"),
     supabase.from("profiles").select("box_capacity").eq("id", userId).maybeSingle(),
@@ -67,6 +67,7 @@ export async function loadBoardAction(): Promise<{ monsters: BoardMonster[]; box
       inDaycare: m.in_daycare,
       size: sizeOf(m.species ?? {}),
     speciesId: m.species_id,
+      locked: m.locked,
     })),
     boxCapacity: profile?.box_capacity ?? 0,
   };

@@ -3798,6 +3798,7 @@ function usedRecipeIds(a, b, childSpeciesId, recipes, quadRecipes) {
 var parentsKey = (p) => p.parent_a_species_id != null && p.parent_b_species_id != null ? pairKey(p.parent_a_species_id, p.parent_b_species_id) : null;
 function checkParents(a, b) {
   if (a.id === b.id) return "同じモンスターどうしは合成できません";
+  if (a.locked || b.locked) return "ロックしているモンスターは合成に使えません（モンスターの詳細でロックを外してください）";
   if (a.level < FUSION.minParentLevel || b.level < FUSION.minParentLevel) {
     return `合成できるのは Lv${FUSION.minParentLevel} 以上のモンスターです`;
   }
@@ -3986,7 +3987,7 @@ async function searchFusion(supabase, userId) {
     supabase.from("Player_Fusion_Quad_Recipes").select("recipe_id").eq("owner_id", userId),
     supabase.from("Monster_Species").select("id, image_path")
   ]);
-  const parents = rows(monsters).filter((m) => m.species && m.level >= FUSION.minParentLevel).map((m) => ({ ...m, species: m.species, skillIds: [] }));
+  const parents = rows(monsters).filter((m) => m.species && m.level >= FUSION.minParentLevel && !m.locked).map((m) => ({ ...m, species: m.species, skillIds: [] }));
   const found = /* @__PURE__ */ new Map();
   for (let i = 0; i < parents.length; i++) {
     for (let j = i + 1; j < parents.length; j++) {
