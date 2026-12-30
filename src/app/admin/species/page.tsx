@@ -17,7 +17,7 @@ export default function SpeciesImagesPage() {
       supabase.from("Skills").select("id, name, slot_cost, mp_cost").order("id"),
       supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
       loadSizeRules(supabase),
-      supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+      supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate, sort_order").order("sort_order"),
     ]);
     const rankTable = toRankTable((ranks ?? []) as RankData[]);
     const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
@@ -44,10 +44,11 @@ export default function SpeciesImagesPage() {
             画像を選ぶ（またはドラッグ＆ドロップする）と、Storage の Images/monsters/ にアップロードして、図鑑の image_path に設定します。
             カードの中のアイコンの位置・大きさは、UIエディタの「カード: …」で調整できます。「特技」ボタンで最初から覚えている特技を編集できます。
             サイズを変えると、特技の枠の数とステータスの倍率（「サイズ」タブで設定）も変わります。
+            「＋ モンスターを追加」で新しい種族を作れます（ステータスは同じランクの平均から始まります）。名前・ランクの変更と削除は各カードの「名前・ランク」から。
             「目標」の欄が図鑑のステータス（Lv50 でちょうどこの値になる）です。数字を入れると Lv1〜Lv50 の値がその場で変わり、Enter か「ステータスを保存」で保存します。
           </p>
         </header>
-        <SpeciesImages species={list} rankTable={rankTable} sizeRules={[...sizeRules.values()]} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />
+        <SpeciesImages species={list} rankCodes={(ranks ?? []).map((r) => r.code)} rankTable={rankTable} sizeRules={[...sizeRules.values()]} skills={(skills ?? []).map((k) => ({ ...k, name: k.name ?? `#${k.id}` }))} />
       </div>
     );
   });

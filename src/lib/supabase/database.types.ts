@@ -2413,6 +2413,9 @@ isOneToOne: false
 "create_skip_expedition":
 { Args: { "p_area_id": number,"p_owner_id": string }; Returns: string
                            },
+"create_species":
+{ Args: { "p_name": string,"p_rank": string,"p_size": number }; Returns: number
+                           },
 "daycare_collect":
 { Args: { "p_cancel"?: boolean,"p_slot": number }; Returns: Json
                            },
@@ -2445,6 +2448,9 @@ isOneToOne: false
                            },
 "delete_skill":
 { Args: { "p_skill_id": number }; Returns: undefined
+                           },
+"delete_species":
+{ Args: { "p_species_id": number }; Returns: undefined
                            },
 "delete_status_effect":
 { Args: { "p_id": number }; Returns: undefined
@@ -2763,6 +2769,9 @@ isOneToOne: false
                            },
 "status_resistance":
 { Args: { "p_species_id": number,"p_status_effect_id": number }; Returns: string
+                           },
+"update_species_profile":
+{ Args: { "p_name": string,"p_rank": string,"p_species_id": number }; Returns: undefined
                            },
 "use_field_item":
 { Args: { "p_item_id": number }; Returns: undefined

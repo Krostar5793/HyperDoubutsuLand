@@ -33,3 +33,27 @@ export async function setSpeciesStatsAction(speciesId: number, stats: Record<str
   notifyChanged();
   return {};
 }
+
+/** 図鑑にモンスター（種族）を追加する。ステータスの初期値は同じランクの平均。新しい種族の id を返す */
+export async function createSpeciesAction(name: string, rank: string | null, size: number): Promise<{ error?: string; id?: number }> {
+  const { data, error } = await createClient().rpc("create_species", { p_name: name, p_rank: rank as string, p_size: size });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return { id: Number(data) };
+}
+
+/** 名前とランクを変える */
+export async function updateSpeciesProfileAction(speciesId: number, name: string, rank: string | null): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("update_species_profile", { p_species_id: speciesId, p_name: name, p_rank: rank as string });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}
+
+/** 削除する（プレイヤーが持っていれば消せない） */
+export async function deleteSpeciesAction(speciesId: number): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("delete_species", { p_species_id: speciesId });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}

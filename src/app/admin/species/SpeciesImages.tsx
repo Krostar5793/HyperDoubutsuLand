@@ -5,7 +5,15 @@ import { useState } from "react";
 import { MonsterImage } from "@/components/MonsterImage";
 import { compressImage, IMAGE_MAX_SIDE } from "@/lib/image-compress";
 import { createClient } from "@/lib/supabase/client";
-import { setSpeciesExpMultiplierAction, setSpeciesImageAction, setSpeciesSizeAction, setSpeciesStatsAction } from "./actions";
+import {
+  createSpeciesAction,
+  deleteSpeciesAction,
+  setSpeciesExpMultiplierAction,
+  setSpeciesImageAction,
+  setSpeciesSizeAction,
+  setSpeciesStatsAction,
+  updateSpeciesProfileAction,
+} from "./actions";
 import { applySizeRates, PARTY_SIZE_LIMIT, type SizeRule } from "@/lib/game/size";
 import { STATS, statsAt, type Stats } from "@/lib/game/growth";
 import type { RankTable } from "@/lib/game/ranks";
@@ -56,11 +64,14 @@ const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_i
 
 export function SpeciesImages({
   species,
+  rankCodes,
   skills,
   rankTable,
   sizeRules,
 }: {
   species: Species[];
+  /** ランクのコード（並び順） */
+  rankCodes: string[];
   skills: SkillOption[];
   rankTable: RankTable;
   sizeRules: SizeRule[];
@@ -160,6 +171,49 @@ export function SpeciesImages({
     setMessage({ text: `${s.name} のステータスを保存しました` });
   };
 
+  // 追加
+  const [newName, setNewName] = useState("");
+  const [newRank, setNewRank] = useState<string>(rankCodes[rankCodes.length - 1] ?? "");
+  const [newSize, setNewSize] = useState(1);
+  const create = async () => {
+    if (!newName.trim()) return setMessage({ text: "名前を入れてください", error: true });
+    setBusy(-1);
+    const res = await createSpeciesAction(newName.trim(), newRank || null, newSize);
+    setBusy(null);
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setMessage({ text: `「${newName.trim()}」（ID ${res.id}）を追加しました。画像・ステータス・特技を決めてください` });
+    setNewName("");
+    // 読み直しのあとでカードへ移動する
+    setTimeout(() => res.id && jump(res.id), 800);
+  };
+
+  // 名前・ランクの変更（編集中の種族 id → 入力）
+  const [profile, setProfile] = useState<{ id: number; name: string; rank: string } | null>(null);
+  const saveProfile = async (s: Species) => {
+    if (!profile) return;
+    if (profile.rank !== (s.rank ?? "") && !confirm(`${s.name} のランクを ${profile.rank || "なし"} にします。持っているモンスターの成長・経験値にもすぐ効きます。よろしいですか？`)) return;
+    setBusy(s.id);
+    const res = await updateSpeciesProfileAction(s.id, profile.name.trim(), profile.rank || null);
+    setBusy(null);
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setProfile(null);
+    setMessage({ text: `${profile.name.trim()} を保存しました` });
+  };
+  const remove = async (s: Species) => {
+    if (
+      !confirm(
+        `${s.name}（ID ${s.id}）を図鑑から削除しますか？\nエリアの出現・ボス・合成の組み合わせ・ショップ・特技・耐性・プレイヤーの図鑑の記録も一緒に消えます（元に戻せません）。\nプレイヤーが持っている種族は削除できません。`,
+      )
+    )
+      return;
+    setBusy(s.id);
+    const res = await deleteSpeciesAction(s.id);
+    setBusy(null);
+    if (res.error) return setMessage({ text: res.error, error: true });
+    setProfile(null);
+    setMessage({ text: `${s.name} を削除しました` });
+  };
+
   const clear = async (s: Species) => {
     if (!confirm(`${s.name} の画像を外しますか？（Storage のファイルは残ります）`)) return;
     setBusy(s.id);
@@ -181,6 +235,41 @@ export function SpeciesImages({
     <div className="flex items-start gap-4 p-4">
       {/* 一覧（画面に固定して、一覧だけでスクロールする。押すとそのカードへ移動） */}
       <aside className="sticky top-2 flex max-h-[calc(100dvh-1rem)] w-56 shrink-0 flex-col gap-2">
+        <details className="rounded-md bg-white p-2 text-sm dark:bg-neutral-950" open={species.length === 0}>
+          <summary className="cursor-pointer font-semibold text-emerald-700 dark:text-emerald-400">＋ モンスターを追加</summary>
+          <div className="mt-2 space-y-2">
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && create()}
+              placeholder="名前"
+              className="w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+            />
+            <div className="flex gap-2">
+              <label className="flex items-center gap-1">
+                ランク
+                <select value={newRank} onChange={(e) => setNewRank(e.target.value)} className="rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900">
+                  <option value="">なし</option>
+                  {rankCodes.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                サイズ
+                <select value={newSize} onChange={(e) => setNewSize(Number(e.target.value))} className="rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900">
+                  {Array.from({ length: PARTY_SIZE_LIMIT }, (_, i) => i + 1).map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button onClick={create} disabled={busy !== null} className="w-full rounded bg-emerald-600 px-2 py-1 font-semibold text-white disabled:opacity-50">
+              {busy === -1 ? "追加中…" : "追加する"}
+            </button>
+            <p className="text-[11px] opacity-60">ステータスは同じランクの平均から始まります。追加したら画像・ステータス・特技を決めてください。</p>
+          </div>
+        </details>
         <input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -232,13 +321,51 @@ export function SpeciesImages({
             }`}
           >
             <MonsterImage imagePath={s.image_path} name={s.name} size={120} />
-            <div className="text-center">
-              <div className="font-semibold">{s.name}</div>
-              <div className="text-xs opacity-60">
-                ID {s.id}
-                {s.rank && ` / ランク ${s.rank}`}
+            {profile?.id === s.id ? (
+              <div className="w-full space-y-1 rounded-lg bg-black/5 p-2 text-sm dark:bg-white/5">
+                <input
+                  value={profile.name}
+                  onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && saveProfile(s)}
+                  className="w-full rounded border border-black/20 bg-white px-2 py-1 dark:border-white/20 dark:bg-neutral-900"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1">
+                    ランク
+                    <select
+                      value={profile.rank}
+                      onChange={(e) => setProfile({ ...profile, rank: e.target.value })}
+                      className="rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900"
+                    >
+                      <option value="">なし</option>
+                      {rankCodes.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button onClick={() => saveProfile(s)} disabled={busy !== null} className="rounded bg-emerald-600 px-2 py-0.5 text-white">
+                    保存
+                  </button>
+                  <button onClick={() => setProfile(null)} className="underline opacity-70">
+                    やめる
+                  </button>
+                  <button onClick={() => remove(s)} disabled={busy !== null} className="ml-auto text-xs text-red-600 underline">
+                    削除
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="text-center">
+                <div className="font-semibold">{s.name}</div>
+                <div className="text-xs opacity-60">
+                  ID {s.id}
+                  {s.rank && ` / ランク ${s.rank}`}
+                  <button onClick={() => setProfile({ id: s.id, name: s.name, rank: s.rank ?? "" })} className="ml-2 underline">
+                    名前・ランク
+                  </button>
+                </div>
+              </div>
+            )}
             <label className="flex items-center gap-1 text-sm">
               サイズ
               <select
