@@ -494,6 +494,8 @@ export type Fighter = {
   patternDone?: number[];
   /** もう起きたフェーズ（pattern.phases の番号） */
   phasesDone?: number[];
+  /** ターン制限の時間切れになった（セリフを出した） */
+  timeUp?: boolean;
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -662,8 +664,20 @@ export type BossPhase = {
  * 核の守り: keys の仲間（核）がだれか 1 体でも倒れずに残っている間、受ける攻撃のダメージを percent % 減らす（100 なら効かない）。
  * 核が全員倒れると守りは消える（核が生き返ると、また守られる）
  */
-export type BossShield = { percent: number; keys: string[] };
-export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[]; shield?: BossShield | null };
+export type BossShield = {
+  percent: number;
+  keys: string[];
+  /** 核が 1 体倒れるたびに、このボスの HP が最大 HP の ◯ % 減る（0 なら減らない） */
+  breakPercent?: number;
+};
+/**
+ * ターン制限: turns ターン目が終わってもこのボスが倒れていなければ
+ *   lose : 時間切れでプレイヤーの負け
+ *   skill: 次のターンから毎ターン skillId の特技を使う（ほかの決まりより先。溜めている特技があればそちらが先）
+ * text: 時間切れのときのセリフ
+ */
+export type BossLimit = { turns: number; mode: "lose" | "skill"; skillId?: number | null; text?: string | null };
+export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[]; shield?: BossShield | null; limit?: BossLimit | null };
 
 export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
 
@@ -700,6 +714,8 @@ export type BattleEffect =
   | { kind: "faint"; target: string }
   /** ボスのフェーズ移行（name: 見出し） */
   | { kind: "phase"; target: string; name: string }
+  /** ボスのターン制限で時間切れ */
+  | { kind: "time_up"; target: string }
   /** 核に守られて、ダメージが減った */
   | { kind: "shielded"; target: string }
   /** 核が全員倒れて、守りが消えた */
@@ -1134,6 +1150,16 @@ export function bossCommand(s: BattleState, e: Fighter): Command | null {
     if (skill) return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), charge: "release" };
   }
   if (!p) return null;
+  // ターン制限を過ぎた: 毎ターン決めた特技
+  const lim = p.limit;
+  if (lim?.mode === "skill" && lim.skillId && s.turn > lim.turns) {
+    const skill = s.skills[lim.skillId];
+    if (skill && skill.category !== "passive") {
+      const say = !e.timeUp && lim.text?.trim() ? lim.text.trim() : null;
+      e.timeUp = true;
+      return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), ...(say ? { say } : {}) };
+    }
+  }
   for (const [i, r] of p.rules.entries()) {
     const skill = s.skills[r.skillId];
     if (!skill || skill.category === "passive") continue;
@@ -1343,6 +1369,23 @@ export function runTurn(
     s.result = "won";
     log.push(`${s.challenge.turns} ターンが終わった！ 与えたダメージの合計は ${s.challenge.damage.toLocaleString()}！`);
   }
+  // ボスのターン制限（負けになるもの）: 決めたターンが終わっても倒れていなければ時間切れ
+  let timeUp = false;
+  if (!s.result) {
+    const boss = s.fighters.find((f) => !f.fainted && f.pattern?.limit?.mode === "lose" && s.turn >= f.pattern.limit.turns);
+    if (boss) {
+      timeUp = true;
+      s.result = "lost";
+      log.begin(boss.key, null);
+      const text = boss.pattern!.limit!.text?.trim();
+      if (text) {
+        log.push(`${boss.name}「${text}」`);
+        log.fx({ kind: "line", target: boss.key, text });
+      }
+      log.push("時間切れ！");
+      log.fx({ kind: "time_up", target: boss.key });
+    }
+  }
   // ボスのセリフ: 戦闘の最後（勝った / 負けた）
   if (s.result === "won" || s.result === "lost") {
     const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
@@ -1352,7 +1395,7 @@ export function runTurn(
   // 対戦は 2 人が同じログを見るので、どちらから見てもおかしくない言い方にする
   if (s.result && s.pvp) log.push("勝負あり！");
   else if (s.result === "won" && !s.challenge) log.push("戦闘に勝利した！");
-  else if (s.result === "lost") log.push("パーティは全滅してしまった…");
+  else if (s.result === "lost") log.push(timeUp ? "時間内に倒せなかった…" : "パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
@@ -2290,6 +2333,17 @@ function faint(s: BattleState, f: Fighter, log: Recorder, random: () => number =
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
   const announceBreak = () => {
+    // 核が倒れると、守っていたボスの HP が減る
+    for (const x of s.fighters) {
+      const pct = x.pattern?.shield?.breakPercent ?? 0;
+      if (x.fainted || pct <= 0 || !x.pattern!.shield!.keys.includes(f.key)) continue;
+      const amount = Math.max(1, Math.round((x.stats.hp * pct) / 100));
+      x.hp = Math.max(0, x.hp - amount);
+      log.push(`核が砕けた！ ${x.name} に ${amount} のダメージ！`);
+      log.fx({ kind: "damage", target: x.key, amount, hp: x.hp });
+      if (x.hp <= 0) faint(s, x, log, random);
+      else enterPhases(x, log);
+    }
     for (const x of guarded) {
       if (x.fainted || coresAlive(s, x).length > 0) continue;
       log.push(`${x.name} を守っていた力が消えた！`);

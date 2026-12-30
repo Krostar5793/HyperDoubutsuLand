@@ -292,9 +292,17 @@ export function toBossPattern(p: AreaBossPattern): BossPattern | null {
     .sort((a, b) => b.hpPercent - a.hpPercent);
   // 核の守り: 核はボスの枠で選ぶ（戦闘での key は boss + 枠）
   const slots = [...new Set((p.shield?.slots ?? []).map(Number).filter((n) => n >= 1 && n <= 4))];
-  const shield = p.shield && slots.length && Number(p.shield.percent) > 0 ? { percent: Math.min(100, Number(p.shield.percent)), keys: slots.map((n) => `boss${n}`) } : null;
-  return p.smart || rules.length || phases.length || shield
-    ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}), ...(shield ? { shield } : {}) }
+  const percent = Math.min(100, Math.max(0, Number(p.shield?.percent ?? 0)));
+  const breakPercent = Math.min(100, Math.max(0, Number(p.shield?.break_percent ?? 0)));
+  const shield = p.shield && slots.length && (percent > 0 || breakPercent > 0) ? { percent, breakPercent, keys: slots.map((n) => `boss${n}`) } : null;
+  // ターン制限（特技を使うものは、特技が選ばれていなければ使わない）
+  const l = p.limit;
+  const limit =
+    l && Number(l.turns) >= 1 && (l.mode === "lose" || l.skill_id)
+      ? { turns: Math.min(99, Math.floor(Number(l.turns))), mode: l.mode, skillId: l.mode === "skill" ? Number(l.skill_id) : null, text: l.text?.trim() || null }
+      : null;
+  return p.smart || rules.length || phases.length || shield || limit
+    ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}), ...(shield ? { shield } : {}), ...(limit ? { limit } : {}) }
     : null;
 }
 
@@ -370,6 +378,7 @@ export async function buildBattle(
   const extraSkillIds = [...patterns.values()].flatMap((p) => [
     ...(p?.rules.map((r) => r.skillId) ?? []),
     ...(p?.phases ?? []).flatMap((ph) => [...(ph.skillIds ?? []), ...(ph.rules ?? []).map((r) => r.skillId)]),
+    ...(p?.limit?.skillId ? [p.limit.skillId] : []),
   ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   // ボスのセリフ（空のセリフは出さない）

@@ -1,7 +1,7 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
-import type { AreaBossPattern, AreaBossPhase, AreaBossRule, AreaBossShield } from "@/lib/game/explore";
+import type { AreaBossLimit, AreaBossPattern, AreaBossPhase, AreaBossRule, AreaBossShield } from "@/lib/game/explore";
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
 const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || min)));
@@ -34,9 +34,10 @@ export function BossPatternEditor({
   const phases = pattern?.phases ?? [];
   const smart = !!pattern?.smart;
   const shield = pattern?.shield ?? null;
-  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null }) => {
-    const p = { smart, rules, phases, shield, ...next };
-    onChange(p.smart || p.rules.length || p.phases.length || p.shield ? p : null);
+  const limit = pattern?.limit ?? null;
+  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null; limit?: AreaBossLimit | null }) => {
+    const p = { smart, rules, phases, shield, limit, ...next };
+    onChange(p.smart || p.rules.length || p.phases.length || p.shield || p.limit ? p : null);
   };
   const updatePhase = (i: number, patch: Partial<AreaBossPhase>) => save({ phases: phases.map((x, j) => (i === j ? { ...x, ...patch } : x)) });
   const active = skills.filter((k) => !k.passive);
@@ -77,13 +78,52 @@ export function BossPatternEditor({
               </div>
               <div className="flex items-center gap-1">
                 核が 1 体でも残っている間、受けるダメージを
-                <NumberInput min={1} max={100} value={shield.percent} onChange={(e) => save({ shield: { ...shield, percent: int(e.target.value, 1, 100) } })} className={`${box} w-14`} />
-                % 減らす（100 なら効かない）
+                <NumberInput min={0} max={100} value={shield.percent} onChange={(e) => save({ shield: { ...shield, percent: int(e.target.value, 0, 100) } })} className={`${box} w-14`} />
+                % 減らす（100 なら効かない。0 なら減らさない）
+              </div>
+              <div className="flex items-center gap-1">
+                核が 1 体倒れるたびに、このボスの HP が最大 HP の
+                <NumberInput min={0} max={100} value={shield.break_percent ?? 0} onChange={(e) => save({ shield: { ...shield, break_percent: int(e.target.value, 0, 100) } })} className={`${box} w-14`} />
+                % 減る
               </div>
               {shield.slots.length === 0 && <p className="text-red-600">核にするボスを選んでください（選ばないと守られません）</p>}
             </div>
           )}
         </>
+      )}
+
+      <div className="pt-2 font-semibold">ターン制限</div>
+      <label className="flex items-center gap-1">
+        <input type="checkbox" checked={!!limit} onChange={(e) => save({ limit: e.target.checked ? { turns: 10, mode: "lose", skill_id: null, text: "" } : null })} />
+        ターン制限をつける
+      </label>
+      {limit && (
+        <div className="space-y-1 pl-4">
+          <div className="flex flex-wrap items-center gap-1">
+            <NumberInput min={1} max={99} value={limit.turns} onChange={(e) => save({ limit: { ...limit, turns: int(e.target.value, 1, 99) } })} className={`${box} w-12`} />
+            <span>ターン目が終わっても倒せなければ</span>
+            <select value={limit.mode} onChange={(e) => save({ limit: { ...limit, mode: e.target.value as AreaBossLimit["mode"] } })} className={box}>
+              <option value="lose">時間切れでプレイヤーの負け</option>
+              <option value="skill">次のターンから毎ターン特技を使う</option>
+            </select>
+          </div>
+          {limit.mode === "skill" && (
+            <div className="flex flex-wrap items-center gap-1">
+              <select value={limit.skill_id ?? ""} onChange={(e) => save({ limit: { ...limit, skill_id: e.target.value ? Number(e.target.value) : null } })} className={box}>
+                <option value="">（特技を選ぶ）</option>
+                {active.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                  </option>
+                ))}
+              </select>
+              <span>を使う</span>
+              {!limit.skill_id && <span className="text-red-600">特技を選んでください</span>}
+            </div>
+          )}
+          <input value={limit.text ?? ""} onChange={(e) => save({ limit: { ...limit, text: e.target.value } })} placeholder="時間切れのときのセリフ（なくてもよい）" className={`${box} w-full`} />
+          <p className="opacity-60">戦闘中はボスのカードに「⏳ あと ◯ ターン」が出ます。</p>
+        </div>
       )}
 
       <div className="pt-2 font-semibold">フェーズ移行</div>

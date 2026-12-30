@@ -62,6 +62,8 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, "効かなかった", "miss"]] };
     case "faint":
       return { popups: [[e.target, "たおれた", "miss"]] };
+    case "time_up":
+      return { popups: [[e.target, "時間切れ！", "crit"]], flash: [e.target, "damage"], shake: e.target };
     case "shielded":
       return { popups: [[e.target, "守られている", "miss"]], flash: [e.target, "info"] };
     case "shield_break":

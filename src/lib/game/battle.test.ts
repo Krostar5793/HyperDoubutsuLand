@@ -2356,3 +2356,62 @@ describe("核の守り", () => {
     expect(hpOf(st, "e1")).toBeLessThan(900);
   });
 });
+
+describe("核が砕けるとボスの HP が減る", () => {
+  it("核が倒れるたびに最大 HP の % ぶん減り、0 になれば倒れる", () => {
+    let st = createBattle({
+      allies: [ally(1, { stats: stats({ atk: 200, spd: 99 }) })],
+      enemies: [enemy(1, { isBoss: true, stats: stats({ hp: 1000 }) }), enemy(2, { stats: stats({ hp: 30, def: 1 }) }), enemy(3, { stats: stats({ hp: 30, def: 1 }) })],
+      skills: [],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = { rules: [], shield: { percent: 0, breakPercent: 40, keys: ["e2", "e3"] } };
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e2" }], mid);
+    expect(st.fighters.find((f) => f.key === "e1")!.hp).toBe(600);
+    expect(st.log[0].join()).toContain("核が砕けた");
+    st.fighters.find((f) => f.key === "e1")!.hp = 300;
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e3" }], mid);
+    expect(st.fighters.find((f) => f.key === "e1")!.fainted).toBe(true);
+    expect(st.result).toBe("won");
+  });
+});
+
+describe("ボスのターン制限", () => {
+  const big: SkillDef = { ...fire, id: 95, name: "終焉の光", mp_cost: 0, power: 30, element_id: null, target: "all_enemies" };
+  const make = (limit: BossPattern["limit"]) => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 9999 }) })],
+      enemies: [enemy(1, { isBoss: true, stats: stats({ hp: 9999 }) })],
+      skills: [big],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = { rules: [], limit };
+    return st;
+  };
+  const defend = [{ actor: "a1", type: "defend" }] as Command[];
+
+  it("lose: 決めたターンが終わると時間切れで負け", () => {
+    let st = make({ turns: 2, mode: "lose", text: "時間だ" });
+    st = runTurn(st, defend, mid);
+    expect(st.result).toBeFalsy();
+    st = runTurn(st, defend, mid);
+    expect(st.result).toBe("lost");
+    expect(st.log[1].join()).toContain("時間切れ");
+    expect(st.log[1].join()).toContain("時間だ");
+    expect(st.log[1].join()).not.toContain("全滅");
+  });
+
+  it("skill: 次のターンから毎ターン決めた特技を使う", () => {
+    let st = make({ turns: 1, mode: "skill", skillId: 95, text: "もう終わりだ" });
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[0].join()).not.toContain("終焉の光");
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[1].join()).toContain("終焉の光");
+    expect(st.log[1].join()).toContain("もう終わりだ");
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[2].join()).toContain("終焉の光");
+    expect(st.log[2].join()).not.toContain("もう終わりだ");
+  });
+});

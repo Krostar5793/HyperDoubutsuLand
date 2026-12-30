@@ -650,6 +650,7 @@ export function BattleView({
           fx={fx[e.key]}
           note={recruitNote(e)}
           shield={e.pattern?.shield?.percent ? coresAlive(view, e).length : 0}
+          limit={e.pattern?.limit ? e.pattern.limit.turns - view.turn + 1 : null}
           selectable={(targetStep?.side === "enemy" || targetStep?.side === "any") && !e.fainted}
           onClick={() => targetStep && choose(targetStep.make(e.key))}
         />
@@ -691,7 +692,7 @@ export function BattleView({
         </div>
       ) : state.result ? (
         <p className="font-bold">
-          {resultText ? resultText(state.result) : state.challenge && state.result !== "fled" ? "チャレンジ終了！" : state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : "全滅…"}
+          {resultText ? resultText(state.result) : state.challenge && state.result !== "fled" ? "チャレンジ終了！" : state.result === "won" ? "勝利！" : state.result === "fled" ? "逃げ出した…" : state.fighters.some((f) => f.side === "ally" && !f.fainted) ? "時間切れ…" : "全滅…"}
         </p>
       ) : busy ? (
         <p className="opacity-70">行動中…</p>

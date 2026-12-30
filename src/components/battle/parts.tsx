@@ -18,6 +18,7 @@ export function FighterCard({
   spotlight,
   note,
   shield,
+  limit,
 }: {
   f: Fighter;
   active?: boolean;
@@ -30,6 +31,8 @@ export function FighterCard({
   note?: string;
   /** 核に守られている（残っている核の数） */
   shield?: number;
+  /** ボスのターン制限（あと何ターンか。0 以下なら時間切れ） */
+  limit?: number | null;
 }) {
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
@@ -77,22 +80,24 @@ export function FighterCard({
         </span>
       )}
       {!!shield && !f.fainted && (
-        // 核に守られている: 青い膜と、残りの核の数
-        <>
-          <span className="pointer-events-none absolute inset-0 z-10 rounded-lg shadow-[inset_0_0_18px_4px_rgba(56,189,248,0.6)] ring-2 ring-inset ring-sky-400" />
-          <span className="pointer-events-none absolute bottom-6 left-1 z-10 rounded bg-sky-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
-            🛡 核に守られている（あと {shield} 体）
-          </span>
-        </>
+        // 核に守られている: 青い膜
+        <span className="pointer-events-none absolute inset-0 z-10 rounded-lg shadow-[inset_0_0_18px_4px_rgba(56,189,248,0.6)] ring-2 ring-inset ring-sky-400" />
       )}
-      {f.charging && !f.fainted && (
-        // ボスが力を溜めている（次の行動で特技を放つ）
-        <span
-          title={`${f.charging.name} を溜めている`}
-          className="pointer-events-none absolute bottom-1 left-1 z-10 animate-pulse rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
-        >
-          ⚡溜め: {f.charging.name}
-        </span>
+      {!f.fainted && (!!shield || !!f.charging || limit != null) && (
+        // ボスの状態（下から: 溜め・核の守り・ターン制限）
+        <div className="pointer-events-none absolute bottom-1 left-1 z-10 flex flex-col-reverse items-start gap-0.5 text-[10px] font-bold text-white">
+          {f.charging && (
+            <span title={`${f.charging.name} を溜めている`} className="animate-pulse rounded bg-red-600/90 px-1.5 py-0.5 shadow">
+              ⚡溜め: {f.charging.name}
+            </span>
+          )}
+          {!!shield && <span className="rounded bg-sky-600/90 px-1.5 py-0.5 shadow">🛡 核に守られている（あと {shield} 体）</span>}
+          {limit != null && (
+            <span className={`rounded px-1.5 py-0.5 shadow ${limit <= 1 ? "animate-pulse bg-red-700/90" : "bg-amber-600/90"}`}>
+              {limit > 0 ? `⏳ あと ${limit} ターン` : "⏳ 時間切れ"}
+            </span>
+          )}
+        </div>
       )}
       {spotlight && (
         // セリフを話している: 枠を光らせる（並びの横スクロールで切れないよう、カードの内側に描く）

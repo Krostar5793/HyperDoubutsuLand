@@ -1077,6 +1077,15 @@ function bossCommand(s, e) {
     if (skill) return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), charge: "release" };
   }
   if (!p) return null;
+  const lim = p.limit;
+  if (lim?.mode === "skill" && lim.skillId && s.turn > lim.turns) {
+    const skill = s.skills[lim.skillId];
+    if (skill && skill.category !== "passive") {
+      const say = !e.timeUp && lim.text?.trim() ? lim.text.trim() : null;
+      e.timeUp = true;
+      return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), ...say ? { say } : {} };
+    }
+  }
   for (const [i, r] of p.rules.entries()) {
     const skill = s.skills[r.skillId];
     if (!skill || skill.category === "passive") continue;
@@ -1236,6 +1245,22 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     s.result = "won";
     log.push(`${s.challenge.turns} ターンが終わった！ 与えたダメージの合計は ${s.challenge.damage.toLocaleString()}！`);
   }
+  let timeUp = false;
+  if (!s.result) {
+    const boss = s.fighters.find((f) => !f.fainted && f.pattern?.limit?.mode === "lose" && s.turn >= f.pattern.limit.turns);
+    if (boss) {
+      timeUp = true;
+      s.result = "lost";
+      log.begin(boss.key, null);
+      const text = boss.pattern.limit.text?.trim();
+      if (text) {
+        log.push(`${boss.name}「${text}」`);
+        log.fx({ kind: "line", target: boss.key, text });
+      }
+      log.push("時間切れ！");
+      log.fx({ kind: "time_up", target: boss.key });
+    }
+  }
   if (s.result === "won" || s.result === "lost") {
     const ending = (s.lines ?? []).filter((l) => l.trigger === s.result && !l.done);
     if (ending.length) log.begin(null, null);
@@ -1243,7 +1268,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   }
   if (s.result && s.pvp) log.push("勝負あり！");
   else if (s.result === "won" && !s.challenge) log.push("戦闘に勝利した！");
-  else if (s.result === "lost") log.push("パーティは全滅してしまった…");
+  else if (s.result === "lost") log.push(timeUp ? "時間内に倒せなかった…" : "パーティは全滅してしまった…");
   s.log.push(log.lines);
   (s.events ??= []).push(log.groups);
   s.turn += 1;
@@ -1971,6 +1996,16 @@ function faint(s, f, log, random = Math.random) {
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
   const announceBreak = () => {
+    for (const x of s.fighters) {
+      const pct = x.pattern?.shield?.breakPercent ?? 0;
+      if (x.fainted || pct <= 0 || !x.pattern.shield.keys.includes(f.key)) continue;
+      const amount = Math.max(1, Math.round(x.stats.hp * pct / 100));
+      x.hp = Math.max(0, x.hp - amount);
+      log.push(`核が砕けた！ ${x.name} に ${amount} のダメージ！`);
+      log.fx({ kind: "damage", target: x.key, amount, hp: x.hp });
+      if (x.hp <= 0) faint(s, x, log, random);
+      else enterPhases(x, log);
+    }
     for (const x of guarded) {
       if (x.fainted || coresAlive(s, x).length > 0) continue;
       log.push(`${x.name} を守っていた力が消えた！`);
@@ -3170,8 +3205,12 @@ function toBossPattern(p) {
     )
   })).sort((a, b) => b.hpPercent - a.hpPercent);
   const slots = [...new Set((p.shield?.slots ?? []).map(Number).filter((n) => n >= 1 && n <= 4))];
-  const shield = p.shield && slots.length && Number(p.shield.percent) > 0 ? { percent: Math.min(100, Number(p.shield.percent)), keys: slots.map((n) => `boss${n}`) } : null;
-  return p.smart || rules.length || phases.length || shield ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {}, ...shield ? { shield } : {} } : null;
+  const percent = Math.min(100, Math.max(0, Number(p.shield?.percent ?? 0)));
+  const breakPercent = Math.min(100, Math.max(0, Number(p.shield?.break_percent ?? 0)));
+  const shield = p.shield && slots.length && (percent > 0 || breakPercent > 0) ? { percent, breakPercent, keys: slots.map((n) => `boss${n}`) } : null;
+  const l = p.limit;
+  const limit = l && Number(l.turns) >= 1 && (l.mode === "lose" || l.skill_id) ? { turns: Math.min(99, Math.floor(Number(l.turns))), mode: l.mode, skillId: l.mode === "skill" ? Number(l.skill_id) : null, text: l.text?.trim() || null } : null;
+  return p.smart || rules.length || phases.length || shield || limit ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {}, ...shield ? { shield } : {}, ...limit ? { limit } : {} } : null;
 }
 function toBossRules(list) {
   return list.flatMap((r) => {
@@ -3219,7 +3258,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   const patterns = new Map(enemies.flatMap((e) => e.pattern ? [[e.id, toBossPattern(e.pattern)]] : []));
   const extraSkillIds = [...patterns.values()].flatMap((p) => [
     ...p?.rules.map((r) => r.skillId) ?? [],
-    ...(p?.phases ?? []).flatMap((ph) => [...ph.skillIds ?? [], ...(ph.rules ?? []).map((r) => r.skillId)])
+    ...(p?.phases ?? []).flatMap((ph) => [...ph.skillIds ?? [], ...(ph.rules ?? []).map((r) => r.skillId)]),
+    ...p?.limit?.skillId ? [p.limit.skillId] : []
   ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   const lines = enemies.flatMap(

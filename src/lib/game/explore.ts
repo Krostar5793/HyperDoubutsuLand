@@ -96,8 +96,16 @@ export type AreaBossPhase = {
   stats?: Partial<Record<"atk" | "def" | "int" | "spd", number>> | null;
 };
 /** 核の守り（slots: 核になるボスの枠。エリアエディタのボスの並び順 1〜4） */
-export type AreaBossShield = { percent: number; slots: number[] };
-export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null };
+export type AreaBossShield = { percent: number; slots: number[]; break_percent?: number | null };
+/** ターン制限（mode: lose なら時間切れで負け / skill なら次のターンから毎ターン skill_id の特技） */
+export type AreaBossLimit = { turns: number; mode: "lose" | "skill"; skill_id?: number | null; text?: string | null };
+export type AreaBossPattern = {
+  smart?: boolean;
+  rules?: AreaBossRule[];
+  phases?: AreaBossPhase[];
+  shield?: AreaBossShield | null;
+  limit?: AreaBossLimit | null;
+};
 
 export type AreaBoss = {
   slot: number;
