@@ -18,7 +18,7 @@ import {
   type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, breaksOf, countersOf, resolvePassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { toSkillDefs, toStatusEffectDef } from "./skill-defs";
 import { battleItemEffect } from "./items";
 import { rollEventLoot, type AreaConfig, type AreaBossPattern, type AreaEventLoot, type Enemy } from "./explore";
@@ -133,6 +133,30 @@ type Unit = {
   extraPassives?: PassiveRow[];
 };
 
+/**
+ * パッシブ特技を重ねた耐性と、いちばん上（無効・反射・吸収）を超えたぶん（「無効+4」の 4。ブレイクなどで下げるときに先に減る）
+ */
+function resistsWithOver(
+  f: Pick<FighterInput, "elementResist" | "statusResist" | "typeResist">,
+  passives: PassiveRow[],
+  allElementIds: number[],
+  allStatusIds: number[],
+  allTypeIds: number[],
+) {
+  const el = resolvePassiveResist(f.elementResist, passives, "element_resist", allElementIds);
+  const st = resolvePassiveResist(f.statusResist, passives, "status_resist", allStatusIds);
+  const ty = resolvePassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds);
+  const levels = (r: typeof el) => Object.fromEntries(Object.entries(r).map(([id, x]) => [id, x.level]));
+  const overs = (r: typeof el) => Object.fromEntries(Object.entries(r).flatMap(([id, x]) => (x.over > 0 ? [[id, x.over]] : [])));
+  const over = { element: overs(el), status: overs(st), type: overs(ty) };
+  return {
+    elementResist: levels(el),
+    statusResist: levels(st),
+    typeResist: levels(ty),
+    ...(Object.values(over).some((o) => Object.keys(o).length) ? { resistOver: over } : {}),
+  };
+}
+
 /** 材料から戦闘のモンスターを作る（ステータス・サイズの倍率・耐性・特技・パッシブ特技） */
 async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInput[]> {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
@@ -210,9 +234,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       ...f,
       skillIds: k.active,
       stats: applyPassiveStats(f.stats, passives),
-      elementResist: applyPassiveResist(f.elementResist, passives, "element_resist", allElementIds),
-      statusResist: applyPassiveResist(f.statusResist, passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
+      ...resistsWithOver(f, passives, allElementIds, allStatusIds, allTypeIds),
       skillMods: skillModsOf(passives),
       expRate: expRateOf(passives),
       // 仲間になりやすくなる: 料理（extraPassives）は全員に付くので数えない（buildBattle で 1 回だけ掛ける）

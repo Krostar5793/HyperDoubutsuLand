@@ -1288,6 +1288,16 @@ describe("攻撃で状態異常・反撃で状態異常（パッシブ特技・�
   };
   const always = { when: "attack" as const, statusId: 40, chance: 100, typeId: 1 };
 
+  it("無効を超えた耐性（無効+4）は、ブレイクで先に減る（2 段階のブレイクでは無効のまま）", () => {
+    const breaker = { statusTriggers: [always], breaks: [{ kind: "status" as const, id: 40, stages: 2 }] };
+    // 無効+4: ブレイク 2 段階でも無効のまま
+    expect(run(breaker, { statusResist: { "40": "immune" }, resistOver: { status: { "40": 4 } } }, 25).e1.ailments?.["40"]).toBeFalsy();
+    // 無効+1: ブレイク 2 段階で 1 段階下がって適応（ほぼ効かない）。乱数 0 ならかかる
+    expect(run(breaker, { statusResist: { "40": "immune" }, resistOver: { status: { "40": 1 } } }, 25, () => 0).e1.ailments?.["40"]).toBeTruthy();
+    // 超えたぶんがない無効: ブレイク 2 段階で耐性（強い）まで下がる
+    expect(run(breaker, { statusResist: { "40": "immune" } }, 25, () => 0).e1.ailments?.["40"]).toBeTruthy();
+  });
+
   it("攻撃: 指定のタイプの特技が当たると、相手に状態異常", () => {
     expect(run({ statusTriggers: [always] }, {}, 25).e1.ailments?.["40"]).toBeTruthy();
     expect(run({ statusTriggers: [always] }, {}, 26).e1.ailments?.["40"]).toBeFalsy();

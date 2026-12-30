@@ -108,9 +108,6 @@ var STEP_OF = {
   type_resist: "type_resist_step"
 };
 var idOf = (p, kind) => kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id ?? null : p.status_effect_id;
-function applyPassiveResist(base, passives, kind, allIds = []) {
-  return Object.fromEntries(Object.entries(resolvePassiveResist(base, passives, kind, allIds)).map(([id, r]) => [id, r.level]));
-}
 function applyResistOverrides(base, passives, kind) {
   const overrides = {};
   for (const p of passives) {
@@ -710,13 +707,15 @@ function breakOf(actor, f, kind, id) {
 }
 function typeFactor(s, target, skill, actor) {
   if (skill.typeId === null || skill.typeId === void 0) return 1;
-  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
+  const t = String(skill.typeId);
+  const level = shiftResist(target.typeResist?.[t] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId), target.resistOver?.type?.[t]);
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
 function typeLevelOf(s, target, skill, actor) {
   if (skill.typeId === null || skill.typeId === void 0) return null;
-  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
+  const t = String(skill.typeId);
+  return shiftResist(target.typeResist?.[t] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId), target.resistOver?.type?.[t]);
 }
 var typeOverrides = (level) => level === "absorb" || level === "reflect";
 function ailmentsOf(s, f, kind) {
@@ -751,7 +750,10 @@ function coresAlive(s, f) {
   const keys = f.pattern?.shield?.keys ?? [];
   return s.fighters.filter((x) => keys.includes(x.key) && !x.fainted);
 }
-var shiftResist = (level, n) => n !== 0 ? stepResist(level, n) : level;
+var shiftResist = (level, n, over = 0) => {
+  const m = n < 0 ? Math.min(0, n + Math.max(0, over)) : n;
+  return m !== 0 ? stepResist(level, m) : level;
+};
 function canChoose(s, f) {
   return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
 }
@@ -1718,7 +1720,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     const level = (f) => {
       const t = typeLevelOf(s, f, skill, actor);
       if (typeOverrides(t)) return t;
-      return shiftResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistShiftOf(s, f) - breakOf(actor, f, "element", el));
+      return shiftResist(el === null ? "normal" : f.elementResist[el] ?? "normal", resistShiftOf(s, f) - breakOf(actor, f, "element", el), el === null ? 0 : f.resistOver?.element?.[el]);
     };
     let landed = false;
     const noWake = inducesSleep(s, actor, skill);
@@ -1777,7 +1779,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
 }
 function statusResistOf(s, f, def, giver) {
   if (def.hasResist === false) return "normal";
-  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id));
+  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id), f.resistOver?.status?.[String(def.id)]);
 }
 var triggerMatches = (t, skill) => t.typeId === null || t.typeId === (skill.typeId ?? null);
 function inducesSleep(s, actor, skill) {
@@ -2133,7 +2135,7 @@ function estimateDamage(s, actor, target, skill) {
   const t = typeLevelOf(s, target, skill, actor);
   if (typeOverrides(t)) return base * resistFactor(s, t);
   const el = skill.element_id === null ? null : String(skill.element_id);
-  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el));
+  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el), target.resistOver?.element?.[el]);
   return base * resistFactor(s, level) * typeFactor(s, target, skill, actor);
 }
 function skillValueParts(s, actor, aimed, skill) {
@@ -3077,6 +3079,20 @@ function distinguishNames(fighters) {
     }
   }
 }
+function resistsWithOver(f, passives, allElementIds, allStatusIds, allTypeIds) {
+  const el = resolvePassiveResist(f.elementResist, passives, "element_resist", allElementIds);
+  const st = resolvePassiveResist(f.statusResist, passives, "status_resist", allStatusIds);
+  const ty = resolvePassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds);
+  const levels = (r) => Object.fromEntries(Object.entries(r).map(([id, x]) => [id, x.level]));
+  const overs = (r) => Object.fromEntries(Object.entries(r).flatMap(([id, x]) => x.over > 0 ? [[id, x.over]] : []));
+  const over = { element: overs(el), status: overs(st), type: overs(ty) };
+  return {
+    elementResist: levels(el),
+    statusResist: levels(st),
+    typeResist: levels(ty),
+    ...Object.values(over).some((o) => Object.keys(o).length) ? { resistOver: over } : {}
+  };
+}
 async function buildFighters(supabase, units) {
   const speciesIds = [...new Set(units.map((u) => u.speciesId))];
   const unitSkillsP = loadUnitSkills(
@@ -3146,9 +3162,7 @@ async function buildFighters(supabase, units) {
       ...f,
       skillIds: k.active,
       stats: applyPassiveStats(f.stats, passives),
-      elementResist: applyPassiveResist(f.elementResist, passives, "element_resist", allElementIds),
-      statusResist: applyPassiveResist(f.statusResist, passives, "status_resist", allStatusIds),
-      typeResist: applyPassiveResist(f.typeResist ?? {}, passives, "type_resist", allTypeIds),
+      ...resistsWithOver(f, passives, allElementIds, allStatusIds, allTypeIds),
       skillMods: skillModsOf(passives),
       expRate: expRateOf(passives),
       // 仲間になりやすくなる: 料理（extraPassives）は全員に付くので数えない（buildBattle で 1 回だけ掛ける）

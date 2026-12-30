@@ -200,13 +200,14 @@ export function breakOf(
  */
 export function typeFactor(
   s: Pick<BattleState, "resistance" | "statusEffects">,
-  target: Pick<Fighter, "typeResist" | "ailments" | "key">,
+  target: Pick<Fighter, "typeResist" | "ailments" | "key" | "resistOver">,
   skill: SkillDef,
   /** 使う側（タイプブレイクのぶん下げる） */
   actor?: Pick<Fighter, "key" | "breaks">,
 ): number {
   if (skill.typeId === null || skill.typeId === undefined) return 1;
-  const level = shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
+  const t = String(skill.typeId);
+  const level = shiftResist(target.typeResist?.[t] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId), target.resistOver?.type?.[t]);
   const r = s.resistance[level];
   return r && r.effect === "damage" ? r.multiplier : 1;
 }
@@ -214,13 +215,14 @@ export function typeFactor(
 /** その特技のタイプへの耐性（耐性低下込み）。タイプなしなら null */
 export function typeLevelOf(
   s: Pick<BattleState, "statusEffects">,
-  target: Pick<Fighter, "typeResist" | "ailments" | "key">,
+  target: Pick<Fighter, "typeResist" | "ailments" | "key" | "resistOver">,
   skill: Pick<SkillDef, "typeId">,
   /** 使う側（タイプブレイクのぶん下げる） */
   actor?: Pick<Fighter, "key" | "breaks">,
 ): ResistanceLevelCode | null {
   if (skill.typeId === null || skill.typeId === undefined) return null;
-  return shiftResist(target.typeResist?.[String(skill.typeId)] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId));
+  const t = String(skill.typeId);
+  return shiftResist(target.typeResist?.[t] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "type", skill.typeId), target.resistOver?.type?.[t]);
 }
 
 /** 特技のタイプが吸収・反射なら、属性・状態異常の耐性より優先する（等倍で吸収・反射） */
@@ -281,7 +283,11 @@ export function coresAlive(s: Pick<BattleState, "fighters">, f: Pick<Fighter, "p
 }
 
 /** 耐性を n 段階ずらす（正: 耐性アップで上がる / 負: 耐性低下で下がる） */
-const shiftResist = (level: ResistanceLevelCode, n: number): ResistanceLevelCode => (n !== 0 ? stepResist(level, n) : level);
+const shiftResist = (level: ResistanceLevelCode, n: number, over = 0): ResistanceLevelCode => {
+  // 下げるときは、いちばん上を超えたぶん（無効+4 の 4）から先に減らす
+  const m = n < 0 ? Math.min(0, n + Math.max(0, over)) : n;
+  return m !== 0 ? stepResist(level, m) : level;
+};
 
 /** コマンドを自分で選べるか（麻痺・眠り・混乱のときは自動で動く） */
 export function canChoose(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments">): boolean {
@@ -500,6 +506,11 @@ export type Fighter = {
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
   statusResist: Record<string, ResistanceLevelCode>;
+  /**
+   * 耐性のいちばん上（無効・反射・吸収）を超えたぶんの段階（パッシブ特技で「無効+4」など）。
+   * ブレイクや耐性低下で下げるときは、まずこのぶんから減らす。昔の戦闘のデータにはない
+   */
+  resistOver?: { element?: Record<string, number>; status?: Record<string, number>; type?: Record<string, number> };
 };
 
 type Side = Fighter["side"];
@@ -1947,7 +1958,7 @@ function applySkillTo(
     const level = (f: Fighter): ResistanceLevelCode => {
       const t = typeLevelOf(s, f, skill, actor);
       if (typeOverrides(t)) return t;
-      return shiftResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistShiftOf(s, f) - breakOf(actor, f, "element", el));
+      return shiftResist(el === null ? "normal" : (f.elementResist[el] ?? "normal"), resistShiftOf(s, f) - breakOf(actor, f, "element", el), el === null ? 0 : f.resistOver?.element?.[el]);
     };
     let landed = false;
     const noWake = inducesSleep(s, actor, skill);
@@ -2021,7 +2032,7 @@ function applySkillTo(
 /** f のその状態異常への耐性（耐性低下・かける側の状態異常ブレイクのぶん下がる）。耐性なしの状態異常は、いつも普通 */
 function statusResistOf(s: BattleState, f: Fighter, def: StatusEffectDef, giver?: Fighter): ResistanceLevelCode {
   if (def.hasResist === false) return "normal";
-  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id));
+  return shiftResist(f.statusResist[String(def.id)] ?? "normal", resistShiftOf(s, f) - breakOf(giver, f, "status", def.id), f.resistOver?.status?.[String(def.id)]);
 }
 
 /** そのきっかけ（攻撃 / 反撃）の効果が、この特技に当てはまるか（タイプなしの効果はすべての攻撃。「戦う」はタイプなし） */
@@ -2518,7 +2529,7 @@ function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: 
   const t = typeLevelOf(s, target, skill, actor);
   if (typeOverrides(t)) return base * resistFactor(s, t);
   const el = skill.element_id === null ? null : String(skill.element_id);
-  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el));
+  const level = el === null ? "normal" : shiftResist(target.elementResist[el] ?? "normal", resistShiftOf(s, target) - breakOf(actor, target, "element", el), target.resistOver?.element?.[el]);
   return base * resistFactor(s, level) * typeFactor(s, target, skill, actor);
 }
 
