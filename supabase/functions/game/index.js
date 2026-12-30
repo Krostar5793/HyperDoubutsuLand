@@ -754,9 +754,6 @@ var shiftResist = (level, n, over = 0) => {
   const m = n < 0 ? Math.min(0, n + Math.max(0, over)) : n;
   return m !== 0 ? stepResist(level, m) : level;
 };
-function canChoose(s, f) {
-  return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
-}
 function critRateOf(actor, skill, s) {
   const field = s ? barrierEffects(s, "crit").reduce((n, e) => n + (e.value ?? 0), 0) : 0;
   return Math.min(100, Math.max(0, (skill.critRate ?? BATTLE.critRate * 100) + critBonus(actor.skillMods, skill) + field));
@@ -947,7 +944,6 @@ function arrangeField(s, side) {
 function checkLineup(s, field, side = "ally") {
   if (side === "enemy" && !s.pvp) throw new Error("入れ替えできません");
   if (!Array.isArray(field) || field.length === 0) throw new Error("場にだれもいなくなります");
-  const now = fieldPositions(s, side);
   const used = /* @__PURE__ */ new Set();
   const keys = /* @__PURE__ */ new Set();
   for (const c of field) {
@@ -960,11 +956,6 @@ function checkLineup(s, field, side = "ally") {
       if (used.has(pos + i)) throw new Error("場のモンスターが重なっています");
       used.add(pos + i);
     }
-  }
-  for (const f of fieldOf(s, side)) {
-    if (canChoose(s, f)) continue;
-    const c = field.find((x) => x.key === f.key);
-    if (!c || c.pos !== now.get(f.key)) throw new Error(`${f.name} は動けないので入れ替えできません`);
   }
   const onField = fieldOf(s, side);
   return {

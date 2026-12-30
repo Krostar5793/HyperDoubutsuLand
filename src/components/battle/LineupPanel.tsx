@@ -38,7 +38,6 @@ export function LineupPanel({
         id: f.key,
         size: sizeOfFighter(f),
         slot: useDraft && draft ? (d?.pos ?? null) : f.onField ? (now.get(f.key) ?? null) : null,
-        locked: f.onField && !canChoose(state, f),
         fighter: f,
       };
     });
@@ -79,7 +78,8 @@ export function LineupPanel({
       <div className="pointer-events-none">
         <FighterCard f={m.fighter} />
       </div>
-      {m.locked && (
+      {m.fighter.onField && !canChoose(state, m.fighter) && (
+        // 動けない（麻痺・眠りなど）: 入れ替えはできる。目安として出すだけ
         <span className="pointer-events-none absolute -right-1 -top-1 rounded-full bg-neutral-700 px-1.5 text-[11px] font-bold text-white">
           動けない
         </span>

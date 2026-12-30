@@ -1009,7 +1009,6 @@ function arrangeField(s: BattleState, side: Fighter["side"]) {
 export function checkLineup(s: BattleState, field: LineupCell[], side: Fighter["side"] = "ally") {
   if (side === "enemy" && !s.pvp) throw new Error("入れ替えできません");
   if (!Array.isArray(field) || field.length === 0) throw new Error("場にだれもいなくなります");
-  const now = fieldPositions(s, side);
   const used = new Set<number>();
   const keys = new Set<string>();
   for (const c of field) {
@@ -1023,11 +1022,7 @@ export function checkLineup(s: BattleState, field: LineupCell[], side: Fighter["
       used.add(pos + i);
     }
   }
-  for (const f of fieldOf(s, side)) {
-    if (canChoose(s, f)) continue;
-    const c = field.find((x) => x.key === f.key);
-    if (!c || c.pos !== now.get(f.key)) throw new Error(`${f.name} は動けないので入れ替えできません`);
-  }
+  // 入れ替えはプレイヤーが直接行うもの（モンスターの行動ではない）なので、麻痺・眠り・混乱などで動けないモンスターも動かせる
   const onField = fieldOf(s, side);
   return {
     stay: onField.filter((f) => keys.has(f.key)),

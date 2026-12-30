@@ -597,7 +597,7 @@ describe("入れ替え（戦闘を止めて並べ替える）", () => {
     expect(lineup([{ key: "e1", pos: 1 }])).toThrow("入れ替えできない");
   });
 
-  it("行動を選べない（眠り）場のモンスターは、同じ位置から動かせない", () => {
+  it("行動を選べない（眠り）場のモンスターも、入れ替えで下げたり動かしたりできる（入れ替えはプレイヤーが直接行う）", () => {
     const st = createBattle({
       allies: [ally(1), ally(2), ally(5)],
       enemies: [enemy(1)],
@@ -607,10 +607,13 @@ describe("入れ替え（戦闘を止めて並べ替える）", () => {
     });
     st.fighters.find((f) => f.key === "a1")!.ailments = { "25": { turns: 3, name: "眠り" } };
     const lineup = (field: { key: string; pos: number }[]) => () => runTurn(st, [{ actor: "lineup", type: "lineup", field }], mid);
-    expect(lineup([{ key: "a5", pos: 1 }, { key: "a2", pos: 2 }])).toThrow("動けない");
-    expect(lineup([{ key: "a1", pos: 2 }, { key: "a2", pos: 1 }])).toThrow("動けない");
-    const t = runTurn(st, [{ actor: "lineup", type: "lineup", field: [{ key: "a1", pos: 1 }, { key: "a5", pos: 2 }] }], mid);
-    expect(t.fighters.filter((f) => f.onField && f.side === "ally").map((f) => f.key).sort()).toEqual(["a1", "a5"]);
+    // 眠っている a1 を下げて、スタンバイの a5 を出す（眠りはスタンバイでも残る）
+    const out = lineup([{ key: "a5", pos: 1 }, { key: "a2", pos: 2 }])();
+    expect(out.fighters.filter((f) => f.onField && f.side === "ally").map((f) => f.key).sort()).toEqual(["a2", "a5"]);
+    expect(out.fighters.find((f) => f.key === "a1")!.ailments?.["25"]).toBeTruthy();
+    // 眠っている a1 の位置を動かす
+    const moved = lineup([{ key: "a1", pos: 2 }, { key: "a2", pos: 1 }])();
+    expect(onField(moved)).toEqual(["a2@1", "a1@2"]);
   });
 
   it("対戦: 相手側も入れ替えできる", () => {
