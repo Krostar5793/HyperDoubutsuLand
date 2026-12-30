@@ -1627,6 +1627,43 @@ function performSkill(s, actor, skill, c, log, random) {
   const cond = skill.self?.condition ?? "always";
   if (skill.self && (cond === "always" || cond === "hit" === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
   runCounters(s, actor, skill, outcome.struck, log, random);
+  runRages(s, actor, skill, outcome.struck, log, random);
+}
+function runRages(s, actor, skill, struck, log, random) {
+  if (skill.category !== "attack") return;
+  for (const t of [...new Set(struck)]) {
+    const rages = t.pattern?.rages ?? [];
+    if (!rages.length || t.fainted || !t.onField || t.side === actor.side) continue;
+    for (const [i, r] of rages.entries()) {
+      const any = r.elementIds.length === 0 && r.typeIds.length === 0;
+      const match = any || skill.element_id != null && r.elementIds.includes(skill.element_id) || skill.typeId != null && r.typeIds.includes(skill.typeId);
+      if (!match || t.fainted) continue;
+      const times = t.rageTimes?.[i] ?? 0;
+      if (r.max && times >= r.max) continue;
+      const hits = (t.rageHits ??= [])[i] = (t.rageHits[i] ?? 0) + 1;
+      if (hits < Math.max(1, r.count)) continue;
+      t.rageHits[i] = 0;
+      (t.rageTimes ??= [])[i] = times + 1;
+      log.begin(t.key, "怒り");
+      log.push(`${t.name} は怒った！`);
+      log.fx({ kind: "rage", target: t.key, times: times + 1 });
+      if (r.text?.trim()) {
+        log.push(`${t.name}「${r.text.trim()}」`);
+        log.fx({ kind: "line", target: t.key, text: r.text.trim() });
+      }
+      for (const stat of DOWN_STATS) {
+        const pct = r.stats?.[stat] ?? 0;
+        if (!pct) continue;
+        t.stats[stat] = Math.max(1, Math.round(t.stats[stat] * (100 + pct) / 100));
+        log.push(`${t.name} の${STAT_NAMES[stat]}が${pct > 0 ? "上がった" : "下がった"}！`);
+      }
+      const counter = r.skillId ? s.skills[r.skillId] : void 0;
+      if (!counter || hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
+      log.push(`${t.name} の ${counter.name}！`);
+      const single = counter.target === "enemy" && !actor.fainted && actor.onField;
+      performSkill(s, t, counter, { actor: t.key, type: "skill", skillId: counter.id, target: single ? actor.key : void 0 }, log, random);
+    }
+  }
 }
 function substituteFor(s, actor, aimed, skill, log) {
   const cover = coverOf(s, actor, aimed, skill);
@@ -3215,7 +3252,33 @@ function toBossPattern(p) {
   const shield = p.shield && slots.length && (percent > 0 || breakPercent > 0) ? { percent, breakPercent, keys: slots.map((n) => `boss${n}`) } : null;
   const l = p.limit;
   const limit = l && Number(l.turns) >= 1 && (l.mode === "lose" || l.skill_id) ? { turns: Math.min(99, Math.floor(Number(l.turns))), mode: l.mode, skillId: l.mode === "skill" ? Number(l.skill_id) : null, text: l.text?.trim() || null } : null;
-  return p.smart || rules.length || phases.length || shield || limit ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {}, ...shield ? { shield } : {}, ...limit ? { limit } : {} } : null;
+  const ids = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const rages = (p.rages ?? []).flatMap((r) => {
+    const stats = Object.fromEntries(
+      ["atk", "def", "int", "spd"].flatMap((k) => r.stats?.[k] ? [[k, Math.min(1e3, Math.max(-90, Number(r.stats[k])))]] : [])
+    );
+    const skillId = r.skill_id ? Number(r.skill_id) : null;
+    if (!skillId && Object.keys(stats).length === 0) return [];
+    return [
+      {
+        elementIds: ids(r.element_ids),
+        typeIds: ids(r.type_ids),
+        count: Math.min(99, Math.max(1, Math.floor(Number(r.count ?? 1)))),
+        skillId,
+        stats,
+        max: Math.min(99, Math.max(0, Math.floor(Number(r.max ?? 0)))),
+        text: r.text?.trim() || null
+      }
+    ];
+  });
+  return p.smart || rules.length || phases.length || shield || limit || rages.length ? {
+    smart: !!p.smart,
+    rules,
+    ...phases.length ? { phases } : {},
+    ...shield ? { shield } : {},
+    ...limit ? { limit } : {},
+    ...rages.length ? { rages } : {}
+  } : null;
 }
 function toBossRules(list) {
   return list.flatMap((r) => {
@@ -3264,7 +3327,8 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   const extraSkillIds = [...patterns.values()].flatMap((p) => [
     ...p?.rules.map((r) => r.skillId) ?? [],
     ...(p?.phases ?? []).flatMap((ph) => [...ph.skillIds ?? [], ...(ph.rules ?? []).map((r) => r.skillId)]),
-    ...p?.limit?.skillId ? [p.limit.skillId] : []
+    ...p?.limit?.skillId ? [p.limit.skillId] : [],
+    ...(p?.rages ?? []).flatMap((r) => r.skillId ? [r.skillId] : [])
   ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   const lines = enemies.flatMap(

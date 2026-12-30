@@ -2428,3 +2428,60 @@ describe("ボスのターン制限", () => {
     expect(st.log[2].join()).not.toContain("もう終わりだ");
   });
 });
+
+describe("ボスの怒り", () => {
+  const roar: SkillDef = { ...fire, id: 96, name: "怒りの一撃", mp_cost: 99, power: 10, element_id: null, target: "enemy" };
+  const flame: SkillDef = { ...fire, id: 97, name: "火の玉", mp_cost: 0, element_id: 1, typeId: 1 };
+  const make = (rages: NonNullable<BossPattern["rages"]>) => {
+    const st = createBattle({
+      allies: [ally(1, { skillIds: [97], stats: stats({ hp: 9999, spd: 99 }) })],
+      enemies: [enemy(1, { isBoss: true, stats: stats({ hp: 9999, spd: 1 }) })],
+      skills: [roar, flame],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = { rules: [], rages };
+    return st;
+  };
+  const fireAt = [{ actor: "a1", type: "skill", skillId: 97, target: "e1" }] as Command[];
+  const fight = [{ actor: "a1", type: "fight", target: "e1" }] as Command[];
+  const e1 = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!;
+
+  it("決めた属性の攻撃を count 回受けると怒り、ステータスが上がって反撃する（MP は使わない）", () => {
+    let st = make([{ elementIds: [1], typeIds: [], count: 2, skillId: 96, stats: { atk: 50 }, text: "許さん！" }]);
+    const atk = e1(st).stats.atk;
+    st = runTurn(st, fireAt, mid);
+    expect(st.log[0].join()).not.toContain("怒った");
+    expect(e1(st).rageHits?.[0]).toBe(1);
+    // 「戦う」（属性なし）は数えない
+    st = runTurn(st, fight, mid);
+    expect(e1(st).rageHits?.[0]).toBe(1);
+    st = runTurn(st, fireAt, mid);
+    const log = st.log[2].join();
+    expect(log).toContain("怒った");
+    expect(log).toContain("許さん！");
+    expect(log).toContain("怒りの一撃");
+    expect(e1(st).stats.atk).toBe(Math.round(atk * 1.5));
+    expect(e1(st).rageHits?.[0]).toBe(0);
+    expect(e1(st).rageTimes?.[0]).toBe(1);
+    expect(st.events![2].flatMap((g) => g.effects).some((e) => e.kind === "rage")).toBe(true);
+  });
+
+  it("どちらも空ならどんな攻撃でも数える。上限まで怒ったら、それ以上は怒らない", () => {
+    let st = make([{ elementIds: [], typeIds: [], count: 1, stats: { def: 10 }, max: 1 }]);
+    st = runTurn(st, fight, mid);
+    expect(st.log[0].join()).toContain("怒った");
+    st = runTurn(st, fight, mid);
+    expect(st.log[1].join()).not.toContain("怒った");
+    expect(e1(st).rageTimes?.[0]).toBe(1);
+  });
+
+  it("眠っているときは、怒ってもすぐには反撃しない", () => {
+    let st = make([{ elementIds: [], typeIds: [1], count: 1, skillId: 96 }]);
+    e1(st).ailments = { "25": { turns: 3, name: "眠り" } };
+    st.statusEffects = { ...st.statusEffects, "25": { id: 25, name: "眠り", effect_type: "sleep", turnsMin: 3, turnsMax: 3, chance: 0 } };
+    st = runTurn(st, fireAt, mid);
+    expect(st.log[0].join()).toContain("怒った");
+    expect(st.log[0].join()).not.toContain("怒りの一撃");
+  });
+});

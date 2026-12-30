@@ -15,6 +15,7 @@ import {
   type BossLine,
   type BossPattern,
   type BossPhase,
+  type BossRage,
   type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
@@ -323,8 +324,35 @@ export function toBossPattern(p: AreaBossPattern): BossPattern | null {
     l && Number(l.turns) >= 1 && (l.mode === "lose" || l.skill_id)
       ? { turns: Math.min(99, Math.floor(Number(l.turns))), mode: l.mode, skillId: l.mode === "skill" ? Number(l.skill_id) : null, text: l.text?.trim() || null }
       : null;
-  return p.smart || rules.length || phases.length || shield || limit
-    ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}), ...(shield ? { shield } : {}), ...(limit ? { limit } : {}) }
+  // 怒り（ステータスも反撃の特技もないものは使わない）
+  const ids = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  const rages: BossRage[] = (p.rages ?? []).flatMap((r): BossRage[] => {
+    const stats = Object.fromEntries(
+      (["atk", "def", "int", "spd"] as const).flatMap((k) => (r.stats?.[k] ? [[k, Math.min(1000, Math.max(-90, Number(r.stats[k])))]] : [])),
+    );
+    const skillId = r.skill_id ? Number(r.skill_id) : null;
+    if (!skillId && Object.keys(stats).length === 0) return [];
+    return [
+      {
+        elementIds: ids(r.element_ids),
+        typeIds: ids(r.type_ids),
+        count: Math.min(99, Math.max(1, Math.floor(Number(r.count ?? 1)))),
+        skillId,
+        stats,
+        max: Math.min(99, Math.max(0, Math.floor(Number(r.max ?? 0)))),
+        text: r.text?.trim() || null,
+      },
+    ];
+  });
+  return p.smart || rules.length || phases.length || shield || limit || rages.length
+    ? {
+        smart: !!p.smart,
+        rules,
+        ...(phases.length ? { phases } : {}),
+        ...(shield ? { shield } : {}),
+        ...(limit ? { limit } : {}),
+        ...(rages.length ? { rages } : {}),
+      }
     : null;
 }
 
@@ -401,6 +429,7 @@ export async function buildBattle(
     ...(p?.rules.map((r) => r.skillId) ?? []),
     ...(p?.phases ?? []).flatMap((ph) => [...(ph.skillIds ?? []), ...(ph.rules ?? []).map((r) => r.skillId)]),
     ...(p?.limit?.skillId ? [p.limit.skillId] : []),
+    ...(p?.rages ?? []).flatMap((r) => (r.skillId ? [r.skillId] : [])),
   ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   // ボスのセリフ（空のセリフは出さない）

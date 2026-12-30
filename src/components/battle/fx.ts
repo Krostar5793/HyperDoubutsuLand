@@ -70,6 +70,8 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, "守りが消えた！", "good"]], flash: [e.target, "damage"], shake: e.target };
     case "phase":
       return { popups: [[e.target, e.name, "crit"]], flash: [e.target, "info"], shake: e.target };
+    case "rage":
+      return { popups: [[e.target, "💢 怒った！", "crit"]], flash: [e.target, "damage"], shake: e.target };
     case "charge":
       return e.name ? { popups: [[e.target, "力を溜めている…！", "info"]], flash: [e.target, "info"] } : { popups: [] };
     case "revive":

@@ -37,6 +37,17 @@ export function FighterCard({
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
   const stretch = (Math.max(1, f.size ?? 1) - 1) * (cardSize(battle).width + 8);
+  // 怒り: 怒った回数と、まだ怒れるうちでいちばん近い怒りまでの回数
+  const rages = f.pattern?.rages ?? [];
+  const rage = rages.length
+    ? {
+        times: (f.rageTimes ?? []).reduce((n, x) => n + (x ?? 0), 0),
+        left: Math.min(
+          ...rages.map((r, i) => (r.max && (f.rageTimes?.[i] ?? 0) >= r.max ? Infinity : Math.max(1, r.count) - (f.rageHits?.[i] ?? 0))),
+        ),
+      }
+    : null;
+  if (rage && !Number.isFinite(rage.left)) rage.left = 0;
   return (
     <div data-fighter={f.key} className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
       <div key={fx?.shakeId ?? 0} className={fx?.shakeId ? "fx-shake" : ""}>
@@ -83,12 +94,18 @@ export function FighterCard({
         // 核に守られている: 青い膜
         <span className="pointer-events-none absolute inset-0 z-10 rounded-lg shadow-[inset_0_0_18px_4px_rgba(56,189,248,0.6)] ring-2 ring-inset ring-sky-400" />
       )}
-      {!f.fainted && (!!shield || !!f.charging || limit != null) && (
+      {!f.fainted && (!!shield || !!f.charging || limit != null || !!rage) && (
         // ボスの状態（下から: 溜め・核の守り・ターン制限）
         <div className="pointer-events-none absolute bottom-1 left-1 z-10 flex flex-col-reverse items-start gap-0.5 text-[10px] font-bold text-white">
           {f.charging && (
             <span title={`${f.charging.name} を溜めている`} className="animate-pulse rounded bg-red-600/90 px-1.5 py-0.5 shadow">
               ⚡溜め: {f.charging.name}
+            </span>
+          )}
+          {rage && (
+            <span title="決まった攻撃を受けると怒る" className={`rounded px-1.5 py-0.5 shadow ${rage.left <= 1 ? "animate-pulse bg-red-700/90" : "bg-rose-600/90"}`}>
+              💢{rage.times > 0 ? ` 怒り×${rage.times}` : ""}
+              {rage.left > 0 ? `（あと ${rage.left} 回で怒る）` : ""}
             </span>
           )}
           {!!shield && <span className="rounded bg-sky-600/90 px-1.5 py-0.5 shadow">🛡 核に守られている（あと {shield} 体）</span>}

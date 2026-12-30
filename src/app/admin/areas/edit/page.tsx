@@ -11,7 +11,7 @@ function AreaEditorContent() {
   const areaId = Number(useSearchParams().get("id"));
   const state = useLoad(
     async (supabase) => {
-      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }, { data: scenes }, { data: areaScenes }, { data: skills }, { data: speciesSkills }, { data: chapters }] = await Promise.all([
+      const [{ data: area, error }, { data: species }, { data: items }, { data: currencies }, { count: playing }, { data: scenes }, { data: areaScenes }, { data: skills }, { data: speciesSkills }, { data: chapters }, { data: elements }, { data: types }] = await Promise.all([
         supabase
           .from("Areas")
           .select(
@@ -28,6 +28,8 @@ function AreaEditorContent() {
         supabase.from("Skills").select("id, name, category").order("id"),
         supabase.from("Species_Skills").select("species_id, slot, skill_id").order("slot"),
         supabase.from("Story_Chapters").select("id, title").order("sort_order").order("id"),
+        supabase.from("Elements").select("id, name").order("id"),
+        supabase.from("Skill_Types").select("id, name").order("sort_order"),
       ]);
       if (error) throw new Error(error.message);
       if (!area) throw new Error("エリアが見つかりません");
@@ -35,6 +37,7 @@ function AreaEditorContent() {
         area, species: species ?? [], items: items ?? [], currencies: currencies ?? [], playing: playing ?? 0,
         scenes: scenes ?? [], areaScenes: areaScenes ?? [],
         skills: skills ?? [], speciesSkills: speciesSkills ?? [], chapters: chapters ?? [],
+        elements: elements ?? [], types: types ?? [],
       };
     },
     [areaId],
@@ -42,7 +45,7 @@ function AreaEditorContent() {
 
   return (
     <Loaded state={state}>
-      {({ area, species, items, currencies, playing, scenes, areaScenes, skills, speciesSkills, chapters }) => (
+      {({ area, species, items, currencies, playing, scenes, areaScenes, skills, speciesSkills, chapters, elements, types }) => (
         <AreaEditor
           key={area.id}
           areaId={area.id}
@@ -106,6 +109,8 @@ function AreaEditorContent() {
           }}
           scenes={scenes}
           chapters={chapters}
+          elements={elements}
+          types={types}
           skills={skills.map((k) => ({ id: k.id, name: k.name ?? "特技", passive: k.category === "passive" }))}
           speciesSkills={speciesSkills}
           species={species}

@@ -52,6 +52,8 @@ export function AreaEditor({
   skills,
   speciesSkills,
   chapters,
+  elements,
+  types,
 }: {
   areaId: number;
   initial: AreaPayload;
@@ -67,6 +69,9 @@ export function AreaEditor({
   speciesSkills: { species_id: number; slot: number; skill_id: number }[];
   /** ストーリーの章（管理画面「エリア」の一覧で作る） */
   chapters: { id: number; title: string }[];
+  /** ボスの怒りで数える攻撃の属性・特技のタイプ */
+  elements: { id: number; name: string }[];
+  types: { id: number; name: string }[];
 }) {
   const router = useRouter();
   const [data, setData] = useState<AreaPayload>(initial);
@@ -710,6 +715,8 @@ export function AreaEditor({
                       <BossPatternEditor
                         pattern={b.pattern}
                         skills={skills}
+                        elements={elements}
+                        types={types}
                         others={data.bosses.flatMap((o, j) => (j === i ? [] : [{ slot: j + 1, name: speciesById.get(o.species_id)?.name ?? "?" }]))}
                         onChange={(pattern) => set({ pattern })}
                       />

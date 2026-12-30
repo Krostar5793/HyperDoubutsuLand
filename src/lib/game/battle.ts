@@ -502,6 +502,9 @@ export type Fighter = {
   phasesDone?: number[];
   /** ターン制限の時間切れになった（セリフを出した） */
   timeUp?: boolean;
+  /** 怒り（pattern.rages の番号 → 数えている攻撃の回数 / 怒った回数） */
+  rageHits?: number[];
+  rageTimes?: number[];
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -688,7 +691,29 @@ export type BossShield = {
  * text: 時間切れのときのセリフ
  */
 export type BossLimit = { turns: number; mode: "lose" | "skill"; skillId?: number | null; text?: string | null };
-export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[]; shield?: BossShield | null; limit?: BossLimit | null };
+/**
+ * 怒り: 決まった属性（elementIds）か特技のタイプ（typeIds）の攻撃を受けるたびに数え、count 回たまると怒る（数え直し）。
+ * どちらも空なら、どんな攻撃でも数える。攻撃 1 回（全体攻撃・複数回ヒットでも 1 回）で 1 つ。カウンターは数えない。
+ * 怒ると: stats のステータスを % 上げ（戦闘の終わりまで。怒るたびに重なる）、skillId があればすぐその特技で反撃する
+ * （MP は使わない。単体の特技なら攻撃してきた相手へ。麻痺・眠りのときは反撃しない）。max 回怒ったら、それ以上は怒らない（0 なら何度でも）
+ */
+export type BossRage = {
+  elementIds: number[];
+  typeIds: number[];
+  count: number;
+  skillId?: number | null;
+  stats?: Partial<Record<DownStat, number>>;
+  max?: number;
+  text?: string | null;
+};
+export type BossPattern = {
+  smart?: boolean;
+  rules: BossRule[];
+  phases?: BossPhase[];
+  shield?: BossShield | null;
+  limit?: BossLimit | null;
+  rages?: BossRage[];
+};
 
 export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
 
@@ -725,6 +750,8 @@ export type BattleEffect =
   | { kind: "faint"; target: string }
   /** ボスのフェーズ移行（name: 見出し） */
   | { kind: "phase"; target: string; name: string }
+  /** ボスの怒り（times: 怒った回数） */
+  | { kind: "rage"; target: string; times: number }
   /** ボスのターン制限で時間切れ */
   | { kind: "time_up"; target: string }
   /** 核に守られて、ダメージが減った */
@@ -1837,6 +1864,47 @@ function performSkill(s: BattleState, actor: Fighter, skill: SkillDef, c: Extrac
   if (skill.self && (cond === "always" || (cond === "hit") === outcome.hit)) applySelfEffects(s, actor, skill.self, log, random);
   // カウンター: 攻撃を受けた相手が、攻撃のあとで反撃する
   runCounters(s, actor, skill, outcome.struck, log, random);
+  // 怒り: 決まった攻撃を受けたボスが、たまると怒る
+  runRages(s, actor, skill, outcome.struck, log, random);
+}
+
+/** 怒り（BossRage）: 攻撃を受けたボスが数え、たまったら怒る */
+function runRages(s: BattleState, actor: Fighter, skill: SkillDef, struck: Fighter[], log: Recorder, random: () => number) {
+  if (skill.category !== "attack") return;
+  for (const t of [...new Set(struck)]) {
+    const rages = t.pattern?.rages ?? [];
+    if (!rages.length || t.fainted || !t.onField || t.side === actor.side) continue;
+    for (const [i, r] of rages.entries()) {
+      const any = r.elementIds.length === 0 && r.typeIds.length === 0;
+      const match =
+        any || (skill.element_id != null && r.elementIds.includes(skill.element_id)) || (skill.typeId != null && r.typeIds.includes(skill.typeId));
+      if (!match || t.fainted) continue;
+      const times = t.rageTimes?.[i] ?? 0;
+      if (r.max && times >= r.max) continue;
+      const hits = (t.rageHits ??= [])[i] = (t.rageHits[i] ?? 0) + 1;
+      if (hits < Math.max(1, r.count)) continue;
+      t.rageHits[i] = 0;
+      ((t.rageTimes ??= [])[i] = times + 1);
+      log.begin(t.key, "怒り");
+      log.push(`${t.name} は怒った！`);
+      log.fx({ kind: "rage", target: t.key, times: times + 1 });
+      if (r.text?.trim()) {
+        log.push(`${t.name}「${r.text.trim()}」`);
+        log.fx({ kind: "line", target: t.key, text: r.text.trim() });
+      }
+      for (const stat of DOWN_STATS) {
+        const pct = r.stats?.[stat] ?? 0;
+        if (!pct) continue;
+        t.stats[stat] = Math.max(1, Math.round((t.stats[stat] * (100 + pct)) / 100));
+        log.push(`${t.name} の${STAT_NAMES[stat]}が${pct > 0 ? "上がった" : "下がった"}！`);
+      }
+      const counter = r.skillId ? s.skills[r.skillId] : undefined;
+      if (!counter || hasAilment(s, t, "paralysis") || hasAilment(s, t, "sleep")) continue;
+      log.push(`${t.name} の ${counter.name}！`);
+      const single = counter.target === "enemy" && !actor.fainted && actor.onField;
+      performSkill(s, t, counter, { actor: t.key, type: "skill", skillId: counter.id, target: single ? actor.key : undefined }, log, random);
+    }
+  }
 }
 
 /**

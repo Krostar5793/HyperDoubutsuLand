@@ -1,7 +1,7 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
-import type { AreaBossLimit, AreaBossPattern, AreaBossPhase, AreaBossRule, AreaBossShield } from "@/lib/game/explore";
+import type { AreaBossLimit, AreaBossPattern, AreaBossPhase, AreaBossRage, AreaBossRule, AreaBossShield } from "@/lib/game/explore";
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
 const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || min)));
@@ -22,12 +22,17 @@ export function BossPatternEditor({
   pattern,
   skills,
   others,
+  elements,
+  types,
   onChange,
 }: {
   pattern: AreaBossPattern | null | undefined;
   skills: SkillOpt[];
   /** ほかのボス（核に選べる。slot は並び順 1〜4） */
   others: { slot: number; name: string }[];
+  /** 怒りで数える攻撃の属性・特技のタイプ */
+  elements: { id: number; name: string }[];
+  types: { id: number; name: string }[];
   onChange: (p: AreaBossPattern | null) => void;
 }) {
   const rules = pattern?.rules ?? [];
@@ -35,10 +40,20 @@ export function BossPatternEditor({
   const smart = !!pattern?.smart;
   const shield = pattern?.shield ?? null;
   const limit = pattern?.limit ?? null;
-  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null; limit?: AreaBossLimit | null }) => {
-    const p = { smart, rules, phases, shield, limit, ...next };
-    onChange(p.smart || p.rules.length || p.phases.length || p.shield || p.limit ? p : null);
+  const rages = pattern?.rages ?? [];
+  const save = (next: {
+    smart?: boolean;
+    rules?: AreaBossRule[];
+    phases?: AreaBossPhase[];
+    shield?: AreaBossShield | null;
+    limit?: AreaBossLimit | null;
+    rages?: AreaBossRage[];
+  }) => {
+    const p = { smart, rules, phases, shield, limit, rages, ...next };
+    onChange(p.smart || p.rules.length || p.phases.length || p.shield || p.limit || p.rages.length ? p : null);
   };
+  const updateRage = (i: number, patch: Partial<AreaBossRage>) => save({ rages: rages.map((x, j) => (i === j ? { ...x, ...patch } : x)) });
+  const toggle = (list: number[] | undefined, id: number) => ((list ?? []).includes(id) ? (list ?? []).filter((x) => x !== id) : [...(list ?? []), id]);
   const updatePhase = (i: number, patch: Partial<AreaBossPhase>) => save({ phases: phases.map((x, j) => (i === j ? { ...x, ...patch } : x)) });
   const active = skills.filter((k) => !k.passive);
   return (
@@ -125,6 +140,79 @@ export function BossPatternEditor({
           <p className="opacity-60">戦闘中はボスのカードに「⏳ あと ◯ ターン」が出ます。</p>
         </div>
       )}
+
+      <div className="pt-2 font-semibold">怒り</div>
+      {rages.map((r, i) => (
+        <div key={i} className="space-y-1 rounded border border-red-400/50 bg-red-500/5 p-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <span>数える攻撃（選ばなければ、どんな攻撃でも）</span>
+            <button onClick={() => save({ rages: rages.filter((_, j) => j !== i) })} className="ml-auto text-red-600 underline">
+              削除
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-2">
+            <span className="opacity-70">属性:</span>
+            {elements.map((el) => (
+              <label key={el.id} className="flex items-center gap-0.5">
+                <input type="checkbox" checked={(r.element_ids ?? []).includes(el.id)} onChange={() => updateRage(i, { element_ids: toggle(r.element_ids, el.id) })} />
+                {el.name}
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-2">
+            <span className="opacity-70">タイプ:</span>
+            {types.map((t) => (
+              <label key={t.id} className="flex items-center gap-0.5">
+                <input type="checkbox" checked={(r.type_ids ?? []).includes(t.id)} onChange={() => updateRage(i, { type_ids: toggle(r.type_ids, t.id) })} />
+                {t.name}
+              </label>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span>を</span>
+            <NumberInput min={1} max={99} value={r.count ?? 1} onChange={(e) => updateRage(i, { count: int(e.target.value, 1, 99) })} className={`${box} w-12`} />
+            <span>回受けるたびに怒る（上限</span>
+            <NumberInput min={0} max={99} value={r.max ?? 0} onChange={(e) => updateRage(i, { max: int(e.target.value, 0, 99) })} className={`${box} w-12`} />
+            <span>回。0 なら何度でも）</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span>怒ったら、すぐ</span>
+            <select value={r.skill_id ?? ""} onChange={(e) => updateRage(i, { skill_id: e.target.value ? Number(e.target.value) : null })} className={box}>
+              <option value="">（反撃しない）</option>
+              {active.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.name}
+                </option>
+              ))}
+            </select>
+            <span>で反撃する</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span>ステータス（%・怒るたびに重なる）:</span>
+            {STATS.map(([k, label]) => (
+              <span key={k} className="flex items-center gap-0.5">
+                {label}
+                <NumberInput
+                  min={-90}
+                  max={1000}
+                  value={r.stats?.[k] ?? 0}
+                  onChange={(e) => updateRage(i, { stats: { ...r.stats, [k]: int(e.target.value, -90, 1000) } })}
+                  className={`${box} w-14`}
+                />
+              </span>
+            ))}
+          </div>
+          <input value={r.text ?? ""} onChange={(e) => updateRage(i, { text: e.target.value })} placeholder="怒ったときのセリフ（なくてもよい）" className={`${box} w-full`} />
+          {!r.skill_id && !STATS.some(([k]) => r.stats?.[k]) && <p className="text-red-600">反撃の特技かステータスを決めてください（どちらもないと怒りません）</p>}
+        </div>
+      ))}
+      <button
+        onClick={() => save({ rages: [...rages, { element_ids: [], type_ids: [], count: 3, max: 0, skill_id: null, stats: { atk: 20 }, text: "" }] })}
+        className="rounded border border-dashed border-current px-2 py-0.5"
+      >
+        ＋ 怒りを足す
+      </button>
+      <p className="opacity-60">戦闘中はボスのカードに「💢 あと ◯ 回で怒る」が出ます。攻撃 1 回（全体攻撃・連続攻撃も 1 回）で 1 つ数え、カウンターは数えません。</p>
 
       <div className="pt-2 font-semibold">フェーズ移行</div>
       {phases.map((ph, i) => (

@@ -99,12 +99,26 @@ export type AreaBossPhase = {
 export type AreaBossShield = { percent: number; slots: number[]; break_percent?: number | null };
 /** ターン制限（mode: lose なら時間切れで負け / skill なら次のターンから毎ターン skill_id の特技） */
 export type AreaBossLimit = { turns: number; mode: "lose" | "skill"; skill_id?: number | null; text?: string | null };
+/**
+ * 怒り（element_ids・type_ids: 数える攻撃の属性・特技のタイプ。どちらも空ならどんな攻撃でも。
+ * count 回たまると怒る / stats: 上げる % / skill_id: すぐ反撃する特技 / max: 怒る上限（0 なら何度でも））
+ */
+export type AreaBossRage = {
+  element_ids?: number[];
+  type_ids?: number[];
+  count?: number | null;
+  skill_id?: number | null;
+  stats?: Partial<Record<"atk" | "def" | "int" | "spd", number>> | null;
+  max?: number | null;
+  text?: string | null;
+};
 export type AreaBossPattern = {
   smart?: boolean;
   rules?: AreaBossRule[];
   phases?: AreaBossPhase[];
   shield?: AreaBossShield | null;
   limit?: AreaBossLimit | null;
+  rages?: AreaBossRage[];
 };
 
 export type AreaBoss = {
