@@ -42,9 +42,18 @@ export async function createSpeciesAction(name: string, rank: string | null, siz
   return { id: Number(data) };
 }
 
-/** 名前とランクを変える */
-export async function updateSpeciesProfileAction(speciesId: number, name: string, rank: string | null): Promise<{ error?: string }> {
-  const { error } = await createClient().rpc("update_species_profile", { p_species_id: speciesId, p_name: name, p_rank: rank as string });
+/** 名前・ランク・属性・説明文を変える */
+export async function updateSpeciesProfileAction(
+  speciesId: number,
+  p: { name: string; rank: string | null; elementId: number | null; description: string },
+): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("update_species_profile", {
+    p_species_id: speciesId,
+    p_name: p.name,
+    p_rank: p.rank as string,
+    p_element_id: p.elementId as number,
+    p_description: p.description,
+  });
   if (error) return { error: error.message };
   notifyChanged();
   return {};

@@ -2774,7 +2774,7 @@ isOneToOne: false
 { Args: { "p_species_id": number,"p_status_effect_id": number }; Returns: string
                            },
 "update_species_profile":
-{ Args: { "p_name": string,"p_rank": string,"p_species_id": number }; Returns: undefined
+{ Args: { "p_description": string,"p_element_id": number,"p_name": string,"p_rank": string,"p_species_id": number }; Returns: undefined
                            },
 "use_field_item":
 { Args: { "p_item_id": number }; Returns: undefined

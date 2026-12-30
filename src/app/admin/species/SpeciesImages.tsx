@@ -32,6 +32,8 @@ type Species = {
   id: number;
   name: string;
   rank: string | null;
+  element_id: number | null;
+  description: string | null;
   image_path: string | null;
   size: number | null;
   skillSlots: number;
@@ -65,6 +67,7 @@ const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_i
 export function SpeciesImages({
   species,
   rankCodes,
+  elements,
   skills,
   rankTable,
   sizeRules,
@@ -72,6 +75,7 @@ export function SpeciesImages({
   species: Species[];
   /** ランクのコード（並び順） */
   rankCodes: string[];
+  elements: { id: number; name: string }[];
   skills: SkillOption[];
   rankTable: RankTable;
   sizeRules: SizeRule[];
@@ -188,12 +192,18 @@ export function SpeciesImages({
   };
 
   // 名前・ランクの変更（編集中の種族 id → 入力）
-  const [profile, setProfile] = useState<{ id: number; name: string; rank: string } | null>(null);
+  const [profile, setProfile] = useState<{ id: number; name: string; rank: string; element: string; description: string } | null>(null);
+  const elementName = new Map(elements.map((e) => [e.id, e.name]));
   const saveProfile = async (s: Species) => {
     if (!profile) return;
     if (profile.rank !== (s.rank ?? "") && !confirm(`${s.name} のランクを ${profile.rank || "なし"} にします。持っているモンスターの成長・経験値にもすぐ効きます。よろしいですか？`)) return;
     setBusy(s.id);
-    const res = await updateSpeciesProfileAction(s.id, profile.name.trim(), profile.rank || null);
+    const res = await updateSpeciesProfileAction(s.id, {
+      name: profile.name.trim(),
+      rank: profile.rank || null,
+      elementId: profile.element ? Number(profile.element) : null,
+      description: profile.description,
+    });
     setBusy(null);
     if (res.error) return setMessage({ text: res.error, error: true });
     setProfile(null);
@@ -343,6 +353,29 @@ export function SpeciesImages({
                       ))}
                     </select>
                   </label>
+                  <label className="flex items-center gap-1">
+                    属性
+                    <select
+                      value={profile.element}
+                      onChange={(e) => setProfile({ ...profile, element: e.target.value })}
+                      className="rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900"
+                    >
+                      <option value="">なし</option>
+                      {elements.map((el) => (
+                        <option key={el.id} value={el.id}>{el.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <textarea
+                  value={profile.description}
+                  onChange={(e) => setProfile({ ...profile, description: e.target.value })}
+                  placeholder="説明文（図鑑・モンスターの詳細に出ます）"
+                  rows={3}
+                  maxLength={1000}
+                  className="w-full rounded border border-black/20 bg-white px-2 py-1 text-sm dark:border-white/20 dark:bg-neutral-900"
+                />
+                <div className="flex flex-wrap items-center gap-2">
                   <button onClick={() => saveProfile(s)} disabled={busy !== null} className="rounded bg-emerald-600 px-2 py-0.5 text-white">
                     保存
                   </button>
@@ -360,10 +393,17 @@ export function SpeciesImages({
                 <div className="text-xs opacity-60">
                   ID {s.id}
                   {s.rank && ` / ランク ${s.rank}`}
-                  <button onClick={() => setProfile({ id: s.id, name: s.name, rank: s.rank ?? "" })} className="ml-2 underline">
-                    名前・ランク
+                  {` / ${s.element_id ? `${elementName.get(s.element_id) ?? "？"}属性` : "属性なし"}`}
+                  <button
+                    onClick={() =>
+                      setProfile({ id: s.id, name: s.name, rank: s.rank ?? "", element: s.element_id ? String(s.element_id) : "", description: s.description ?? "" })
+                    }
+                    className="ml-2 underline"
+                  >
+                    編集
                   </button>
                 </div>
+                {s.description && <p className="mt-1 line-clamp-2 text-xs opacity-70" title={s.description}>{s.description}</p>}
               </div>
             )}
             <label className="flex items-center gap-1 text-sm">
