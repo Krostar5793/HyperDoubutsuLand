@@ -1020,6 +1020,46 @@ function bringReserve(s, log, side = "ally") {
 function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => bossCommand(s, e) ?? randomEnemyCommand(s, e, random));
 }
+function enterPhases(f, log) {
+  const phases = f.pattern?.phases ?? [];
+  for (const [i, ph] of phases.entries()) {
+    if (f.phasesDone?.includes(i) || f.hp <= 0 || f.hp * 100 > f.stats.hp * ph.hpPercent) continue;
+    (f.phasesDone ??= []).push(i);
+    const name = ph.name?.trim() || "フェーズ移行";
+    log.push(`── ${f.name} の様子が変わった！（${name}）`);
+    log.fx({ kind: "phase", target: f.key, name });
+    if (ph.text?.trim()) {
+      log.push(`${f.name}「${ph.text.trim()}」`);
+      log.fx({ kind: "line", target: f.key, text: ph.text.trim() });
+    }
+    if (ph.skillIds) f.skillIds = [...ph.skillIds];
+    if (ph.rules || ph.smart != null) {
+      f.pattern = { ...f.pattern, rules: ph.rules ?? f.pattern.rules, smart: ph.smart ?? f.pattern.smart };
+      if (ph.rules) f.patternDone = [];
+    }
+    if (ph.cleanse && (DOWN_STATS.some((k) => f.downs[k] > 0) || Object.keys(f.ailments ?? {}).length > 0)) {
+      f.downs = noDowns();
+      const statuses = Object.keys(f.ailments ?? {}).map(Number);
+      f.ailments = {};
+      log.push(`${f.name} の状態異常とステータスダウンが消えた！`);
+      log.fx({ kind: "cure", target: f.key, statuses });
+    }
+    for (const stat of DOWN_STATS) {
+      const pct = ph.stats?.[stat] ?? 0;
+      if (!pct) continue;
+      f.stats[stat] = Math.max(1, Math.round(f.stats[stat] * (100 + pct) / 100));
+      log.push(`${f.name} の${STAT_NAMES[stat]}が${pct > 0 ? "上がった" : "下がった"}！`);
+    }
+    if (ph.healPercent && ph.healPercent > 0) {
+      const amount = Math.min(f.stats.hp - f.hp, Math.round(f.stats.hp * ph.healPercent / 100));
+      if (amount > 0) {
+        f.hp += amount;
+        log.push(`${f.name} の HP が ${amount} 回復した！`);
+        log.fx({ kind: "heal", target: f.key, amount, hp: f.hp });
+      }
+    }
+  }
+}
 function bossCommand(s, e) {
   const p = e.pattern;
   const aim = (skill) => p?.smart ? bestTargetOf(s, e, skill) : void 0;
@@ -1885,6 +1925,7 @@ function damage(s, f, amount, log, {
     for (const l of s.lines ?? []) {
       if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
     }
+    enterPhases(f, log);
   }
   if (f.hp > 0 && !noWake) {
     for (const x of ailmentsOf(s, f, "sleep")) {
@@ -3084,12 +3125,28 @@ async function assembleBattle(supabase, allies, foes, opts) {
   });
 }
 function toBossPattern(p) {
-  const rules = (p.rules ?? []).flatMap((r) => {
+  const rules = toBossRules(p.rules ?? []);
+  const phases = (p.phases ?? []).map((ph) => ({
+    hpPercent: Math.min(100, Math.max(1, Number(ph.hp_percent ?? 50))),
+    name: ph.name?.trim() || null,
+    text: ph.text?.trim() || null,
+    skillIds: ph.skill_ids ? ph.skill_ids.map(Number) : null,
+    rules: ph.rules ? toBossRules(ph.rules) : null,
+    smart: ph.smart ?? null,
+    cleanse: !!ph.cleanse,
+    healPercent: Math.min(100, Math.max(0, Number(ph.heal_percent ?? 0))),
+    stats: Object.fromEntries(
+      ["atk", "def", "int", "spd"].flatMap((k) => ph.stats?.[k] ? [[k, Math.min(1e3, Math.max(-90, Number(ph.stats[k])))]] : [])
+    )
+  })).sort((a, b) => b.hpPercent - a.hpPercent);
+  return p.smart || rules.length || phases.length ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {} } : null;
+}
+function toBossRules(list) {
+  return list.flatMap((r) => {
     if (!r.skill_id) return [];
     const base = { skillId: Number(r.skill_id), charge: !!r.charge, text: r.text?.trim() || null };
     return r.when === "hp" ? [{ when: "hp", hpPercent: Math.min(100, Math.max(1, Number(r.hp_percent ?? 50))), ...base }] : [{ when: "turn", from: Math.max(1, Math.floor(Number(r.from ?? 1))), every: Math.max(0, Math.floor(Number(r.every ?? 0))), ...base }];
   });
-  return p.smart || rules.length ? { smart: !!p.smart, rules } : null;
 }
 async function buildBattle(supabase, userId, enemies, boss, carried, dish = null, challengeTurns = null) {
   const manualP = manualReplaceOf(supabase, userId);
@@ -3128,7 +3185,10 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   distinguishNames(foes);
   distinguishNames(allies);
   const patterns = new Map(enemies.flatMap((e) => e.pattern ? [[e.id, toBossPattern(e.pattern)]] : []));
-  const extraSkillIds = [...patterns.values()].flatMap((p) => p?.rules.map((r) => r.skillId) ?? []);
+  const extraSkillIds = [...patterns.values()].flatMap((p) => [
+    ...p?.rules.map((r) => r.skillId) ?? [],
+    ...(p?.phases ?? []).flatMap((ph) => [...ph.skillIds ?? [], ...(ph.rules ?? []).map((r) => r.skillId)])
+  ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   const lines = enemies.flatMap(
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))

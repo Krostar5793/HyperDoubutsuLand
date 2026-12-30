@@ -83,7 +83,19 @@ export type AreaBossRule = {
   charge?: boolean;
   text?: string | null;
 };
-export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[] };
+/** ボスのフェーズ移行（skill_ids・rules・smart は null なら今のまま） */
+export type AreaBossPhase = {
+  hp_percent: number;
+  name?: string | null;
+  text?: string | null;
+  skill_ids?: number[] | null;
+  rules?: AreaBossRule[] | null;
+  smart?: boolean | null;
+  cleanse?: boolean;
+  heal_percent?: number | null;
+  stats?: Partial<Record<"atk" | "def" | "int" | "spd", number>> | null;
+};
+export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[] };
 
 export type AreaBoss = {
   slot: number;

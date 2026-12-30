@@ -479,6 +479,8 @@ export type Fighter = {
   charging?: { skillId: number; name: string } | null;
   /** もう使った「HP が〜以下」の決まり（rules の番号） */
   patternDone?: number[];
+  /** もう起きたフェーズ（pattern.phases の番号） */
+  phasesDone?: number[];
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -626,7 +628,24 @@ export type BossRule = ({ when: "turn"; from: number; every: number } | { when: 
   charge?: boolean;
   text?: string | null;
 };
-export type BossPattern = { smart?: boolean; rules: BossRule[] };
+/**
+ * ボスのフェーズ移行。HP が hpPercent % 以下になったとき（1 回だけ。倒れたときは起きない）、その場で次のことが起きる
+ *   name: 「第二形態」などの見出し（カードに出す） / text: セリフ
+ *   skillIds: 使う特技を入れ替える（null なら今のまま） / rules・smart: 行動の決まりを入れ替える（null なら今のまま）
+ *   cleanse: ステータスダウンと状態異常をすべて消す / healPercent: 最大 HP の % 回復 / stats: ステータスを % 上げる（戦闘の終わりまで）
+ */
+export type BossPhase = {
+  hpPercent: number;
+  name?: string | null;
+  text?: string | null;
+  skillIds?: number[] | null;
+  rules?: BossRule[] | null;
+  smart?: boolean | null;
+  cleanse?: boolean;
+  healPercent?: number;
+  stats?: Partial<Record<DownStat, number>>;
+};
+export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[] };
 
 export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
 
@@ -661,6 +680,8 @@ export type BattleEffect =
   | { kind: "down"; target: string; stat: DownStat; stages: number; changed: boolean }
   | { kind: "resist"; target: string }
   | { kind: "faint"; target: string }
+  /** ボスのフェーズ移行（name: 見出し） */
+  | { kind: "phase"; target: string; name: string }
   /** 溜め始めた（name: 溜めている特技）・放った（null） */
   | { kind: "charge"; target: string; name: string | null }
   /** 生き返った（hp: 生き返ったあとの HP） */
@@ -1038,6 +1059,48 @@ function bringReserve(s: BattleState, log: Recorder, side: Fighter["side"] = "al
 /** 敵のコマンド: 使える特技と「戦う」からランダムに選ぶ */
 export function enemyCommands(s: BattleState, random: () => number): Command[] {
   return fieldOf(s, "enemy").map((e) => bossCommand(s, e) ?? randomEnemyCommand(s, e, random));
+}
+
+/** ボスのフェーズ移行: HP が決めた割合以下になったフェーズを、並び順にすべて起こす */
+function enterPhases(f: Fighter, log: Recorder) {
+  const phases = f.pattern?.phases ?? [];
+  for (const [i, ph] of phases.entries()) {
+    if (f.phasesDone?.includes(i) || f.hp <= 0 || f.hp * 100 > f.stats.hp * ph.hpPercent) continue;
+    (f.phasesDone ??= []).push(i);
+    const name = ph.name?.trim() || "フェーズ移行";
+    log.push(`── ${f.name} の様子が変わった！（${name}）`);
+    log.fx({ kind: "phase", target: f.key, name });
+    if (ph.text?.trim()) {
+      log.push(`${f.name}「${ph.text.trim()}」`);
+      log.fx({ kind: "line", target: f.key, text: ph.text.trim() });
+    }
+    if (ph.skillIds) f.skillIds = [...ph.skillIds];
+    if (ph.rules || ph.smart != null) {
+      f.pattern = { ...f.pattern!, rules: ph.rules ?? f.pattern!.rules, smart: ph.smart ?? f.pattern!.smart };
+      if (ph.rules) f.patternDone = [];
+    }
+    if (ph.cleanse && (DOWN_STATS.some((k) => f.downs[k] > 0) || Object.keys(f.ailments ?? {}).length > 0)) {
+      f.downs = noDowns();
+      const statuses = Object.keys(f.ailments ?? {}).map(Number);
+      f.ailments = {};
+      log.push(`${f.name} の状態異常とステータスダウンが消えた！`);
+      log.fx({ kind: "cure", target: f.key, statuses });
+    }
+    for (const stat of DOWN_STATS) {
+      const pct = ph.stats?.[stat] ?? 0;
+      if (!pct) continue;
+      f.stats[stat] = Math.max(1, Math.round((f.stats[stat] * (100 + pct)) / 100));
+      log.push(`${f.name} の${STAT_NAMES[stat]}が${pct > 0 ? "上がった" : "下がった"}！`);
+    }
+    if (ph.healPercent && ph.healPercent > 0) {
+      const amount = Math.min(f.stats.hp - f.hp, Math.round((f.stats.hp * ph.healPercent) / 100));
+      if (amount > 0) {
+        f.hp += amount;
+        log.push(`${f.name} の HP が ${amount} 回復した！`);
+        log.fx({ kind: "heal", target: f.key, amount, hp: f.hp });
+      }
+    }
+  }
 }
 
 /** ボスの行動の決まりで決まる行動（溜めた特技 → 決まり → 考えて動く の順）。決まらなければ null（ランダム） */
@@ -2152,6 +2215,7 @@ function damage(
     for (const l of s.lines ?? []) {
       if (l.key === f.key && l.trigger === "hp" && !l.done && f.hp * 100 <= f.stats.hp * (l.hpPercent ?? 0)) speak(s, l, log);
     }
+    enterPhases(f, log);
   }
   // 眠り: ダメージを受けると chance % で目が覚める（眠りをかける攻撃のダメージでは覚めない）
   if (f.hp > 0 && !noWake) {

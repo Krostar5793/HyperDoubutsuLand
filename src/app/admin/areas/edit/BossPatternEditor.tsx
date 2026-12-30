@@ -1,7 +1,7 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
-import type { AreaBossPattern, AreaBossRule } from "@/lib/game/explore";
+import type { AreaBossPattern, AreaBossPhase, AreaBossRule } from "@/lib/game/explore";
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
 const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || min)));
@@ -10,22 +10,31 @@ const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min,
  * ボスの行動の決まり。上から順に見て、最初に当てはまったものでそのターンの行動を決める。
  * 当てはまらないターンは「考えて動く」ならオートと同じ考え方で、そうでなければランダムに動く
  */
+type SkillOpt = { id: number; name: string; passive: boolean };
+const STATS = [
+  ["atk", "攻撃"],
+  ["def", "防御"],
+  ["int", "賢さ"],
+  ["spd", "素早さ"],
+] as const;
+
 export function BossPatternEditor({
   pattern,
   skills,
   onChange,
 }: {
   pattern: AreaBossPattern | null | undefined;
-  skills: { id: number; name: string; passive: boolean }[];
+  skills: SkillOpt[];
   onChange: (p: AreaBossPattern | null) => void;
 }) {
   const rules = pattern?.rules ?? [];
+  const phases = pattern?.phases ?? [];
   const smart = !!pattern?.smart;
-  const save = (next: { smart?: boolean; rules?: AreaBossRule[] }) => {
-    const p = { smart, rules, ...next };
-    onChange(p.smart || p.rules.length ? p : null);
+  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[] }) => {
+    const p = { smart, rules, phases, ...next };
+    onChange(p.smart || p.rules.length || p.phases.length ? p : null);
   };
-  const update = (i: number, patch: Partial<AreaBossRule>) => save({ rules: rules.map((r, j) => (i === j ? { ...r, ...patch } : r)) });
+  const updatePhase = (i: number, patch: Partial<AreaBossPhase>) => save({ phases: phases.map((x, j) => (i === j ? { ...x, ...patch } : x)) });
   const active = skills.filter((k) => !k.passive);
   return (
     <div className="max-w-md space-y-1 text-xs">
@@ -34,6 +43,111 @@ export function BossPatternEditor({
         <input type="checkbox" checked={smart} onChange={(e) => save({ smart: e.target.checked })} />
         ふだんは考えて動く（弱点や回復を見て特技を選ぶ。外すとランダム）
       </label>
+      <RulesEditor rules={rules} skills={skills} onChange={(r) => save({ rules: r })} />
+
+      <div className="pt-2 font-semibold">フェーズ移行</div>
+      {phases.map((ph, i) => (
+        <div key={i} className="space-y-1 rounded border border-violet-400/50 bg-violet-500/5 p-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <span>HP</span>
+            <NumberInput min={1} max={100} value={ph.hp_percent ?? 50} onChange={(e) => updatePhase(i, { hp_percent: int(e.target.value, 1, 100) })} className={`${box} w-14`} />
+            <span>% 以下になったら</span>
+            <input value={ph.name ?? ""} onChange={(e) => updatePhase(i, { name: e.target.value })} placeholder="見出し（例: 第二形態）" className={`${box} w-36`} />
+            <button onClick={() => save({ phases: phases.filter((_, j) => j !== i) })} className="ml-auto text-red-600 underline">
+              削除
+            </button>
+          </div>
+          <input value={ph.text ?? ""} onChange={(e) => updatePhase(i, { text: e.target.value })} placeholder="セリフ（なくてもよい）" className={`${box} w-full`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={!!ph.cleanse} onChange={(e) => updatePhase(i, { cleanse: e.target.checked })} />
+              状態異常とステータスダウンを消す
+            </label>
+            <span className="flex items-center gap-1">
+              HP を
+              <NumberInput min={0} max={100} value={ph.heal_percent ?? 0} onChange={(e) => updatePhase(i, { heal_percent: int(e.target.value, 0, 100) })} className={`${box} w-12`} />
+              % 回復
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span>ステータス（%・戦闘の終わりまで）:</span>
+            {STATS.map(([k, label]) => (
+              <span key={k} className="flex items-center gap-0.5">
+                {label}
+                <NumberInput
+                  min={-90}
+                  max={1000}
+                  value={ph.stats?.[k] ?? 0}
+                  onChange={(e) => updatePhase(i, { stats: { ...ph.stats, [k]: int(e.target.value, -90, 1000) } })}
+                  className={`${box} w-14`}
+                />
+              </span>
+            ))}
+          </div>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={!!ph.skill_ids} onChange={(e) => updatePhase(i, { skill_ids: e.target.checked ? [] : null })} />
+            使う特技を入れ替える
+          </label>
+          {ph.skill_ids && (
+            <div className="space-y-1 pl-4">
+              <ul className="flex flex-wrap gap-1">
+                {ph.skill_ids.map((id, k) => (
+                  <li key={`${id}-${k}`} className="flex items-center gap-1 rounded bg-black/5 px-1.5 py-0.5 dark:bg-white/10">
+                    {skills.find((x) => x.id === id)?.name ?? `#${id}`}
+                    <button onClick={() => updatePhase(i, { skill_ids: ph.skill_ids!.filter((_, j) => j !== k) })} className="text-red-600" aria-label="外す">
+                      ×
+                    </button>
+                  </li>
+                ))}
+                {ph.skill_ids.length === 0 && <li className="opacity-60">特技なし（「戦う」だけ）</li>}
+              </ul>
+              <select value="" onChange={(e) => e.target.value && updatePhase(i, { skill_ids: [...ph.skill_ids!, Number(e.target.value)] })} className={box}>
+                <option value="">＋ 特技を足す</option>
+                {active
+                  .filter((k) => !ph.skill_ids!.includes(k.id))
+                  .map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={!!ph.rules}
+              onChange={(e) => updatePhase(i, e.target.checked ? { rules: [], smart } : { rules: null, smart: null })}
+            />
+            行動の決まりを入れ替える
+          </label>
+          {ph.rules && (
+            <div className="space-y-1 pl-4">
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={!!ph.smart} onChange={(e) => updatePhase(i, { smart: e.target.checked })} />
+                ふだんは考えて動く
+              </label>
+              <RulesEditor rules={ph.rules} skills={skills} onChange={(r) => updatePhase(i, { rules: r })} />
+            </div>
+          )}
+        </div>
+      ))}
+      <button onClick={() => save({ phases: [...phases, { hp_percent: 50, name: "", text: "", cleanse: true, heal_percent: 0 }] })} className="text-violet-700 underline dark:text-violet-300">
+        ＋ フェーズを足す
+      </button>
+      {phases.length > 0 && (
+        <p className="opacity-60">HP がその割合以下になったとき（倒れたときは起きない）、その場で 1 回だけ起きます。入れ替えたあとの「ターンで」の決まりも、戦闘の最初からのターン数で数えます。</p>
+      )}
+    </div>
+  );
+}
+
+/** 決まりの一覧（上から順に見る） */
+function RulesEditor({ rules, skills, onChange }: { rules: AreaBossRule[]; skills: SkillOpt[]; onChange: (r: AreaBossRule[]) => void }) {
+  const update = (i: number, patch: Partial<AreaBossRule>) => onChange(rules.map((r, j) => (i === j ? { ...r, ...patch } : r)));
+  const active = skills.filter((k) => !k.passive);
+  return (
+    <>
       {rules.map((r, i) => (
         <div key={i} className="space-y-0.5 rounded bg-black/5 p-1 dark:bg-white/10">
           <div className="flex flex-wrap items-center gap-1">
@@ -80,10 +194,10 @@ export function BossPatternEditor({
               <input type="checkbox" checked={!!r.charge} onChange={(e) => update(i, { charge: e.target.checked })} />
               溜めてから（予告して次の行動で放つ）
             </label>
-            <button onClick={() => i > 0 && save({ rules: rules.map((x, j) => (j === i - 1 ? rules[i] : j === i ? rules[i - 1] : x)) })} disabled={i === 0} className="px-1 disabled:opacity-30" aria-label="上へ">
+            <button onClick={() => i > 0 && onChange(rules.map((x, j) => (j === i - 1 ? rules[i] : j === i ? rules[i - 1] : x)))} disabled={i === 0} className="px-1 disabled:opacity-30" aria-label="上へ">
               ↑
             </button>
-            <button onClick={() => save({ rules: rules.filter((_, j) => j !== i) })} className="ml-auto text-red-600 underline">
+            <button onClick={() => onChange(rules.filter((_, j) => j !== i))} className="ml-auto text-red-600 underline">
               削除
             </button>
           </div>
@@ -91,10 +205,10 @@ export function BossPatternEditor({
           <input value={r.text ?? ""} onChange={(e) => update(i, { text: e.target.value })} placeholder={r.charge ? "溜めるときのセリフ（なくてもよい）" : "使うときのセリフ（なくてもよい）"} className={`${box} w-full`} />
         </div>
       ))}
-      <button onClick={() => save({ rules: [...rules, { when: "turn", from: 1, every: 3, skill_id: null, charge: false, text: "" }] })} className="text-emerald-700 underline dark:text-emerald-400">
+      <button onClick={() => onChange([...rules, { when: "turn", from: 1, every: 3, skill_id: null, charge: false, text: "" }])} className="text-emerald-700 underline dark:text-emerald-400">
         ＋ 決まりを足す
       </button>
       {rules.length > 0 && <p className="opacity-60">上にある決まりほど先に見ます。溜めている間は、次の行動で必ずその特技を放ちます（封印・混乱で放てないと溜めは消えます）。</p>}
-    </div>
+    </>
   );
 }

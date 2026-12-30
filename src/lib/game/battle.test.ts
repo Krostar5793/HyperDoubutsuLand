@@ -4,6 +4,7 @@ import {
   autoCommand,
   bossCommand,
   type BossPattern,
+  type BossPhase,
   type Command,
   barrierText,
   mirrorBattle,
@@ -2267,5 +2268,56 @@ describe("ボスの行動の決まり", () => {
     const cmd = bossCommand(st, st.fighters.find((f) => f.key === "e1")!);
     expect(cmd).not.toBeNull();
     expect(bossCommand(make({ rules: [] }), make({ rules: [] }).fighters.find((f) => f.key === "e1")!)).toBeNull();
+  });
+});
+
+describe("ボスのフェーズ移行", () => {
+  const hit: SkillDef = { ...fire, id: 90, name: "一撃", mp_cost: 0, power: 100000, element_id: null };
+  const rage: SkillDef = { ...fire, id: 91, name: "怒りの咆哮", mp_cost: 0, power: 30, element_id: null, target: "all_enemies" };
+  const make = (phases: BossPhase[]) => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 9999, spd: 99 }), skillIds: [90] })],
+      enemies: [enemy(1, { isBoss: true, skillIds: [], stats: stats({ hp: 1000, atk: 50, spd: 1 }) })],
+      skills: [hit, rage],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = { rules: [], phases };
+    return st;
+  };
+
+  it("HP が % 以下になると 1 回だけ起き、特技・決まり・ステータスが変わり、状態異常が消えて回復する", () => {
+    let st = make([
+      { hpPercent: 50, name: "第二形態", text: "本気を見せよう", skillIds: [91], rules: [{ when: "turn", from: 1, every: 1, skillId: 91 }], cleanse: true, healPercent: 20, stats: { atk: 50 } },
+    ]);
+    const e1 = st.fighters.find((f) => f.key === "e1")!;
+    e1.hp = 600;
+    e1.downs = { ...e1.downs, def: 2 };
+    st.fighters.find((f) => f.key === "a1")!.stats.atk = 1;
+    // 少しだけ削って 50 % 以下に
+    e1.hp = 501;
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    const b = st.fighters.find((f) => f.key === "e1")!;
+    expect(st.log[0].join()).toContain("第二形態");
+    expect(st.log[0].join()).toContain("本気を見せよう");
+    expect(b.skillIds).toEqual([91]);
+    expect(b.stats.atk).toBe(75);
+    expect(b.downs.def).toBe(0);
+    expect(b.hp).toBeGreaterThan(600);
+    // そのターンの行動はもう決まっている。入れ替えた決まりは次のターンから
+    expect(st.log[0].join()).not.toContain("怒りの咆哮");
+    // 2 回目は起きない
+    b.hp = 100;
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(st.log[1].join()).toContain("怒りの咆哮");
+    expect(st.log[1].join()).not.toContain("第二形態");
+  });
+
+  it("倒れたときは起きない", () => {
+    const st0 = make([{ hpPercent: 50, name: "第二形態", healPercent: 100 }]);
+    st0.fighters.find((f) => f.key === "e1")!.hp = 600;
+    const st = runTurn(st0, [{ actor: "a1", type: "skill", skillId: 90, target: "e1" }], mid);
+    expect(st.fighters.find((f) => f.key === "e1")!.fainted).toBe(true);
+    expect(st.log[0].join()).not.toContain("第二形態");
   });
 });

@@ -14,6 +14,7 @@ import {
   type Tactic,
   type BossLine,
   type BossPattern,
+  type BossPhase,
   type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
@@ -272,14 +273,35 @@ async function assembleBattle(
 
 /** エリアエディタの行動の決まりを、戦闘で使う形にする（特技が選ばれていない決まりは使わない） */
 export function toBossPattern(p: AreaBossPattern): BossPattern | null {
-  const rules: BossRule[] = (p.rules ?? []).flatMap((r): BossRule[] => {
+  const rules = toBossRules(p.rules ?? []);
+  const phases: BossPhase[] = (p.phases ?? [])
+    .map((ph) => ({
+      hpPercent: Math.min(100, Math.max(1, Number(ph.hp_percent ?? 50))),
+      name: ph.name?.trim() || null,
+      text: ph.text?.trim() || null,
+      skillIds: ph.skill_ids ? ph.skill_ids.map(Number) : null,
+      rules: ph.rules ? toBossRules(ph.rules) : null,
+      smart: ph.smart ?? null,
+      cleanse: !!ph.cleanse,
+      healPercent: Math.min(100, Math.max(0, Number(ph.heal_percent ?? 0))),
+      stats: Object.fromEntries(
+        (["atk", "def", "int", "spd"] as const).flatMap((k) => (ph.stats?.[k] ? [[k, Math.min(1000, Math.max(-90, Number(ph.stats[k])))]] : [])),
+      ),
+    }))
+    // HP の割合の高いものから（同じなら並び順）
+    .sort((a, b) => b.hpPercent - a.hpPercent);
+  return p.smart || rules.length || phases.length ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}) } : null;
+}
+
+/** ボスの行動の決まりを戦闘の形にする（特技が選ばれていない決まりは使わない） */
+function toBossRules(list: NonNullable<AreaBossPattern["rules"]>): BossRule[] {
+  return list.flatMap((r): BossRule[] => {
     if (!r.skill_id) return [];
     const base = { skillId: Number(r.skill_id), charge: !!r.charge, text: r.text?.trim() || null };
     return r.when === "hp"
       ? [{ when: "hp", hpPercent: Math.min(100, Math.max(1, Number(r.hp_percent ?? 50))), ...base }]
       : [{ when: "turn", from: Math.max(1, Math.floor(Number(r.from ?? 1))), every: Math.max(0, Math.floor(Number(r.every ?? 0))), ...base }];
   });
-  return p.smart || rules.length ? { smart: !!p.smart, rules } : null;
 }
 
 /** 探索で出会った敵と、今のパーティ（枠 1〜8）で戦闘の状態を作る。dish: 探索に持っていった料理（味方全員にかかる） */
@@ -339,7 +361,11 @@ export async function buildBattle(
   distinguishNames(allies);
 
   const patterns = new Map(enemies.flatMap((e) => (e.pattern ? [[e.id, toBossPattern(e.pattern)] as const] : [])));
-  const extraSkillIds = [...patterns.values()].flatMap((p) => p?.rules.map((r) => r.skillId) ?? []);
+  // 行動の決まりとフェーズで使う特技も読み込む
+  const extraSkillIds = [...patterns.values()].flatMap((p) => [
+    ...(p?.rules.map((r) => r.skillId) ?? []),
+    ...(p?.phases ?? []).flatMap((ph) => [...(ph.skillIds ?? []), ...(ph.rules ?? []).map((r) => r.skillId)]),
+  ]);
   const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   // ボスのセリフ（空のセリフは出さない）
   const lines: BossLine[] = enemies.flatMap((e) =>
