@@ -1976,6 +1976,34 @@ describe("結界", () => {
     expect(st.log.at(-1)!.join()).toContain("ほのお封じの結界の効果が切れた");
   });
 
+  it("反転の結界のあいだは、回復の特技を敵に使える（敵へのダメージ）。結界がなければ敵を選んでも味方に", () => {
+    const healAll: SkillDef = { ...heal, id: 408, name: "みんないやし", mp_cost: 0, target: "all_allies" };
+    const mk = () =>
+      createBattle({
+        allies: [ally(1, { stats: stats({ spd: 99, mp: 999 }), skillIds: [3, 403, 408] }), ally(2, { hp: 50 })],
+        enemies: [enemy(1, { stats: stats({ hp: 999, spd: 1, atk: 1 }) }), enemy(2, { stats: stats({ hp: 999, spd: 1, atk: 1 }) })],
+        skills: [...skills, healAll],
+        statusEffects: defs,
+        boss: false,
+      });
+    // 結界なし: 敵を選んでも味方に使う
+    const plain = runTurn(mk(), [{ actor: "a1", type: "skill", skillId: 3, target: "e1" }], mid);
+    expect(plain.fighters.find((f) => f.key === "e1")!.hp).toBe(999);
+    let st = runTurn(mk(), [{ actor: "a1", type: "skill", skillId: 403 }], mid);
+    // AI も敵に使う（結界が残っているうちに）
+    const me = structuredClone(st.fighters.find((f) => f.key === "a1")!);
+    me.skillIds = [3];
+    expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 3, target: expect.stringMatching(/^e/) });
+    // 1 体
+    const one = runTurn(st, [{ actor: "a1", type: "skill", skillId: 3, target: "e1" }], mid);
+    expect(one.fighters.find((f) => f.key === "e1")!.hp).toBeLessThan(999);
+    expect(one.fighters.find((f) => f.key === "e2")!.hp).toBe(999);
+    expect(one.fighters.find((f) => f.key === "a2")!.hp).toBeGreaterThanOrEqual(49);
+    // 全体: 敵を 1 体選ぶと敵の全体
+    st = runTurn(st, [{ actor: "a1", type: "skill", skillId: 408, target: "e2" }], mid);
+    expect(st.fighters.filter((f) => f.side === "enemy").every((f) => f.hp < 999)).toBe(true);
+  });
+
   it("別の結界を張ると上書きされる", () => {
     let st = use(make(), 400);
     st = use(st, 404);

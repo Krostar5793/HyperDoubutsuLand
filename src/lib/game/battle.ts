@@ -580,6 +580,13 @@ export function barrierText(e: Pick<BarrierEffect, "kind" | "value" | "name">): 
 
 /** 回復とダメージが反転しているか */
 export const healReversed = (s: Pick<BattleState, "barrier">) => barrierEffects(s, "reverse_heal").length > 0;
+
+/**
+ * 回復とダメージが反転する結界のあいだは、味方に使う回復の特技（味方 1 体・味方全体。蘇生は除く）を相手側にも使える
+ * （コマンドの target に相手を選ぶ。味方全体なら、相手を 1 体選ぶと相手の全体になる）
+ */
+export const healAtFoes = (s: Pick<BattleState, "barrier">, skill: Pick<SkillDef, "category" | "target" | "revive">) =>
+  healReversed(s) && skill.category === "heal" && !skill.revive && (skill.target === "ally" || skill.target === "all_allies");
 /** 行動の順番が反転しているか */
 export const speedReversed = (s: Pick<BattleState, "barrier">) => barrierEffects(s, "reverse_speed").length > 0;
 /** 1 ヒットあたりのダメージの上限（結界で変わる） */
@@ -1008,9 +1015,11 @@ export function enemyCommands(s: BattleState, random: () => number): Command[] {
           .map((id) => s.skills[id])
           .filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk) && (!sk.revive || fallenOf(s, e.side).length > 0));
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
+    // 反転の結界のあいだの回復は、相手（味方側）に向ける
+    const foes = healAtFoes(s, pick) ? fieldOf(s, "ally") : [];
     return pick.id === 0
       ? { actor: e.key, type: "fight" as const }
-      : { actor: e.key, type: "skill" as const, skillId: pick.id };
+      : { actor: e.key, type: "skill" as const, skillId: pick.id, ...(foes.length ? { target: foes[Math.floor(random() * foes.length)].key } : {}) };
   });
 }
 
@@ -1580,7 +1589,11 @@ function performSkill(s: BattleState, actor: Fighter, skill: SkillDef, c: Extrac
     if (targets.length === 0) log.push("しかし、倒れた仲間はいない。");
     for (const t of targets) reviveFighter(s, t, skill.revive, log, random, outcome);
   }
-  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+  // 反転の結界のあいだは、回復の特技で相手を選べる（結界が先に消えていたら、ふつうに味方へ）
+  const chosen = c.target ? get(s, c.target) : undefined;
+  const aim: SkillTarget =
+    chosen && chosen.side !== actor.side && healAtFoes(s, skill) ? (skill.target === "ally" ? "enemy" : "all_enemies") : skill.target;
+  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, aim, c.target, random)) {
     // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
@@ -2654,6 +2667,15 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
       buff: p.buff + self.gain + Math.min(0, field),
       debuff: p.debuff + Math.max(0, field),
     });
+    // 反転の結界のあいだの回復: 相手にも使える（相手へのダメージとして見積もる）
+    if (healAtFoes(s, skill) && foes.length) {
+      if (skill.target === "ally") {
+        for (const t of foes) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
+      } else {
+        const parts = foes.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+        candidates.push({ skill, target: foes[0].key, parts: withSelf(parts), mp, cost: self.cost });
+      }
+    }
     if (skill.target === "enemy" || skill.target === "ally") {
       for (const t of pool) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
     } else {

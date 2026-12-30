@@ -773,6 +773,7 @@ var AUTO_FAVOR_RATE = 2;
 var damageRateOf = (s) => s.damageRate !== void 0 && s.damageRate > 0 ? s.damageRate : 1;
 var barrierEffects = (s, kind) => (s.barrier?.effects ?? []).filter((e) => e.kind === kind);
 var healReversed = (s) => barrierEffects(s, "reverse_heal").length > 0;
+var healAtFoes = (s, skill) => healReversed(s) && skill.category === "heal" && !skill.revive && (skill.target === "ally" || skill.target === "all_allies");
 var speedReversed = (s) => barrierEffects(s, "reverse_speed").length > 0;
 function maxDamageOf(s) {
   const caps = barrierEffects(s, "damage_cap").map((e) => Math.max(1, Math.floor(e.value ?? BATTLE.maxDamagePerHit)));
@@ -1020,7 +1021,8 @@ function enemyCommands(s, random) {
   return fieldOf(s, "enemy").map((e) => {
     const usable = hasAilment(s, e, "seal") ? [] : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk) && (!sk.revive || fallenOf(s, e.side).length > 0));
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
-    return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id };
+    const foes = healAtFoes(s, pick) ? fieldOf(s, "ally") : [];
+    return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id, ...foes.length ? { target: foes[Math.floor(random() * foes.length)].key } : {} };
   });
 }
 function normalizeCommands(s, commands, side = "ally") {
@@ -1488,7 +1490,9 @@ function performSkill(s, actor, skill, c, log, random) {
     if (targets.length === 0) log.push("しかし、倒れた仲間はいない。");
     for (const t of targets) reviveFighter(s, t, skill.revive, log, random, outcome);
   }
-  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, skill.target, c.target, random)) {
+  const chosen = c.target ? get(s, c.target) : void 0;
+  const aim = chosen && chosen.side !== actor.side && healAtFoes(s, skill) ? skill.target === "ally" ? "enemy" : "all_enemies" : skill.target;
+  for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, aim, c.target, random)) {
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
       if (t.fainted) break;
@@ -2248,6 +2252,14 @@ function autoCommand(s, actor) {
       buff: p.buff + self.gain + Math.min(0, field),
       debuff: p.debuff + Math.max(0, field)
     });
+    if (healAtFoes(s, skill) && foes.length) {
+      if (skill.target === "ally") {
+        for (const t of foes) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
+      } else {
+        const parts = foes.reduce((sum, t) => addParts(sum, skillValueParts(s, actor, t, skill)), { damage: 0, heal: 0, buff: 0, debuff: 0 });
+        candidates.push({ skill, target: foes[0].key, parts: withSelf(parts), mp, cost: self.cost });
+      }
+    }
     if (skill.target === "enemy" || skill.target === "ally") {
       for (const t of pool2) candidates.push({ skill, target: t.key, parts: withSelf(skillValueParts(s, actor, t, skill)), mp, cost: self.cost });
     } else {

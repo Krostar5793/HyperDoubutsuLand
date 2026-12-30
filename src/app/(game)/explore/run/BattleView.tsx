@@ -7,7 +7,7 @@ import { SlotMachine } from "@/components/battle/SlotMachine";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, fallenOf, hasAilment, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
+import { autoCommand, canChoose, fallenOf, hasAilment, healAtFoes, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -185,7 +185,8 @@ type Step =
   | { kind: "items" }
   /** スロットの目押し */
   | { kind: "slot"; skill: SkillDef }
-  | { kind: "target"; side: "enemy" | "ally"; make: (target: string) => Command; revive?: boolean };
+  /** side: any は敵味方どちらも選べる（反転の結界のあいだの回復）。whole なら、選んだ側の全体に使う */
+  | { kind: "target"; side: "enemy" | "ally" | "any"; make: (target: string) => Command; revive?: boolean; whole?: boolean };
 
 /**
  * 戦闘画面。場に出ている味方のコマンドを 1 体ずつ選び、全員分そろったらサーバーに送る。
@@ -643,7 +644,7 @@ export function BattleView({
           f={e}
           fx={fx[e.key]}
           note={recruitNote(e)}
-          selectable={targetStep?.side === "enemy" && !e.fainted}
+          selectable={(targetStep?.side === "enemy" || targetStep?.side === "any") && !e.fainted}
           onClick={() => targetStep && choose(targetStep.make(e.key))}
         />
       )}
@@ -659,7 +660,7 @@ export function BattleView({
           f={a}
           fx={fx[a.key]}
           active={!playing && a.key === current?.key && !state.result}
-          selectable={targetStep?.side === "ally" && (targetStep.revive ? a.fainted : !a.fainted)}
+          selectable={(targetStep?.side === "ally" || targetStep?.side === "any") && (targetStep.revive ? a.fainted : !a.fainted)}
           onClick={() => targetStep && choose(targetStep.make(a.key))}
         />
       )}
@@ -739,6 +740,14 @@ export function BattleView({
                     onClick={() => {
                       if (sk.gamble?.kind === "slot") {
                         setStep({ kind: "slot", skill: sk });
+                      } else if (healAtFoes(cmdState, sk)) {
+                        // 反転の結界のあいだの回復: 敵にも使える（味方全体なら、選んだ側の全体）
+                        setStep({
+                          kind: "target",
+                          side: "any",
+                          whole: sk.target === "all_allies",
+                          make: (t) => ({ actor: current.key, type: "skill", skillId: sk.id, target: t }),
+                        });
                       } else if (sk.target === "enemy" || sk.target === "ally") {
                         setStep({
                           kind: "target",
@@ -819,7 +828,11 @@ export function BattleView({
             />
           )}
           {targetStep && (
-            <p className="text-sm text-sky-700 dark:text-sky-300">{targetStep.revive ? "生き返らせる仲間を選んでください" : "対象を選んでください"}</p>
+            <p className="text-sm text-sky-700 dark:text-sky-300">{targetStep.revive
+                ? "生き返らせる仲間を選んでください"
+                : targetStep.side === "any"
+                  ? `結界で回復が反転中: ${targetStep.whole ? "味方か敵を選ぶと、その側の全体に使います" : "敵にも使えます"}`
+                  : "対象を選んでください"}</p>
           )}
           {targetStep?.revive && (
             // 倒れて場から外れた仲間もいるので、名前のボタンでも選べるようにする
