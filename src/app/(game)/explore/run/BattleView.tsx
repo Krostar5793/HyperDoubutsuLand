@@ -136,6 +136,11 @@ function applyEffect(view: BattleState, e: BattleEffect) {
       }
       break;
     }
+    case "charge": {
+      const f = get(e.target);
+      if (f) f.charging = e.name ? { skillId: 0, name: e.name } : null;
+      break;
+    }
     case "revive": {
       const f = get(e.target);
       if (f) {

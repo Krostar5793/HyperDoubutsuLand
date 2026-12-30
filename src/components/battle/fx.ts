@@ -62,6 +62,8 @@ export function effectVisual(e: BattleEffect): {
       return { popups: [[e.target, "効かなかった", "miss"]] };
     case "faint":
       return { popups: [[e.target, "たおれた", "miss"]] };
+    case "charge":
+      return e.name ? { popups: [[e.target, "力を溜めている…！", "info"]], flash: [e.target, "info"] } : { popups: [] };
     case "revive":
       return { popups: [[e.target, "復活！", "heal"]], flash: [e.target, "heal"] };
     case "enter":

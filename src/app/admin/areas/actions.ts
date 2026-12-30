@@ -1,5 +1,5 @@
 import { notifyChanged } from "@/lib/session";
-import type { AreaBossLine, RouteEventKind } from "@/lib/game/explore";
+import type { AreaBossLine, AreaBossPattern, RouteEventKind } from "@/lib/game/explore";
 import { createClient } from "@/lib/supabase/client";
 
 /** エリアエディタの画面の URL */
@@ -59,7 +59,7 @@ export type AreaPayload = {
     max_quantity: number;
   }[];
   /** skill_ids: ボスの特技（空なら図鑑の特技） */
-  bosses: { species_id: number; level: number; skill_ids?: number[] | null; lines?: AreaBossLine[] | null }[];
+  bosses: { species_id: number; level: number; skill_ids?: number[] | null; lines?: AreaBossLine[] | null; pattern?: AreaBossPattern | null }[];
   /** 選択イベントの設定（省略すると変えない） */
   choice?: ChoicePayload;
   /** エリアの中で出すシーン（省略すると変えない） */

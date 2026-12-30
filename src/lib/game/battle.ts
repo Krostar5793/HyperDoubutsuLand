@@ -473,6 +473,12 @@ export type Fighter = {
   diceTables?: Record<string, Record<string, number>>;
   /** かかっている状態異常（状態異常 id → 残り）。ステータスダウンは downs */
   ailments?: Record<string, Ailment>;
+  /** ボスの行動の決まり（探索の敵だけ） */
+  pattern?: BossPattern | null;
+  /** 溜めている特技（次の自分の行動で使う） */
+  charging?: { skillId: number; name: string } | null;
+  /** もう使った「HP が〜以下」の決まり（rules の番号） */
+  patternDone?: number[];
   /** 攻撃の属性 id → 耐性段階（ないものは普通） */
   elementResist: Record<string, ResistanceLevelCode>;
   /** 状態異常 id → 耐性段階（ないものは普通） */
@@ -607,6 +613,21 @@ export const isChallengeTarget = (s: Pick<BattleState, "challenge">, f: Pick<Fig
  *   hp   : そのモンスターの HP が hpPercent % 以下になったとき（倒れたときは出さない）
  *   won / lost: 戦闘の最後（プレイヤーが勝った / 負けた）
  */
+/**
+ * ボスの行動の決まり（エリアエディタで設定。探索の敵だけ）。rules を上から順に見て、最初に当てはまったものでそのターンの行動を決める。
+ * 当てはまらないターンは、smart なら「考えて動く」（autoCommand）、そうでなければランダム
+ *   turn: from ターン目から every ターンごと（every が 0 なら from ターン目だけ）
+ *   hp  : HP が hpPercent % 以下になった最初のターン（1 回だけ）
+ *   charge: 溜め。そのターンは力を溜め（行動はしない）、次の自分の行動で特技を使う（溜めている間は、ほかの決まりより先）
+ *   text: そのときのセリフ（溜めなら溜めたとき）
+ */
+export type BossRule = ({ when: "turn"; from: number; every: number } | { when: "hp"; hpPercent: number }) & {
+  skillId: number;
+  charge?: boolean;
+  text?: string | null;
+};
+export type BossPattern = { smart?: boolean; rules: BossRule[] };
+
 export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
 
 /** 戦闘の最初のセリフ（まだ 1 ターンも進んでいないときだけ） */
@@ -640,6 +661,8 @@ export type BattleEffect =
   | { kind: "down"; target: string; stat: DownStat; stages: number; changed: boolean }
   | { kind: "resist"; target: string }
   | { kind: "faint"; target: string }
+  /** 溜め始めた（name: 溜めている特技）・放った（null） */
+  | { kind: "charge"; target: string; name: string | null }
   /** 生き返った（hp: 生き返ったあとの HP） */
   | { kind: "revive"; target: string; hp: number }
   | { kind: "enter"; target: string; replaces?: string[] }
@@ -699,7 +722,10 @@ class Recorder {
 export type Command = (
   | { actor: string; type: "fight"; target?: string }
   /** slotStops: スロットの特技を目押ししたとき、リールを止めた時刻（回し始めてからのミリ秒。リールの順） */
-  | { actor: string; type: "skill"; skillId: number; target?: string; slotStops?: number[] }
+  /**
+   * charge: start なら力を溜める（特技は使わない）/ release なら溜めた特技を放つ（ボスの行動の決まり）。say: そのときのセリフ
+   */
+  | { actor: string; type: "skill"; skillId: number; target?: string; slotStops?: number[]; charge?: "start" | "release"; say?: string | null }
   /** itemName・effect はサーバーが DB から入れる（画面から送るのは itemId と target だけ） */
   | { actor: string; type: "item"; itemId: number; itemName?: string; effect?: ItemEffect; target?: string }
   | { actor: string; type: "defend" }
@@ -1011,7 +1037,42 @@ function bringReserve(s: BattleState, log: Recorder, side: Fighter["side"] = "al
 
 /** 敵のコマンド: 使える特技と「戦う」からランダムに選ぶ */
 export function enemyCommands(s: BattleState, random: () => number): Command[] {
-  return fieldOf(s, "enemy").map((e) => {
+  return fieldOf(s, "enemy").map((e) => bossCommand(s, e) ?? randomEnemyCommand(s, e, random));
+}
+
+/** ボスの行動の決まりで決まる行動（溜めた特技 → 決まり → 考えて動く の順）。決まらなければ null（ランダム） */
+export function bossCommand(s: BattleState, e: Fighter): Command | null {
+  const p = e.pattern;
+  const aim = (skill: SkillDef) => (p?.smart ? bestTargetOf(s, e, skill) : undefined);
+  if (e.charging) {
+    const skill = s.skills[e.charging.skillId];
+    if (skill) return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), charge: "release" };
+  }
+  if (!p) return null;
+  for (const [i, r] of p.rules.entries()) {
+    const skill = s.skills[r.skillId];
+    if (!skill || skill.category === "passive") continue;
+    const hit =
+      r.when === "turn"
+        ? s.turn >= r.from && (r.every > 0 ? (s.turn - r.from) % r.every === 0 : s.turn === r.from)
+        : !e.patternDone?.includes(i) && e.hp * 100 <= e.stats.hp * r.hpPercent;
+    if (!hit) continue;
+    if (r.when === "hp") (e.patternDone ??= []).push(i);
+    return {
+      actor: e.key,
+      type: "skill",
+      skillId: skill.id,
+      target: r.charge ? undefined : aim(skill),
+      ...(r.charge ? { charge: "start" as const } : {}),
+      ...(r.text?.trim() ? { say: r.text.trim() } : {}),
+    };
+  }
+  return p.smart ? (autoCommand(s, e) ?? { actor: e.key, type: "fight" }) : null;
+}
+
+/** 探索の敵のふだんの行動: 使える特技と「戦う」から同じ確率で選ぶ */
+function randomEnemyCommand(s: BattleState, e: Fighter, random: () => number): Command {
+  {
     const usable = hasAilment(s, e, "seal")
       ? []
       : e.skillIds
@@ -1023,7 +1084,7 @@ export function enemyCommands(s: BattleState, random: () => number): Command[] {
     return pick.id === 0
       ? { actor: e.key, type: "fight" as const }
       : { actor: e.key, type: "skill" as const, skillId: pick.id, ...(foes.length ? { target: foes[Math.floor(random() * foes.length)].key } : {}) };
-  });
+  }
 }
 
 // ---------------------------------------------------------------- 1 ターン
@@ -1142,7 +1203,14 @@ export function runTurn(
       tickOwnTurn(s, actor, "paralysis", log);
       tickOwnTurn(s, actor, "sleep", log);
     } else {
-      act(s, actor, adjustForAilments(s, actor, c, log, random), log, random);
+      const adjusted = adjustForAilments(s, actor, c, log, random);
+      // 溜めた特技を、封印・混乱などで放てなかった: 溜めた力は消える
+      if (c.type === "skill" && c.charge && adjusted !== c && actor.charging) {
+        actor.charging = null;
+        log.push(`${actor.name} の溜めた力が消えた！`);
+        log.fx({ kind: "charge", target: actor.key, name: null });
+      }
+      act(s, actor, adjusted, log, random);
       s.result = judge(s);
       // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ。防御した番は防御だけで終わる
       const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
@@ -1496,7 +1564,27 @@ function act(s: BattleState, actor: Fighter, c: Command, log: Recorder, random: 
     case "skill": {
       const skill = c.type === "fight" ? FIGHT : skillOf(s, c.skillId);
       if (!skill) return;
+      // ボスの溜め: そのターンは力を溜めるだけ（MP は放つときに払う）
+      if (c.type === "skill" && c.charge === "start") {
+        log.begin(actor.key, "溜め");
+        if (c.say) {
+          log.push(`${actor.name}「${c.say}」`);
+          log.fx({ kind: "line", target: actor.key, text: c.say });
+        }
+        actor.charging = { skillId: skill.id, name: skill.name };
+        log.push(`${actor.name} は力を溜めている…！`);
+        log.fx({ kind: "charge", target: actor.key, name: skill.name });
+        return;
+      }
       log.begin(actor.key, skill.id === 0 ? "攻撃" : skill.name);
+      if (c.type === "skill" && c.charge === "release" && actor.charging) {
+        actor.charging = null;
+        log.fx({ kind: "charge", target: actor.key, name: null });
+      }
+      if (c.type === "skill" && c.say && c.charge !== "release") {
+        log.push(`${actor.name}「${c.say}」`);
+        log.fx({ kind: "line", target: actor.key, text: c.say });
+      }
       const mpCost = mpCostOf(actor, skill);
       if (mpCost > actor.mp) {
         log.push(`${actor.name} は ${skill.name} を使おうとしたが、MP が足りない！`);
@@ -2150,6 +2238,7 @@ function reviveFighter(
   f.fainted = false;
   f.hp = Math.max(1, Math.min(f.stats.hp, Math.floor((f.stats.hp * r.hpPercent) / 100)));
   f.defending = false;
+  f.charging = null;
   f.downs = noDowns();
   delete f.ups;
   delete f.buffs;

@@ -73,6 +73,15 @@ export function FighterCard({
           {note}
         </span>
       )}
+      {f.charging && !f.fainted && (
+        // ボスが力を溜めている（次の行動で特技を放つ）
+        <span
+          title={`${f.charging.name} を溜めている`}
+          className="pointer-events-none absolute bottom-1 left-1 z-10 animate-pulse rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow"
+        >
+          ⚡溜め: {f.charging.name}
+        </span>
+      )}
       {spotlight && (
         // セリフを話している: 枠を光らせる（並びの横スクロールで切れないよう、カードの内側に描く）
         <span className="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-lg shadow-[inset_0_0_22px_6px_rgba(253,224,71,0.75)] ring-4 ring-inset ring-yellow-300" />

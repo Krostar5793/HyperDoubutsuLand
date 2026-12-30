@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import type { AreaBossLine, RouteEventKind } from "@/lib/game/explore";
+import type { AreaBossLine, AreaBossPattern, RouteEventKind } from "@/lib/game/explore";
 import { Suspense } from "react";
 import { Loaded, useLoad } from "@/lib/session";
 import { AreaEditor } from "./AreaEditor";
@@ -15,7 +15,7 @@ function AreaEditorContent() {
         supabase
           .from("Areas")
           .select(
-            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines), routes:Area_Routes(id, sort_order, name, description, events), eventEncounters:Area_Event_Encounters(species_id, weight, min_level, max_level), eventLoot:Area_Event_Loot(kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty)",
+            "*, squares:Area_Squares(position, monster_rate, item_rate, chest_rate, choice_rate), encounters:Area_Encounters(species_id, weight, min_level, max_level), loot:Area_Loot(source, item_id, currency_code, weight, min_quantity, max_quantity), bosses:Area_Bosses(slot, species_id, level, skill_ids, lines, pattern), routes:Area_Routes(id, sort_order, name, description, events), eventEncounters:Area_Event_Encounters(species_id, weight, min_level, max_level), eventLoot:Area_Event_Loot(kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty)",
           )
           .eq("id", areaId)
           .maybeSingle(),
@@ -72,7 +72,7 @@ function AreaEditorContent() {
               })),
             encounters: (area.encounters ?? []).map((e) => ({ ...e, weight: Number(e.weight) })),
             loot: (area.loot ?? []).map((l) => ({ ...l, source: l.source as "field" | "chest", weight: Number(l.weight) })),
-            bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level, skill_ids: b.skill_ids ?? null, lines: Array.isArray(b.lines) ? (b.lines as AreaBossLine[]) : [] })),
+            bosses: [...(area.bosses ?? [])].sort((a, b) => a.slot - b.slot).map((b) => ({ species_id: b.species_id, level: b.level, skill_ids: b.skill_ids ?? null, lines: Array.isArray(b.lines) ? (b.lines as AreaBossLine[]) : [], pattern: b.pattern && typeof b.pattern === "object" && !Array.isArray(b.pattern) ? (b.pattern as AreaBossPattern) : null })),
             choice: {
               settings: {
                 route_choices: area.route_choices,

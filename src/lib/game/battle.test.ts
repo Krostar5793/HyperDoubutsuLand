@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { expToNext } from "./growth";
 import {
   autoCommand,
+  bossCommand,
+  type BossPattern,
+  type Command,
   barrierText,
   mirrorBattle,
   surrenderBattle,
@@ -2192,5 +2195,77 @@ describe("自動蘇生", () => {
     me.ailments = {};
     me.tactic = "support";
     expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 73 });
+  });
+});
+
+describe("ボスの行動の決まり", () => {
+  const slam: SkillDef = { ...fire, id: 80, name: "メガトンプレス", mp_cost: 0, power: 30, element_id: null };
+  const quake: SkillDef = { ...fire, id: 81, name: "大地震", mp_cost: 0, power: 30, element_id: null, target: "all_enemies" };
+  const make = (pattern: BossPattern) => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ hp: 9999, spd: 1 }) }), ally(2, { stats: stats({ hp: 9999, spd: 1 }) })],
+      enemies: [enemy(1, { isBoss: true, skillIds: [80], stats: stats({ hp: 1000, spd: 99 }) })],
+      skills: [slam, quake],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = pattern;
+    return st;
+  };
+  const defend = [
+    { actor: "a1", type: "defend" },
+    { actor: "a2", type: "defend" },
+  ] as Command[];
+
+  it("決まったターンに決まった特技を使う（覚えていない特技も使える）", () => {
+    let st = make({ rules: [{ when: "turn", from: 2, every: 2, skillId: 81, text: "揺れろ！" }] });
+    const used: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+      st = runTurn(st, defend, () => 0.99);
+      used.push(st.log[i].join().includes("大地震"));
+    }
+    expect(used).toEqual([false, true, false, true]);
+    expect(st.log[1].join()).toContain("揺れろ！");
+  });
+
+  it("溜め: そのターンは溜めるだけで、次のターンに放つ", () => {
+    let st = make({ rules: [{ when: "turn", from: 1, every: 0, skillId: 81, charge: true }] });
+    st = runTurn(st, defend, mid);
+    const e1 = st.fighters.find((f) => f.key === "e1")!;
+    expect(e1.charging?.name).toBe("大地震");
+    expect(st.log[0].join()).toContain("力を溜めている");
+    expect(st.fighters.find((f) => f.key === "a1")!.hp).toBe(9999);
+    st = runTurn(st, defend, mid);
+    expect(st.fighters.find((f) => f.key === "e1")!.charging).toBeNull();
+    expect(st.log[1].join()).toContain("大地震");
+    expect(st.fighters.find((f) => f.key === "a1")!.hp).toBeLessThan(9999);
+  });
+
+  it("溜めているときに封印されると、溜めた力は消える", () => {
+    let st = make({ rules: [{ when: "turn", from: 1, every: 0, skillId: 81, charge: true }] });
+    st = runTurn(st, defend, mid);
+    st.fighters.find((f) => f.key === "e1")!.ailments = { "3": { name: "封印", turns: 3 } };
+    st.statusEffects["3"] = { id: 3, name: "封印", effect_type: "seal", turnsMin: 3, turnsMax: 3 };
+    st = runTurn(st, defend, mid);
+    expect(st.fighters.find((f) => f.key === "e1")!.charging).toBeNull();
+    expect(st.log[1].join()).toContain("溜めた力が消えた");
+  });
+
+  it("HP が % 以下になった最初のターンに 1 回だけ使う", () => {
+    let st = make({ rules: [{ when: "hp", hpPercent: 50, skillId: 81 }] });
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[0].join()).not.toContain("大地震");
+    st.fighters.find((f) => f.key === "e1")!.hp = 400;
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[1].join()).toContain("大地震");
+    st = runTurn(st, defend, () => 0.99);
+    expect(st.log[2].join()).not.toContain("大地震");
+  });
+
+  it("考えて動く: 決まりに当てはまらないターンは、オートと同じように選ぶ", () => {
+    const st = make({ smart: true, rules: [] });
+    const cmd = bossCommand(st, st.fighters.find((f) => f.key === "e1")!);
+    expect(cmd).not.toBeNull();
+    expect(bossCommand(make({ rules: [] }), make({ rules: [] }).fighters.find((f) => f.key === "e1")!)).toBeNull();
   });
 });

@@ -71,7 +71,29 @@ export type AreaEventLoot = {
 /** ボスのセリフ（エリアエディタで設定。Area_Bosses.lines） */
 export type AreaBossLine = { trigger: "start" | "hp" | "won" | "lost"; hp_percent?: number | null; text: string };
 
-export type AreaBoss = { slot: number; species_id: number; level: number; skill_ids?: number[] | null; size?: number | null; lines?: AreaBossLine[] | null };
+/**
+ * ボスの行動の決まり（エリアエディタで設定。Area_Bosses.pattern）。戦闘では BossPattern（battle.ts）にする
+ */
+export type AreaBossRule = {
+  when: "turn" | "hp";
+  from?: number | null;
+  every?: number | null;
+  hp_percent?: number | null;
+  skill_id: number | null;
+  charge?: boolean;
+  text?: string | null;
+};
+export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[] };
+
+export type AreaBoss = {
+  slot: number;
+  species_id: number;
+  level: number;
+  skill_ids?: number[] | null;
+  size?: number | null;
+  lines?: AreaBossLine[] | null;
+  pattern?: AreaBossPattern | null;
+};
 
 export type AreaConfig = {
   id: number;
@@ -106,6 +128,8 @@ export type Enemy = {
   skill_ids?: number[];
   /** ボスのセリフ */
   lines?: AreaBossLine[];
+  /** ボスの行動の決まり */
+  pattern?: AreaBossPattern;
 };
 
 export type LootGain = (
@@ -404,6 +428,7 @@ export function planStep(area: AreaConfig, position: number, ctx: StepContext = 
         isBoss: true,
         ...(b.skill_ids?.length ? { skill_ids: b.skill_ids } : {}),
         ...(b.lines?.length ? { lines: b.lines } : {}),
+        ...(b.pattern ? { pattern: b.pattern } : {}),
       }));
     if (enemies.length === 0) {
       // ボスが設定されていなければそのままクリア

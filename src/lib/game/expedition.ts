@@ -8,6 +8,7 @@ import {
   planRoute,
   planStep,
   type AreaBossLine,
+  type AreaBossPattern,
   type AreaConfig,
   type AreaEventLoot,
   type AreaLoot,
@@ -43,7 +44,7 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, pattern, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty").eq("area_id", areaId),
@@ -65,7 +66,12 @@ export async function loadAreaConfig(supabase: Admin, areaId: number): Promise<A
     eventLoot: rows(eventLoot) as AreaEventLoot[],
     fishingMissRate: Number(area.fishing_miss_rate),
     gatheringMissRate: Number(area.gathering_miss_rate),
-    bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? (lines as AreaBossLine[]) : null })),
+    bosses: rows(bosses).map(({ species, lines, pattern, ...b }) => ({
+      ...b,
+      size: species?.size ?? null,
+      lines: Array.isArray(lines) ? (lines as AreaBossLine[]) : null,
+      pattern: pattern && typeof pattern === "object" && !Array.isArray(pattern) ? (pattern as AreaBossPattern) : null,
+    })),
   };
 }
 

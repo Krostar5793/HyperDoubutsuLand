@@ -1018,12 +1018,40 @@ function bringReserve(s, log, side = "ally") {
   }
 }
 function enemyCommands(s, random) {
-  return fieldOf(s, "enemy").map((e) => {
+  return fieldOf(s, "enemy").map((e) => bossCommand(s, e) ?? randomEnemyCommand(s, e, random));
+}
+function bossCommand(s, e) {
+  const p = e.pattern;
+  const aim = (skill) => p?.smart ? bestTargetOf(s, e, skill) : void 0;
+  if (e.charging) {
+    const skill = s.skills[e.charging.skillId];
+    if (skill) return { actor: e.key, type: "skill", skillId: skill.id, target: aim(skill), charge: "release" };
+  }
+  if (!p) return null;
+  for (const [i, r] of p.rules.entries()) {
+    const skill = s.skills[r.skillId];
+    if (!skill || skill.category === "passive") continue;
+    const hit = r.when === "turn" ? s.turn >= r.from && (r.every > 0 ? (s.turn - r.from) % r.every === 0 : s.turn === r.from) : !e.patternDone?.includes(i) && e.hp * 100 <= e.stats.hp * r.hpPercent;
+    if (!hit) continue;
+    if (r.when === "hp") (e.patternDone ??= []).push(i);
+    return {
+      actor: e.key,
+      type: "skill",
+      skillId: skill.id,
+      target: r.charge ? void 0 : aim(skill),
+      ...r.charge ? { charge: "start" } : {},
+      ...r.text?.trim() ? { say: r.text.trim() } : {}
+    };
+  }
+  return p.smart ? autoCommand(s, e) ?? { actor: e.key, type: "fight" } : null;
+}
+function randomEnemyCommand(s, e, random) {
+  {
     const usable = hasAilment(s, e, "seal") ? [] : e.skillIds.map((id) => s.skills[id]).filter((sk) => sk && sk.category !== "passive" && mpCostOf(e, sk) <= e.mp && !typeSealOf(s, e, sk) && (!sk.revive || fallenOf(s, e.side).length > 0));
     const pick = [FIGHT, ...usable][Math.floor(random() * (usable.length + 1))];
     const foes = healAtFoes(s, pick) ? fieldOf(s, "ally") : [];
     return pick.id === 0 ? { actor: e.key, type: "fight" } : { actor: e.key, type: "skill", skillId: pick.id, ...foes.length ? { target: foes[Math.floor(random() * foes.length)].key } : {} };
-  });
+  }
 }
 function normalizeCommands(s, commands, side = "ally") {
   const result = [];
@@ -1113,7 +1141,13 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
       tickOwnTurn(s, actor, "paralysis", log);
       tickOwnTurn(s, actor, "sleep", log);
     } else {
-      act(s, actor, adjustForAilments(s, actor, c, log, random), log, random);
+      const adjusted = adjustForAilments(s, actor, c, log, random);
+      if (c.type === "skill" && c.charge && adjusted !== c && actor.charging) {
+        actor.charging = null;
+        log.push(`${actor.name} の溜めた力が消えた！`);
+        log.fx({ kind: "charge", target: actor.key, name: null });
+      }
+      act(s, actor, adjusted, log, random);
       s.result = judge(s);
       const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
       const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
@@ -1408,7 +1442,26 @@ function act(s, actor, c, log, random, extra = false) {
     case "skill": {
       const skill = c.type === "fight" ? FIGHT : skillOf(s, c.skillId);
       if (!skill) return;
+      if (c.type === "skill" && c.charge === "start") {
+        log.begin(actor.key, "溜め");
+        if (c.say) {
+          log.push(`${actor.name}「${c.say}」`);
+          log.fx({ kind: "line", target: actor.key, text: c.say });
+        }
+        actor.charging = { skillId: skill.id, name: skill.name };
+        log.push(`${actor.name} は力を溜めている…！`);
+        log.fx({ kind: "charge", target: actor.key, name: skill.name });
+        return;
+      }
       log.begin(actor.key, skill.id === 0 ? "攻撃" : skill.name);
+      if (c.type === "skill" && c.charge === "release" && actor.charging) {
+        actor.charging = null;
+        log.fx({ kind: "charge", target: actor.key, name: null });
+      }
+      if (c.type === "skill" && c.say && c.charge !== "release") {
+        log.push(`${actor.name}「${c.say}」`);
+        log.fx({ kind: "line", target: actor.key, text: c.say });
+      }
       const mpCost = mpCostOf(actor, skill);
       if (mpCost > actor.mp) {
         log.push(`${actor.name} は ${skill.name} を使おうとしたが、MP が足りない！`);
@@ -1890,6 +1943,7 @@ function reviveFighter(s, f, r, log, random, outcome) {
   f.fainted = false;
   f.hp = Math.max(1, Math.min(f.stats.hp, Math.floor(f.stats.hp * r.hpPercent / 100)));
   f.defending = false;
+  f.charging = null;
   f.downs = noDowns();
   delete f.ups;
   delete f.buffs;
@@ -2726,7 +2780,8 @@ function planStep(area, position, ctx = {}) {
       level: b.level,
       isBoss: true,
       ...b.skill_ids?.length ? { skill_ids: b.skill_ids } : {},
-      ...b.lines?.length ? { lines: b.lines } : {}
+      ...b.lines?.length ? { lines: b.lines } : {},
+      ...b.pattern ? { pattern: b.pattern } : {}
     }));
     if (enemies.length === 0) {
       return {
@@ -3007,7 +3062,7 @@ async function buildFighters(supabase, units) {
   });
 }
 async function assembleBattle(supabase, allies, foes, opts) {
-  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]))];
+  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]).concat(opts.extraSkillIds ?? []))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
@@ -3027,6 +3082,14 @@ async function assembleBattle(supabase, allies, foes, opts) {
     manualReplace: opts.manualReplace,
     challengeTurns: opts.challengeTurns ?? void 0
   });
+}
+function toBossPattern(p) {
+  const rules = (p.rules ?? []).flatMap((r) => {
+    if (!r.skill_id) return [];
+    const base = { skillId: Number(r.skill_id), charge: !!r.charge, text: r.text?.trim() || null };
+    return r.when === "hp" ? [{ when: "hp", hpPercent: Math.min(100, Math.max(1, Number(r.hp_percent ?? 50))), ...base }] : [{ when: "turn", from: Math.max(1, Math.floor(Number(r.from ?? 1))), every: Math.max(0, Math.floor(Number(r.every ?? 0))), ...base }];
+  });
+  return p.smart || rules.length ? { smart: !!p.smart, rules } : null;
 }
 async function buildBattle(supabase, userId, enemies, boss, carried, dish = null, challengeTurns = null) {
   const manualP = manualReplaceOf(supabase, userId);
@@ -3064,11 +3127,17 @@ async function buildBattle(supabase, userId, enemies, boss, carried, dish = null
   for (const f of foes) if (!f.isBoss) f.name = `野生の${f.name}`;
   distinguishNames(foes);
   distinguishNames(allies);
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns });
+  const patterns = new Map(enemies.flatMap((e) => e.pattern ? [[e.id, toBossPattern(e.pattern)]] : []));
+  const extraSkillIds = [...patterns.values()].flatMap((p) => p?.rules.map((r) => r.skillId) ?? []);
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   const lines = enemies.flatMap(
     (e) => (e.lines ?? []).filter((l) => l.text?.trim() && ["start", "hp", "won", "lost"].includes(l.trigger)).map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() }))
   );
   if (lines.length) state.lines = lines;
+  for (const f of state.fighters) {
+    const p = patterns.get(f.key);
+    if (p) f.pattern = p;
+  }
   const recruitRate = dishRecruitMultiplier(dish) * recruitRateOf(dish?.effects ?? []) * state.fighters.filter((f) => f.side === "ally").reduce((r, f) => r * (f.recruitRate ?? 1), 1);
   if (recruitRate !== 1 && !boss) {
     for (const f of state.fighters) if (f.side === "enemy" && !f.isBoss) state.itemBoosts[f.key] = [recruitRate];
@@ -3345,7 +3414,7 @@ async function loadAreaConfig(supabase, areaId) {
     supabase.from("Area_Squares").select("position, monster_rate, item_rate, chest_rate, choice_rate").eq("area_id", areaId),
     supabase.from("Area_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Loot").select("source, item_id, currency_code, weight, min_quantity, max_quantity").eq("area_id", areaId),
-    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, species:Monster_Species(size)").eq("area_id", areaId),
+    supabase.from("Area_Bosses").select("slot, species_id, level, skill_ids, lines, pattern, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Routes").select("id, name, description, events").eq("area_id", areaId).order("sort_order"),
     supabase.from("Area_Event_Encounters").select("species_id, weight, min_level, max_level, species:Monster_Species(size)").eq("area_id", areaId),
     supabase.from("Area_Event_Loot").select("kind, route_id, item_id, currency_code, weight, min_quantity, max_quantity, difficulty").eq("area_id", areaId)
@@ -3367,7 +3436,12 @@ async function loadAreaConfig(supabase, areaId) {
     eventLoot: rows(eventLoot),
     fishingMissRate: Number(area.fishing_miss_rate),
     gatheringMissRate: Number(area.gathering_miss_rate),
-    bosses: rows(bosses).map(({ species, lines, ...b }) => ({ ...b, size: species?.size ?? null, lines: Array.isArray(lines) ? lines : null }))
+    bosses: rows(bosses).map(({ species, lines, pattern, ...b }) => ({
+      ...b,
+      size: species?.size ?? null,
+      lines: Array.isArray(lines) ? lines : null,
+      pattern: pattern && typeof pattern === "object" && !Array.isArray(pattern) ? pattern : null
+    }))
   };
 }
 async function startExpedition(supabase, userId, areaId) {

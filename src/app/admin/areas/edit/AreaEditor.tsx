@@ -3,6 +3,7 @@
 import { NumberInput } from "@/components/NumberInput";
 import { useRouter } from "next/navigation";
 import { BossLinesEditor } from "./BossLinesEditor";
+import { BossPatternEditor } from "./BossPatternEditor";
 import { ChoiceEventsEditor, choiceProblems } from "./ChoiceEventsEditor";
 import { useState } from "react";
 import { AdminNav } from "@/components/admin/AdminNav";
@@ -705,6 +706,7 @@ export function AreaEditor({
                         )}
                       </div>
                       <BossLinesEditor lines={b.lines ?? []} onChange={(lines) => set({ lines })} />
+                      <BossPatternEditor pattern={b.pattern} skills={skills} onChange={(pattern) => set({ pattern })} />
                     </div>
                   </div>
                 );

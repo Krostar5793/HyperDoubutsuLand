@@ -13,12 +13,14 @@ import {
   type SkillDef,
   type Tactic,
   type BossLine,
+  type BossPattern,
+  type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
 import { actionSpeedOf, breaksOf, countersOf, applyPassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { toSkillDefs, toStatusEffectDef } from "./skill-defs";
 import { battleItemEffect } from "./items";
-import { rollEventLoot, type AreaConfig, type AreaEventLoot, type Enemy } from "./explore";
+import { rollEventLoot, type AreaConfig, type AreaBossPattern, type AreaEventLoot, type Enemy } from "./explore";
 import { ARENA_LEVEL, statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
@@ -236,10 +238,17 @@ async function assembleBattle(
   supabase: Admin,
   allies: FighterInput[],
   foes: FighterInput[],
-  opts: { boss: boolean; pvp?: boolean; manualReplace?: { ally?: boolean; enemy?: boolean }; challengeTurns?: number | null },
+  opts: {
+    boss: boolean;
+    pvp?: boolean;
+    manualReplace?: { ally?: boolean; enemy?: boolean };
+    challengeTurns?: number | null;
+    /** 覚えている特技のほかに読み込む特技（ボスの行動の決まりで使う特技） */
+    extraSkillIds?: number[];
+  },
 ) {
   // 戦闘で使う特技と、パッシブ特技（カードや一覧に名前を出すため）の定義
-  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]))];
+  const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]).concat(opts.extraSkillIds ?? []))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
     supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
@@ -259,6 +268,18 @@ async function assembleBattle(
     manualReplace: opts.manualReplace,
     challengeTurns: opts.challengeTurns ?? undefined,
   });
+}
+
+/** エリアエディタの行動の決まりを、戦闘で使う形にする（特技が選ばれていない決まりは使わない） */
+export function toBossPattern(p: AreaBossPattern): BossPattern | null {
+  const rules: BossRule[] = (p.rules ?? []).flatMap((r): BossRule[] => {
+    if (!r.skill_id) return [];
+    const base = { skillId: Number(r.skill_id), charge: !!r.charge, text: r.text?.trim() || null };
+    return r.when === "hp"
+      ? [{ when: "hp", hpPercent: Math.min(100, Math.max(1, Number(r.hp_percent ?? 50))), ...base }]
+      : [{ when: "turn", from: Math.max(1, Math.floor(Number(r.from ?? 1))), every: Math.max(0, Math.floor(Number(r.every ?? 0))), ...base }];
+  });
+  return p.smart || rules.length ? { smart: !!p.smart, rules } : null;
 }
 
 /** 探索で出会った敵と、今のパーティ（枠 1〜8）で戦闘の状態を作る。dish: 探索に持っていった料理（味方全員にかかる） */
@@ -317,7 +338,9 @@ export async function buildBattle(
   distinguishNames(foes);
   distinguishNames(allies);
 
-  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns });
+  const patterns = new Map(enemies.flatMap((e) => (e.pattern ? [[e.id, toBossPattern(e.pattern)] as const] : [])));
+  const extraSkillIds = [...patterns.values()].flatMap((p) => p?.rules.map((r) => r.skillId) ?? []);
+  const state = await assembleBattle(supabase, allies, foes, { boss, manualReplace: { ally: await manualP }, challengeTurns, extraSkillIds });
   // ボスのセリフ（空のセリフは出さない）
   const lines: BossLine[] = enemies.flatMap((e) =>
     (e.lines ?? [])
@@ -325,6 +348,11 @@ export async function buildBattle(
       .map((l) => ({ key: e.id, trigger: l.trigger, hpPercent: l.trigger === "hp" ? Number(l.hp_percent ?? 50) : null, text: l.text.trim() })),
   );
   if (lines.length) state.lines = lines;
+  // ボスの行動の決まり（特技が選ばれていない決まりは使わない）
+  for (const f of state.fighters) {
+    const p = patterns.get(f.key);
+    if (p) f.pattern = p;
+  }
   // 仲間になりやすくなる倍率は、戦闘のはじめからボス以外の敵にかけておく（あとで使うアイテムの倍率とも掛け合わせ）。
   // 料理の「仲間になりやすい」と、パッシブ特技・装備・料理の効果「仲間になりやすくなる」（パーティのバトル・スタンバイ全員のぶん）をすべて掛け算
   const recruitRate =
