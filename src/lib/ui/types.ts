@@ -291,6 +291,8 @@ export function defaultLayout(key: ScreenKey): ScreenLayout {
     backgroundColor: null,
     elements: [
       widget("status", "status_bar", 0, 0, 1280, 64, 10),
+      // 左のメニュー。ボタンを大きくしてはみ出しても、スクロールで押せる
+      widget("scroll", "scroll_area", 8, 72, 192, 640, 0),
       ...NAV.map((n, i): UiElement => ({
         id: `nav-${i}`,
         type: "button",

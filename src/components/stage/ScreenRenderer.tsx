@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ScrollArea } from "./ScrollArea";
 import { publicImageUrl } from "@/lib/game/storage";
 import { isScrollArea, scrollMembers, STAGE, type ElementProps, type ScreenLayout, type UiElement, type WidgetKind } from "@/lib/ui/types";
 
@@ -134,13 +135,11 @@ export function ScreenRenderer({ layout, widgets }: { layout: ScreenLayout; widg
           const bottom = Math.max(height, ...list.map((m) => m.y - e.y + m.height + 8));
           return (
             // 余白は入れない（中の要素を、エディタで置いた位置どおりに出すため）
-            <div key={e.id} style={{ ...style, height, ...boxStyle(e.props), padding: 0 }} className="overflow-x-hidden overflow-y-auto overscroll-contain">
-              <div className="relative" style={{ height: bottom }}>
-                {list.map((m) => (
-                  <PlainElement key={m.id} e={m} style={{ ...elementStyle(m), left: m.x - e.x, top: m.y - e.y }} />
-                ))}
-              </div>
-            </div>
+            <ScrollArea key={e.id} style={{ ...style, height, ...boxStyle(e.props), padding: 0 }} contentHeight={bottom}>
+              {list.map((m) => (
+                <PlainElement key={m.id} e={m} style={{ ...elementStyle(m), left: m.x - e.x, top: m.y - e.y }} />
+              ))}
+            </ScrollArea>
           );
         }
         if (e.type === "widget") {
