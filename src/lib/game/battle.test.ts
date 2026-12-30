@@ -2142,3 +2142,55 @@ describe("蘇生", () => {
     expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 61 });
   });
 });
+
+describe("自動蘇生", () => {
+  const reraise: StatusEffectDef = { id: 70, name: "リレイズ", effect_type: "auto_revive", turnsMin: 3, turnsMax: 3, value: 25, chance: 100 };
+  const halfRaise: StatusEffectDef = { ...reraise, id: 71, name: "きまぐれリレイズ", chance: 50 };
+  const big: SkillDef = { ...fire, id: 72, name: "メテオ", mp_cost: 0, power: 100000, element_id: null };
+  const give: SkillDef = { ...heal, id: 73, name: "リレイズをかける", category: "support", power: 0, mp_cost: 0, effects: [{ status_effect_id: 70, chance: 100 }] };
+  const make = (status: StatusEffectDef) => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ spd: 99 }), skillIds: [72, 73] })],
+      enemies: [enemy(1), enemy(2)],
+      skills: [big, give],
+      statusEffects: [...effects, reraise, halfRaise],
+      boss: false,
+    });
+    st.fighters.find((f) => f.key === "e1")!.ailments = { [String(status.id)]: { name: status.name, turns: 3 } };
+    return st;
+  };
+
+  it("倒れるとその場で最大 HP の % で生き返り、状態は消える。もう一度倒れたら倒れたまま", () => {
+    let t = runTurn(make(reraise), [{ actor: "a1", type: "skill", skillId: 72, target: "e1" }], mid);
+    const e1 = t.fighters.find((f) => f.key === "e1")!;
+    expect(e1.fainted).toBe(false);
+    expect(e1.hp).toBe(25);
+    expect(e1.ailments?.["70"]).toBeUndefined();
+    expect(t.log[0].join()).toContain("リレイズの力で");
+    t = runTurn(t, [{ actor: "a1", type: "skill", skillId: 72, target: "e1" }], mid);
+    expect(t.fighters.find((f) => f.key === "e1")!.fainted).toBe(true);
+  });
+
+  it("確率に外れると倒れたまま（状態は消える）", () => {
+    const t = runTurn(make(halfRaise), [{ actor: "a1", type: "skill", skillId: 72, target: "e1" }], () => 0.7);
+    const e1 = t.fighters.find((f) => f.key === "e1")!;
+    expect(e1.fainted).toBe(true);
+    expect(e1.ailments?.["71"]).toBeUndefined();
+    expect(t.log[0].join()).toContain("届かなかった");
+  });
+
+  it("ターンの終わりに数えて切れる。AI は味方にかけたがる", () => {
+    let st = make(reraise);
+    st.fighters.find((f) => f.key === "e1")!.ailments = {};
+    st = runTurn(st, [{ actor: "a1", type: "skill", skillId: 73, target: "a1" }], mid);
+    expect(st.fighters.find((f) => f.key === "a1")!.ailments?.["70"]?.turns).toBe(2);
+    // もうかかっていればかけない。切れていればかけたがる
+    const me = st.fighters.find((f) => f.key === "a1")!;
+    me.skillIds = [73];
+    me.tactic = "support";
+    expect(autoCommand(st, me)?.type).toBe("fight");
+    me.ailments = {};
+    me.tactic = "support";
+    expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 73 });
+  });
+});

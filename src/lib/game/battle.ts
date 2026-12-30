@@ -336,9 +336,12 @@ export type SkillBuff =
  *   resist_up  : 耐性アップ。状態異常・属性・タイプへの耐性が value 段階上がる（耐性低下の逆。ターンの終わりに数えて turns ターン。
  *                重ねると足し算で 4 段階まで。耐性低下とは差し引き。「無効」より上にはならない）
  *   type_seal  : タイプ封印。skillTypeId のタイプの特技が使えない（自分の番 turns 回ぶん。ほかのタイプの特技は使える）
+ *   auto_revive: 自動蘇生（リレイズ）。かかっているあいだに倒れると、その場で chance % の確率で最大 HP の value % で生き返る
+ *                （自爆でも。生き返ると、この状態を含む状態異常・ステータスの上下は消える。外れたときもこの状態は消える）。
+ *                ターンの終わりに数えて turns ターン
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal";
+export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal" | "auto_revive";
 
 /**
  * 結界の効果の種類（戦場全体にかかる。敵味方どちらにも効く）
@@ -1173,7 +1176,7 @@ export function runTurn(
     // 死亡カウント: 自分の番が終わるたびに 1 減り、0 で倒れる
     if (!s.result && !actor.fainted && hasAilment(s, actor, "doom")) {
       log.begin(actor.key, null);
-      tickDoom(s, actor, log);
+      tickDoom(s, actor, log, random);
       s.result = judge(s);
     }
   }
@@ -1297,7 +1300,7 @@ function countDownAilments(s: BattleState, log: Recorder, random: () => number) 
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -2068,7 +2071,7 @@ function damage(
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
     }
   }
-  if (f.hp === 0) faint(s, f, log);
+  if (f.hp === 0) faint(s, f, log, random);
 }
 
 /**
@@ -2095,10 +2098,23 @@ function restoreHp(
 }
 
 /** 倒れる。倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve） */
-function faint(s: BattleState, f: Fighter, log: Recorder) {
+function faint(s: BattleState, f: Fighter, log: Recorder, random: () => number = Math.random) {
   f.fainted = true;
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
+  // 自動蘇生: その場で確率で生き返る（スタンバイと入れ替わる前に）
+  const auto = ailmentsOf(s, f, "auto_revive")[0];
+  if (auto) {
+    const ok = random() * 100 < (auto.def.chance ?? 100);
+    delete f.ailments![auto.id];
+    log.fx({ kind: "ailment_end", target: f.key, statusId: auto.def.id, quiet: true });
+    if (ok) {
+      log.push(`${auto.def.name}の力で──`);
+      reviveFighter(s, f, { chance: 100, hpPercent: auto.def.value ?? 50 }, log, () => 0, { hit: false });
+      return;
+    }
+    log.push(`${auto.def.name}の力は届かなかった…`);
+  }
   bringReserve(s, log, f.side);
 }
 
@@ -2165,7 +2181,7 @@ function triggerEndure(s: BattleState, f: Fighter, e: { def: StatusEffectDef; ai
 }
 
 /** 死亡カウント: 自分の番が終わるたびに 1 減らし、0 になったら倒れる */
-function tickDoom(s: BattleState, f: Fighter, log: Recorder) {
+function tickDoom(s: BattleState, f: Fighter, log: Recorder, random: () => number) {
   if (f.fainted) return;
   for (const x of ailmentsOf(s, f, "doom")) {
     if (x.a.turns === null) continue;
@@ -2182,7 +2198,7 @@ function tickDoom(s: BattleState, f: Fighter, log: Recorder) {
     if (isChallengeTarget(s, f)) return;
     f.hp = 0;
     log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
-    faint(s, f, log);
+    faint(s, f, log, random);
     return;
   }
 }
@@ -2376,6 +2392,10 @@ function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fig
         // 耐性アップは、かかった側に良い
         resist_up: -fight * turns * 0.2,
         type_seal: 0,
+        // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
+        auto_revive: target.ailments?.[String(def.id)]
+          ? 0
+          : -((target.stats.hp * (def.value ?? 50)) / 100) * ((def.chance ?? 100) / 100) * Math.min(1, turns / 3),
       };
   return worth[def.effect_type as AilmentKind] ?? 0;
 }

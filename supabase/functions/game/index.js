@@ -1141,7 +1141,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
     }
     if (!s.result && !actor.fainted && hasAilment(s, actor, "doom")) {
       log.begin(actor.key, null);
-      tickDoom(s, actor, log);
+      tickDoom(s, actor, log, random);
       s.result = judge(s);
     }
   }
@@ -1244,7 +1244,7 @@ function countDownAilments(s, log, random) {
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1838,7 +1838,7 @@ function damage(s, f, amount, log, {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "目を覚ました！");
     }
   }
-  if (f.hp === 0) faint(s, f, log);
+  if (f.hp === 0) faint(s, f, log, random);
 }
 function restoreHp(s, f, amount, log, opts = {}, random = Math.random) {
   if (f.fainted) return;
@@ -1852,10 +1852,22 @@ function restoreHp(s, f, amount, log, opts = {}, random = Math.random) {
   log.push(opts.message ? opts.message(healed) : `${f.name} の HP が ${healed} 回復した。`);
   log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, ...opts.absorb ? { absorb: true } : {} });
 }
-function faint(s, f, log) {
+function faint(s, f, log, random = Math.random) {
   f.fainted = true;
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
+  const auto = ailmentsOf(s, f, "auto_revive")[0];
+  if (auto) {
+    const ok = random() * 100 < (auto.def.chance ?? 100);
+    delete f.ailments[auto.id];
+    log.fx({ kind: "ailment_end", target: f.key, statusId: auto.def.id, quiet: true });
+    if (ok) {
+      log.push(`${auto.def.name}の力で──`);
+      reviveFighter(s, f, { chance: 100, hpPercent: auto.def.value ?? 50 }, log, () => 0, { hit: false });
+      return;
+    }
+    log.push(`${auto.def.name}の力は届かなかった…`);
+  }
   bringReserve(s, log, f.side);
 }
 function fallenOf(s, side) {
@@ -1903,7 +1915,7 @@ function triggerEndure(s, f, e, log, random) {
   }
   if (e.def.triggerBuffs?.length) applyBuffList(s, f, e.def.triggerBuffs, log, random);
 }
-function tickDoom(s, f, log) {
+function tickDoom(s, f, log, random) {
   if (f.fainted) return;
   for (const x of ailmentsOf(s, f, "doom")) {
     if (x.a.turns === null) continue;
@@ -1919,7 +1931,7 @@ function tickDoom(s, f, log) {
     if (isChallengeTarget(s, f)) return;
     f.hp = 0;
     log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
-    faint(s, f, log);
+    faint(s, f, log, random);
     return;
   }
 }
@@ -2058,7 +2070,9 @@ function ailmentWorth(s, target, def, fight, turns) {
     damage_taken: fight * turns * (def.value ?? 0) / 100,
     // 耐性アップは、かかった側に良い
     resist_up: -fight * turns * 0.2,
-    type_seal: 0
+    type_seal: 0,
+    // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
+    auto_revive: target.ailments?.[String(def.id)] ? 0 : -(target.stats.hp * (def.value ?? 50) / 100) * ((def.chance ?? 100) / 100) * Math.min(1, turns / 3)
   };
   return worth[def.effect_type] ?? 0;
 }

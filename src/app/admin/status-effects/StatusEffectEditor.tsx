@@ -82,6 +82,13 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     turns: true,
     value: "被ダメージの増減（%。+ で増える、− で減る。−100〜1000）",
   },
+  auto_revive: {
+    label: "自動蘇生",
+    help: "かかっているあいだに倒れると、その場で確率で生き返る（リレイズ。自爆・死亡カウントで倒れたときも）。生き返ると、この状態を含む状態異常・ステータスの上下は消える。確率に外れたときもこの状態は消える。特技の追加効果で味方にかけたり、「自分への効果」でかけたりして使う",
+    turns: true,
+    value: "生き返ったときの HP（最大 HP の %。1〜100）",
+    chance: "生き返る確率（%）",
+  },
   barrier: {
     label: "結界",
     help: "場全体にかかる効果。特技の追加効果に入れると、特技を使ったときに 1 回だけ張られる（対象の数・耐性に関係なし。付与率はかかる確率）。結界は場に 1 つだけで、別の結界を張ると前の結界は消えて上書きされる。ターンの終わりに数える",
@@ -106,12 +113,18 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
     ...d,
     effect_type: t,
     // 生き残る状態はバフ寄りなので、はじめは耐性なし
-    has_resist: t === "barrier" ? false : (t === "endure" || t === "substitute" || t === "resist_up") && d.effect_type !== t ? false : d.has_resist,
+    has_resist: t === "barrier" ? false : (t === "endure" || t === "substitute" || t === "resist_up" || t === "auto_revive") && d.effect_type !== t ? false : d.has_resist,
     barrier_kind: t === "barrier" ? (d.barrier_kind ?? "type_seal") : d.barrier_kind,
     turns_min: spec.turns ? (d.turns_min ?? (t === "substitute" ? 1 : 2)) : d.turns_min,
     turns_max: spec.turns ? (d.turns_max ?? (t === "substitute" ? 1 : 4)) : d.turns_max,
-    value: spec.value ? (d.effect_type !== t && t === "damage_taken" ? 30 : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))) : d.value,
-    chance: spec.chance ? (d.chance ?? (t === "sleep" ? 50 : 30)) : d.chance,
+    value: spec.value
+      ? d.effect_type !== t && t === "damage_taken"
+        ? 30
+        : d.effect_type !== t && t === "auto_revive"
+          ? 50
+          : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))
+      : d.value,
+    chance: spec.chance ? (d.effect_type !== t && t === "auto_revive" ? 100 : (d.chance ?? (t === "sleep" ? 50 : 30))) : d.chance,
   };
 }
 
@@ -347,7 +360,12 @@ export function StatusEffectEditor({
               {TYPES[draft.effect_type].turns && draft.effect_type !== "barrier" && (
                 <p className="col-span-2 text-xs opacity-60">
                   もう一度かけられたら、残りターンの長い方になります{draft.effect_type === "resist_down" || draft.effect_type === "resist_up" ? "（段階は足し算）" : ""}。
-                  {draft.effect_type === "resist_down" || draft.effect_type === "resist_up" || draft.effect_type === "endure" || draft.effect_type === "substitute" || draft.effect_type === "damage_taken"
+                  {draft.effect_type === "resist_down" ||
+                  draft.effect_type === "resist_up" ||
+                  draft.effect_type === "endure" ||
+                  draft.effect_type === "substitute" ||
+                  draft.effect_type === "damage_taken" ||
+                  draft.effect_type === "auto_revive"
                     ? `ターンの終わりに数えます。${draft.effect_type === "substitute" ? "1 ならかけたターンだけ続きます。" : ""}`
                     : "ターンは、かかったモンスター自身の番で数えます。"}
                 </p>
