@@ -87,7 +87,14 @@ export function SpeciesImages({
   /** 左の一覧: 名前でしぼりこむ・選んだカードを目立たせる */
   const [filter, setFilter] = useState("");
   const [focus, setFocus] = useState<number | null>(null);
-  const shown = filter.trim() ? species.filter((s) => s.name.includes(filter.trim())) : species;
+  /** 内訳表で選んだマス（ランク・属性。"" はなし） */
+  const [cell, setCell] = useState<{ rank: string; element: string } | null>(null);
+  const keyOf = (s: Species) => ({ rank: s.rank ?? "", element: s.element_id ? String(s.element_id) : "" });
+  const shown = species.filter(
+    (s) =>
+      (!filter.trim() || s.name.includes(filter.trim())) &&
+      (!cell || (keyOf(s).rank === cell.rank && keyOf(s).element === cell.element)),
+  );
   const jump = (id: number) => {
     setFocus(id);
     document.getElementById(`species-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -309,6 +316,9 @@ export function SpeciesImages({
         <p className={`rounded-lg p-3 text-sm ${message.error ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"}`}>
           {message.text}
         </p>
+      )}
+      {species.length > 0 && (
+        <BreakdownTable species={species} rankCodes={rankCodes} elements={elements} cell={cell} onCell={setCell} keyOf={keyOf} />
       )}
       {species.length === 0 && <p className="text-sm opacity-70">図鑑（Monster_Species）にモンスターがいません。</p>}
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
@@ -571,5 +581,110 @@ export function SpeciesImages({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * ランク×属性の内訳（種族の数）。通常の合成は「親の属性」と「親の低い方のランク」で子の候補が決まるので、
+ * 0 体のマス（その組み合わせでは子が生まれない）を目立たせる。マスを押すと、その組み合わせだけに絞り込む
+ */
+function BreakdownTable({
+  species,
+  rankCodes,
+  elements,
+  cell,
+  onCell,
+  keyOf,
+}: {
+  species: Species[];
+  rankCodes: string[];
+  elements: { id: number; name: string }[];
+  cell: { rank: string; element: string } | null;
+  onCell: (c: { rank: string; element: string } | null) => void;
+  keyOf: (s: Species) => { rank: string; element: string };
+}) {
+  const count = new Map<string, number>();
+  for (const s of species) {
+    const k = keyOf(s);
+    count.set(`${k.rank}|${k.element}`, (count.get(`${k.rank}|${k.element}`) ?? 0) + 1);
+  }
+  const n = (rank: string, element: string) => count.get(`${rank}|${element}`) ?? 0;
+  // ランクなし・属性なしは、いるときだけ出す（属性なしはいつも出す: 合成の候補になるので）
+  const ranks = [...rankCodes, ...(species.some((s) => !s.rank) ? [""] : [])];
+  const cols = [...elements.map((e) => ({ key: String(e.id), name: e.name })), { key: "", name: "なし" }];
+  const rowTotal = (r: string) => cols.reduce((a, c) => a + n(r, c.key), 0);
+  const colTotal = (c: string) => ranks.reduce((a, r) => a + n(r, c), 0);
+  const th = "border border-black/10 px-2 py-1 font-semibold whitespace-nowrap dark:border-white/15";
+  return (
+    <details open className="rounded-xl bg-white p-3 text-sm dark:bg-neutral-950">
+      <summary className="cursor-pointer font-bold">
+        ランク×属性の内訳（{species.length} 体）
+        {cell && (
+          <span className="ml-2 font-normal">
+            — ランク {cell.rank || "なし"}・{cols.find((c) => c.key === cell.element)?.name ?? "？"}属性 で絞り込み中
+            <button onClick={() => onCell(null)} className="ml-2 underline">
+              解除
+            </button>
+          </span>
+        )}
+      </summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="border-collapse text-center tabular-nums">
+          <thead>
+            <tr>
+              <th className={th}>ランク＼属性</th>
+              {cols.map((c) => (
+                <th key={c.key} className={`${th} whitespace-nowrap`}>
+                  {c.name}
+                </th>
+              ))}
+              <th className={th}>計</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranks.map((r) => (
+              <tr key={r}>
+                <th className={th}>{r || "なし"}</th>
+                {cols.map((c) => {
+                  const v = n(r, c.key);
+                  const on = cell?.rank === r && cell.element === c.key;
+                  return (
+                    <td key={c.key} className="border border-black/10 p-0 dark:border-white/15">
+                      <button
+                        disabled={v === 0 && !on}
+                        onClick={() => onCell(on ? null : { rank: r, element: c.key })}
+                        title={v ? `ランク ${r || "なし"}・${c.name}属性: ${v} 体（押すと絞り込み）` : `ランク ${r || "なし"}・${c.name}属性はいません`}
+                        className={`block w-full min-w-10 px-2 py-1 ${
+                          on
+                            ? "bg-emerald-600 font-bold text-white"
+                            : v === 0
+                              ? "cursor-default bg-red-50 text-red-400 dark:bg-red-950/40"
+                              : "hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                        }`}
+                      >
+                        {v || "·"}
+                      </button>
+                    </td>
+                  );
+                })}
+                <td className="border border-black/10 px-2 py-1 font-semibold dark:border-white/15">{rowTotal(r)}</td>
+              </tr>
+            ))}
+            <tr>
+              <th className={th}>計</th>
+              {cols.map((c) => (
+                <td key={c.key} className="border border-black/10 px-2 py-1 font-semibold dark:border-white/15">
+                  {colTotal(c.key)}
+                </td>
+              ))}
+              <td className="border border-black/10 px-2 py-1 font-bold dark:border-white/15">{species.length}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-xs opacity-60">
+        数を押すと、そのランク・属性のモンスターだけを下に出します（もう一度押すと解除。名前のしぼりこみとも組み合わせられます）。赤いマスは 0 体です（通常の合成で、その組み合わせからは子が生まれません）。
+      </p>
+    </details>
   );
 }
