@@ -530,6 +530,7 @@ export function UiEditor({
                 <p className="rounded bg-violet-50 p-2 text-xs dark:bg-violet-950">
                   この枠の横幅に収まり、上端より下に置いたボタン・テキスト・画像は、ゲーム画面ではこの枠の中でスクロールします。
                   枠の下（画面の外）にはみ出して置いてもかまいません。スマホでボタンを大きくしたいときなどに使います。
+                  枠を画面の下まで伸ばしても、見えるのは画面の下端（赤い点線）までで、そこから先をスクロールします。
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2">

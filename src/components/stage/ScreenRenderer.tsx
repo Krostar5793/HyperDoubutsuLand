@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { publicImageUrl } from "@/lib/game/storage";
-import { isScrollArea, scrollMembers, type ElementProps, type ScreenLayout, type UiElement, type WidgetKind } from "@/lib/ui/types";
+import { isScrollArea, scrollMembers, STAGE, type ElementProps, type ScreenLayout, type UiElement, type WidgetKind } from "@/lib/ui/types";
 
 export type WidgetMap = Partial<Record<WidgetKind, React.ReactNode>>;
 
@@ -129,10 +129,12 @@ export function ScreenRenderer({ layout, widgets }: { layout: ScreenLayout; widg
         if (isScrollArea(e)) {
           // 中の要素を、領域の左上からの位置で並べる。はみ出した分はスクロールで見る
           const list = members.get(e.id) ?? [];
-          const bottom = Math.max(e.height, ...list.map((m) => m.y - e.y + m.height + 8));
+          // 枠が画面の下にはみ出していても、見えるのは画面の下端まで（そこから先はスクロールで見る）
+          const height = Math.max(8, Math.min(e.height, STAGE.height - e.y));
+          const bottom = Math.max(height, ...list.map((m) => m.y - e.y + m.height + 8));
           return (
             // 余白は入れない（中の要素を、エディタで置いた位置どおりに出すため）
-            <div key={e.id} style={{ ...style, ...boxStyle(e.props), padding: 0 }} className="overflow-x-hidden overflow-y-auto overscroll-contain">
+            <div key={e.id} style={{ ...style, height, ...boxStyle(e.props), padding: 0 }} className="overflow-x-hidden overflow-y-auto overscroll-contain">
               <div className="relative" style={{ height: bottom }}>
                 {list.map((m) => (
                   <PlainElement key={m.id} e={m} style={{ ...elementStyle(m), left: m.x - e.x, top: m.y - e.y }} />
