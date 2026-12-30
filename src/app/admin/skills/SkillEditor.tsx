@@ -371,10 +371,10 @@ export function SkillEditor({
                       <label className="flex items-center gap-1">
                         <span className="whitespace-nowrap">生き返る確率</span>
                         <NumberInput
-                          min={0}
+                          min={1}
                           max={100}
                           value={draft.revive_chance}
-                          onChange={(e) => set("revive_chance", Math.min(100, Math.max(0, num(e.target.value))))}
+                          onChange={(e) => set("revive_chance", Math.min(100, Math.max(1, num(e.target.value, 1))))}
                           className={`${input} w-20`}
                         />
                         %
