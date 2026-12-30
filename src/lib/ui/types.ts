@@ -9,6 +9,7 @@ export const STAGE = { width: 1280, height: 720 } as const;
 export const WIDGETS = {
   status_bar: "ステータスバー（所持金・名前）",
   home_menu: "ホームのメニュー",
+  scroll_area: "スクロール領域",
   monster_board: "モンスター編成",
   monster_detail: "モンスター詳細",
   area_list: "エリア一覧",
@@ -89,6 +90,30 @@ export const SCREENS = {
   { name: string; path: string | null; kind: "page" | "overlay" | "card"; widgets: readonly WidgetKind[] }
 >;
 export type ScreenKey = keyof typeof SCREENS;
+
+/**
+ * スクロール領域: 横幅に収まり、上端より下に置いたボタン・テキスト・画像は、この枠の中でスクロールする
+ * （下にはみ出して置いてよい。ボタンを大きくしても、はみ出した分はスクロールで押せる）。
+ * 通常の画面ならどこにでも、いくつでも置ける
+ */
+export const SCROLL_AREA: WidgetKind = "scroll_area";
+export const isScrollArea = (e: UiElement) => e.type === "widget" && e.props.widget === SCROLL_AREA;
+
+/** スクロール領域ごとの中身（領域の id → 中の要素）。どの領域にも入らない要素は入れない */
+export function scrollMembers(elements: UiElement[]): Map<string, UiElement[]> {
+  const areas = elements.filter(isScrollArea);
+  const result = new Map<string, UiElement[]>(areas.map((a) => [a.id, []]));
+  if (!areas.length) return result;
+  for (const e of elements) {
+    if (e.type === "widget") continue;
+    // 重なっているときは、上端がいちばん下（内側）の領域に入れる
+    const area = areas
+      .filter((a) => e.x >= a.x && e.x + e.width <= a.x + a.width && e.y >= a.y)
+      .sort((a, b) => b.y - a.y)[0];
+    if (area) result.get(area.id)!.push(e);
+  }
+  return result;
+}
 
 /** 通常の画面の、中身を描く表示領域 */
 export const mainWidgetOf = (key: ScreenKey): WidgetKind => SCREENS[key].widgets[SCREENS[key].widgets.length - 1];

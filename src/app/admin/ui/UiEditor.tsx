@@ -9,6 +9,8 @@ import { createClient } from "@/lib/supabase/client";
 import {
   cardSize,
   defaultLayout,
+  isScrollArea,
+  SCROLL_AREA,
   NAVIGATION_TARGETS,
   SCREENS,
   STAGE,
@@ -76,7 +78,9 @@ export function UiEditor({
   const layout = layouts[screen];
   const selected = layout.elements.find((e) => e.id === selectedId) ?? null;
   const isCard = SCREENS[screen].kind === "card";
-  const canvas = isCard ? cardSize(layout) : STAGE;
+  // 通常の画面は、下にはみ出して置いた要素（スクロール領域の中身）も見えるように、キャンバスを下へ伸ばす
+  const overflowBottom = isCard ? 0 : Math.max(0, ...layout.elements.map((e) => e.y + e.height)) - STAGE.height;
+  const canvas = isCard ? cardSize(layout) : { width: STAGE.width, height: STAGE.height + (overflowBottom > 0 ? overflowBottom + 40 : 0) };
   const [wrapWidth, setWrapWidth] = useState(800);
   // カードは小さいので最大 3 倍まで拡大して表示する
   useEffect(() => {
@@ -251,7 +255,9 @@ export function UiEditor({
               ? widget === "card_frame"
                 ? { ...base, x: 0, y: 0, z_index: 0, type, width: 210, height: 100, props: { widget } }
                 : { ...base, x: 8, y: 8, type, width: widget === "card_icon" ? 40 : 96, height: widget === "card_icon" ? 40 : 18, props: { widget, fontSize: 12 } }
-              : { ...base, x: 212, y: 80, type, width: 800, height: 560, props: { widget } };
+              : widget === SCROLL_AREA
+                ? { ...base, x: 8, y: 72, z_index: 0, type, width: 192, height: 640, props: { widget } }
+                : { ...base, x: 212, y: 80, type, width: 800, height: 560, props: { widget } };
     update((l) => ({ ...l, elements: [...l.elements, el] }));
     setSelectedId(el.id);
   };
@@ -307,7 +313,11 @@ export function UiEditor({
   };
 
   const usedWidgets = new Set(layout.elements.filter((e) => e.type === "widget").map((e) => e.props.widget));
-  const availableWidgets = (SCREENS[screen].widgets as readonly WidgetKind[]).filter((w) => !usedWidgets.has(w));
+  const availableWidgets = [
+    ...(SCREENS[screen].widgets as readonly WidgetKind[]).filter((w) => !usedWidgets.has(w)),
+    // スクロール領域は、通常の画面ならいくつでも置ける
+    ...(SCREENS[screen].kind === "page" ? [SCROLL_AREA] : []),
+  ];
   const bgUrl = publicImageUrl(layout.backgroundImagePath);
   const sorted = [...layout.elements].sort((a, b) => a.z_index - b.z_index);
 
@@ -405,7 +415,16 @@ export function UiEditor({
                     }`}
                     style={{ left: e.x, top: e.y, width: e.width, height: e.height, zIndex: e.z_index }}
                   >
-                    {e.type === "widget" ? (
+                    {isScrollArea(e) ? (
+                      <div className="pointer-events-none relative h-full w-full border-2 border-dashed border-violet-500 bg-violet-500/5" style={boxStyle(e.props)}>
+                        <span
+                          className="absolute top-0 left-0 rounded-br bg-violet-500/80 font-semibold whitespace-nowrap text-white"
+                          style={{ fontSize: 11 / scale, padding: `0 ${4 / scale}px`, lineHeight: 1.4 }}
+                        >
+                          スクロール領域
+                        </span>
+                      </div>
+                    ) : e.type === "widget" ? (
                       // 表示領域: 見本の中身に「見た目」の設定をかけて表示する（操作はできない）
                       <div className="pointer-events-none relative h-full w-full overflow-hidden" style={boxStyle(e.props)}>
                         <WidgetPreview element={e} sampleImage={sampleImage} />
@@ -429,6 +448,17 @@ export function UiEditor({
                     )}
                   </div>
                 ))}
+                {overflowBottom > 0 && (
+                  // ここから下はゲーム画面の外（スクロール領域の中の要素だけ、スクロールで見られる）
+                  <div
+                    className="pointer-events-none absolute right-0 left-0 bg-black/25"
+                    style={{ top: STAGE.height, bottom: 0, zIndex: 9999, borderTop: `${2 / scale}px dashed #dc2626` }}
+                  >
+                    <span className="absolute top-0 right-0 bg-red-600 px-1 font-semibold text-white" style={{ fontSize: 11 / scale }}>
+                      ここから下は画面の外（スクロール領域の中だけ、スクロールで見られます）
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -496,6 +526,12 @@ export function UiEditor({
                 </span>
               </div>
 
+              {isScrollArea(selected) && (
+                <p className="rounded bg-violet-50 p-2 text-xs dark:bg-violet-950">
+                  この枠の横幅に収まり、上端より下に置いたボタン・テキスト・画像は、ゲーム画面ではこの枠の中でスクロールします。
+                  枠の下（画面の外）にはみ出して置いてもかまいません。スマホでボタンを大きくしたいときなどに使います。
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 {(["x", "y", "width", "height"] as const).map((k) => (
                   <Field key={k} label={{ x: "X", y: "Y", width: "幅", height: "高さ" }[k]}>
