@@ -290,7 +290,12 @@ export function toBossPattern(p: AreaBossPattern): BossPattern | null {
     }))
     // HP の割合の高いものから（同じなら並び順）
     .sort((a, b) => b.hpPercent - a.hpPercent);
-  return p.smart || rules.length || phases.length ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}) } : null;
+  // 核の守り: 核はボスの枠で選ぶ（戦闘での key は boss + 枠）
+  const slots = [...new Set((p.shield?.slots ?? []).map(Number).filter((n) => n >= 1 && n <= 4))];
+  const shield = p.shield && slots.length && Number(p.shield.percent) > 0 ? { percent: Math.min(100, Number(p.shield.percent)), keys: slots.map((n) => `boss${n}`) } : null;
+  return p.smart || rules.length || phases.length || shield
+    ? { smart: !!p.smart, rules, ...(phases.length ? { phases } : {}), ...(shield ? { shield } : {}) }
+    : null;
 }
 
 /** ボスの行動の決まりを戦闘の形にする（特技が選ばれていない決まりは使わない） */

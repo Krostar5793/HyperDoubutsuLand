@@ -742,6 +742,15 @@ function typeSealOf(s, f, skill) {
 function damageTakenOf(s, f) {
   return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
 }
+function shieldRateOf(s, f) {
+  const sh = f.pattern?.shield;
+  if (!sh || sh.percent <= 0 || coresAlive(s, f).length === 0) return 1;
+  return Math.max(0, 1 - sh.percent / 100);
+}
+function coresAlive(s, f) {
+  const keys = f.pattern?.shield?.keys ?? [];
+  return s.fighters.filter((x) => keys.includes(x.key) && !x.fainted);
+}
 var shiftResist = (level, n) => n !== 0 ? stepResist(level, n) : level;
 function canChoose(s, f) {
   return !hasAilment(s, f, "paralysis") && !hasAilment(s, f, "sleep") && !hasAilment(s, f, "confusion") && !hasAilment(s, f, "charm");
@@ -1655,7 +1664,17 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
     restoreHp(s, target, amount, log, {}, random);
   }
   if (skill.category === "attack") {
-    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
+    const shield = shieldRateOf(s, target);
+    if (shield === 0) {
+      log.push(`${target.name} は核に守られていて、ダメージを受けない！`);
+      log.fx({ kind: "resist", target: target.key });
+      return;
+    }
+    if (shield < 1) {
+      log.push(`${target.name} は核に守られている！`);
+      log.fx({ kind: "shielded", target: target.key });
+    }
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
@@ -1947,9 +1966,17 @@ function restoreHp(s, f, amount, log, opts = {}, random = Math.random) {
   log.fx({ kind: "heal", target: f.key, amount: healed, hp: f.hp, ...opts.absorb ? { absorb: true } : {} });
 }
 function faint(s, f, log, random = Math.random) {
+  const guarded = s.fighters.filter((x) => !x.fainted && x.pattern?.shield?.keys.includes(f.key) && coresAlive(s, x).length === 1);
   f.fainted = true;
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
+  const announceBreak = () => {
+    for (const x of guarded) {
+      if (x.fainted || coresAlive(s, x).length > 0) continue;
+      log.push(`${x.name} を守っていた力が消えた！`);
+      log.fx({ kind: "shield_break", target: x.key });
+    }
+  };
   const auto = ailmentsOf(s, f, "auto_revive")[0];
   if (auto) {
     const ok = random() * 100 < (auto.def.chance ?? 100);
@@ -1962,6 +1989,7 @@ function faint(s, f, log, random = Math.random) {
     }
     log.push(`${auto.def.name}の力は届かなかった…`);
   }
+  announceBreak();
   bringReserve(s, log, f.side);
 }
 function fallenOf(s, side) {
@@ -2062,7 +2090,9 @@ function healAmount(s, actor, skill) {
   return skillStatValue(actor, skill) * (modifiedPower(actor.skillMods, skill) / 100) * damageRateOf(s);
 }
 function estimateDamage(s, actor, target, skill) {
-  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
+  const shield = shieldRateOf(s, target);
+  if (shield === 0) return 0;
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
   base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill, actor);
@@ -3139,7 +3169,9 @@ function toBossPattern(p) {
       ["atk", "def", "int", "spd"].flatMap((k) => ph.stats?.[k] ? [[k, Math.min(1e3, Math.max(-90, Number(ph.stats[k])))]] : [])
     )
   })).sort((a, b) => b.hpPercent - a.hpPercent);
-  return p.smart || rules.length || phases.length ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {} } : null;
+  const slots = [...new Set((p.shield?.slots ?? []).map(Number).filter((n) => n >= 1 && n <= 4))];
+  const shield = p.shield && slots.length && Number(p.shield.percent) > 0 ? { percent: Math.min(100, Number(p.shield.percent)), keys: slots.map((n) => `boss${n}`) } : null;
+  return p.smart || rules.length || phases.length || shield ? { smart: !!p.smart, rules, ...phases.length ? { phases } : {}, ...shield ? { shield } : {} } : null;
 }
 function toBossRules(list) {
   return list.flatMap((r) => {

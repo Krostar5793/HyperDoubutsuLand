@@ -95,7 +95,9 @@ export type AreaBossPhase = {
   heal_percent?: number | null;
   stats?: Partial<Record<"atk" | "def" | "int" | "spd", number>> | null;
 };
-export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[] };
+/** 核の守り（slots: 核になるボスの枠。エリアエディタのボスの並び順 1〜4） */
+export type AreaBossShield = { percent: number; slots: number[] };
+export type AreaBossPattern = { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null };
 
 export type AreaBoss = {
   slot: number;

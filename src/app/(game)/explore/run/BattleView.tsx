@@ -7,7 +7,7 @@ import { SlotMachine } from "@/components/battle/SlotMachine";
 import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
-import { autoCommand, canChoose, fallenOf, hasAilment, healAtFoes, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
+import { autoCommand, canChoose, coresAlive, fallenOf, hasAilment, healAtFoes, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
 import { recruitProbability } from "@/lib/game/recruit";
 import type { RankTable } from "@/lib/game/ranks";
 import type { ScreenLayout } from "@/lib/ui/types";
@@ -649,6 +649,7 @@ export function BattleView({
           f={e}
           fx={fx[e.key]}
           note={recruitNote(e)}
+          shield={e.pattern?.shield?.percent ? coresAlive(view, e).length : 0}
           selectable={(targetStep?.side === "enemy" || targetStep?.side === "any") && !e.fainted}
           onClick={() => targetStep && choose(targetStep.make(e.key))}
         />

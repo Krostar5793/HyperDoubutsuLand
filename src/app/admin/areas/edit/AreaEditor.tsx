@@ -2,6 +2,7 @@
 
 import { NumberInput } from "@/components/NumberInput";
 import { useRouter } from "next/navigation";
+import type { AreaBossPattern } from "@/lib/game/explore";
 import { BossLinesEditor } from "./BossLinesEditor";
 import { BossPatternEditor } from "./BossPatternEditor";
 import { ChoiceEventsEditor, choiceProblems } from "./ChoiceEventsEditor";
@@ -642,7 +643,7 @@ export function AreaEditor({
                       </select>
                       <div className="flex items-center gap-1">
                         Lv {num(b.level, (v) => set({ level: Math.max(1, Math.min(99, v)) }), "w-16", 1)}
-                        <button onClick={() => edit((d) => ({ ...d, bosses: d.bosses.filter((_, j) => j !== i) }))} className="ml-2 text-red-600 underline">
+                        <button onClick={() => edit((d) => ({ ...d, bosses: removeBoss(d.bosses, i) }))} className="ml-2 text-red-600 underline">
                           削除
                         </button>
                       </div>
@@ -706,7 +707,12 @@ export function AreaEditor({
                         )}
                       </div>
                       <BossLinesEditor lines={b.lines ?? []} onChange={(lines) => set({ lines })} />
-                      <BossPatternEditor pattern={b.pattern} skills={skills} onChange={(pattern) => set({ pattern })} />
+                      <BossPatternEditor
+                        pattern={b.pattern}
+                        skills={skills}
+                        others={data.bosses.flatMap((o, j) => (j === i ? [] : [{ slot: j + 1, name: speciesById.get(o.species_id)?.name ?? "?" }]))}
+                        onChange={(pattern) => set({ pattern })}
+                      />
                     </div>
                   </div>
                 );
@@ -771,4 +777,17 @@ function ChallengeSettings({ areaId, turns, onChange }: { areaId: number; turns:
       </div>
     </div>
   );
+}
+
+/** ボスを外す。核の守りで選んでいる枠も、並びが詰まるのに合わせて直す（外したボスは核から外す） */
+function removeBoss<B extends { pattern?: AreaBossPattern | null }>(bosses: B[], i: number): B[] {
+  const removed = i + 1;
+  return bosses
+    .filter((_, j) => j !== i)
+    .map((b) => {
+      const sh = b.pattern?.shield;
+      if (!sh) return b;
+      const slots = sh.slots.filter((n) => n !== removed).map((n) => (n > removed ? n - 1 : n));
+      return { ...b, pattern: { ...b.pattern, shield: { ...sh, slots } } };
+    });
 }

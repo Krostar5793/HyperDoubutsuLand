@@ -2321,3 +2321,38 @@ describe("ボスのフェーズ移行", () => {
     expect(st.log[0].join()).not.toContain("第二形態");
   });
 });
+
+describe("核の守り", () => {
+  const make = (percent: number) => {
+    const st = createBattle({
+      allies: [ally(1, { stats: stats({ atk: 200, spd: 99 }) })],
+      enemies: [enemy(1, { isBoss: true, stats: stats({ hp: 900, def: 1 }) }), enemy(2, { stats: stats({ hp: 50, def: 1 }) })],
+      skills: [],
+      statusEffects: effects,
+      boss: true,
+    });
+    st.fighters.find((f) => f.key === "e1")!.pattern = { rules: [], shield: { percent, keys: ["e2"] } };
+    return st;
+  };
+  const hpOf = (st: ReturnType<typeof make>, k: string) => st.fighters.find((f) => f.key === k)!.hp;
+
+  it("核が残っている間はダメージが減り、100 % なら効かない", () => {
+    const half = runTurn(make(50), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    const none = runTurn(make(0), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(900 - hpOf(half, "e1")).toBeLessThan((900 - hpOf(none, "e1")) * 0.6);
+    expect(half.log[0].join()).toContain("核に守られている");
+    const full = runTurn(make(100), [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(hpOf(full, "e1")).toBe(900);
+    expect(full.log[0].join()).toContain("ダメージを受けない");
+  });
+
+  it("核を倒すと守りが消え、オートは核を先に狙う", () => {
+    let st = make(100);
+    expect((autoCommand(st, st.fighters.find((f) => f.key === "a1")!) as { target?: string })?.target).toBe("e2");
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e2" }], mid);
+    expect(st.fighters.find((f) => f.key === "e2")!.fainted).toBe(true);
+    expect(st.log[0].join()).toContain("守っていた力が消えた");
+    st = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(hpOf(st, "e1")).toBeLessThan(900);
+  });
+});

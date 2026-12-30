@@ -17,6 +17,7 @@ export function FighterCard({
   fx,
   spotlight,
   note,
+  shield,
 }: {
   f: Fighter;
   active?: boolean;
@@ -27,6 +28,8 @@ export function FighterCard({
   spotlight?: boolean;
   /** カードの右下に小さく出す文字（仲間になる確率など） */
   note?: string;
+  /** 核に守られている（残っている核の数） */
+  shield?: number;
 }) {
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
@@ -72,6 +75,15 @@ export function FighterCard({
         <span className="pointer-events-none absolute bottom-1 right-1 z-10 rounded bg-neutral-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
           {note}
         </span>
+      )}
+      {!!shield && !f.fainted && (
+        // 核に守られている: 青い膜と、残りの核の数
+        <>
+          <span className="pointer-events-none absolute inset-0 z-10 rounded-lg shadow-[inset_0_0_18px_4px_rgba(56,189,248,0.6)] ring-2 ring-inset ring-sky-400" />
+          <span className="pointer-events-none absolute bottom-6 left-1 z-10 rounded bg-sky-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
+            🛡 核に守られている（あと {shield} 体）
+          </span>
+        </>
       )}
       {f.charging && !f.fainted && (
         // ボスが力を溜めている（次の行動で特技を放つ）

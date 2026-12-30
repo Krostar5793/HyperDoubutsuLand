@@ -1,7 +1,7 @@
 "use client";
 
 import { NumberInput } from "@/components/NumberInput";
-import type { AreaBossPattern, AreaBossPhase, AreaBossRule } from "@/lib/game/explore";
+import type { AreaBossPattern, AreaBossPhase, AreaBossRule, AreaBossShield } from "@/lib/game/explore";
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
 const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || min)));
@@ -21,18 +21,22 @@ const STATS = [
 export function BossPatternEditor({
   pattern,
   skills,
+  others,
   onChange,
 }: {
   pattern: AreaBossPattern | null | undefined;
   skills: SkillOpt[];
+  /** ほかのボス（核に選べる。slot は並び順 1〜4） */
+  others: { slot: number; name: string }[];
   onChange: (p: AreaBossPattern | null) => void;
 }) {
   const rules = pattern?.rules ?? [];
   const phases = pattern?.phases ?? [];
   const smart = !!pattern?.smart;
-  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[] }) => {
-    const p = { smart, rules, phases, ...next };
-    onChange(p.smart || p.rules.length || p.phases.length ? p : null);
+  const shield = pattern?.shield ?? null;
+  const save = (next: { smart?: boolean; rules?: AreaBossRule[]; phases?: AreaBossPhase[]; shield?: AreaBossShield | null }) => {
+    const p = { smart, rules, phases, shield, ...next };
+    onChange(p.smart || p.rules.length || p.phases.length || p.shield ? p : null);
   };
   const updatePhase = (i: number, patch: Partial<AreaBossPhase>) => save({ phases: phases.map((x, j) => (i === j ? { ...x, ...patch } : x)) });
   const active = skills.filter((k) => !k.passive);
@@ -44,6 +48,43 @@ export function BossPatternEditor({
         ふだんは考えて動く（弱点や回復を見て特技を選ぶ。外すとランダム）
       </label>
       <RulesEditor rules={rules} skills={skills} onChange={(r) => save({ rules: r })} />
+
+      <div className="pt-2 font-semibold">核の守り</div>
+      {others.length === 0 ? (
+        <p className="opacity-60">ボスを 2 体以上にすると、ほかのボスを「核」にできます（核が残っている間、このボスへのダメージが減る）。</p>
+      ) : (
+        <>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={!!shield} onChange={(e) => save({ shield: e.target.checked ? { percent: 100, slots: [] } : null })} />
+            核に守られる
+          </label>
+          {shield && (
+            <div className="space-y-1 pl-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>核:</span>
+                {others.map((o) => (
+                  <label key={o.slot} className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={shield.slots.includes(o.slot)}
+                      onChange={(e) =>
+                        save({ shield: { ...shield, slots: e.target.checked ? [...shield.slots, o.slot].sort() : shield.slots.filter((x) => x !== o.slot) } })
+                      }
+                    />
+                    {o.slot}. {o.name}
+                  </label>
+                ))}
+              </div>
+              <div className="flex items-center gap-1">
+                核が 1 体でも残っている間、受けるダメージを
+                <NumberInput min={1} max={100} value={shield.percent} onChange={(e) => save({ shield: { ...shield, percent: int(e.target.value, 1, 100) } })} className={`${box} w-14`} />
+                % 減らす（100 なら効かない）
+              </div>
+              {shield.slots.length === 0 && <p className="text-red-600">核にするボスを選んでください（選ばないと守られません）</p>}
+            </div>
+          )}
+        </>
+      )}
 
       <div className="pt-2 font-semibold">フェーズ移行</div>
       {phases.map((ph, i) => (

@@ -267,6 +267,19 @@ export function damageTakenOf(s: Pick<BattleState, "statusEffects">, f: Pick<Fig
   return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
 }
 
+/** 核の守りで受けるダメージの倍率（守られていなければ 1。100 % なら 0） */
+export function shieldRateOf(s: Pick<BattleState, "fighters">, f: Pick<Fighter, "pattern">): number {
+  const sh = f.pattern?.shield;
+  if (!sh || sh.percent <= 0 || coresAlive(s, f).length === 0) return 1;
+  return Math.max(0, 1 - sh.percent / 100);
+}
+
+/** 守ってくれている核のうち、まだ倒れていないもの */
+export function coresAlive(s: Pick<BattleState, "fighters">, f: Pick<Fighter, "pattern">) {
+  const keys = f.pattern?.shield?.keys ?? [];
+  return s.fighters.filter((x) => keys.includes(x.key) && !x.fainted);
+}
+
 /** 耐性を n 段階ずらす（正: 耐性アップで上がる / 負: 耐性低下で下がる） */
 const shiftResist = (level: ResistanceLevelCode, n: number): ResistanceLevelCode => (n !== 0 ? stepResist(level, n) : level);
 
@@ -645,7 +658,12 @@ export type BossPhase = {
   healPercent?: number;
   stats?: Partial<Record<DownStat, number>>;
 };
-export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[] };
+/**
+ * 核の守り: keys の仲間（核）がだれか 1 体でも倒れずに残っている間、受ける攻撃のダメージを percent % 減らす（100 なら効かない）。
+ * 核が全員倒れると守りは消える（核が生き返ると、また守られる）
+ */
+export type BossShield = { percent: number; keys: string[] };
+export type BossPattern = { smart?: boolean; rules: BossRule[]; phases?: BossPhase[]; shield?: BossShield | null };
 
 export type BossLine = { key: string; trigger: "start" | "hp" | "won" | "lost"; hpPercent: number | null; text: string; done?: boolean };
 
@@ -682,6 +700,10 @@ export type BattleEffect =
   | { kind: "faint"; target: string }
   /** ボスのフェーズ移行（name: 見出し） */
   | { kind: "phase"; target: string; name: string }
+  /** 核に守られて、ダメージが減った */
+  | { kind: "shielded"; target: string }
+  /** 核が全員倒れて、守りが消えた */
+  | { kind: "shield_break"; target: string }
   /** 溜め始めた（name: 溜めている特技）・放った（null） */
   | { kind: "charge"; target: string; name: string | null }
   /** 生き返った（hp: 生き返ったあとの HP） */
@@ -1847,8 +1869,19 @@ function applySkillTo(
   }
 
   if (skill.category === "attack") {
+    // 核の守り: 核が残っている間はダメージが減る（100 % なら効かない）
+    const shield = shieldRateOf(s, target);
+    if (shield === 0) {
+      log.push(`${target.name} は核に守られていて、ダメージを受けない！`);
+      log.fx({ kind: "resist", target: target.key });
+      return;
+    }
+    if (shield < 1) {
+      log.push(`${target.name} は核に守られている！`);
+      log.fx({ kind: "shielded", target: target.key });
+    }
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
@@ -2251,9 +2284,18 @@ function restoreHp(
 
 /** 倒れる。倒れても場には残す（画面では暗くして見せる）。スタンバイが代わりに入ったときに場から外す（bringReserve） */
 function faint(s: BattleState, f: Fighter, log: Recorder, random: () => number = Math.random) {
+  // この核が倒れると守りが消える仲間（自動蘇生で起き上がったら、守りは消えない）
+  const guarded = s.fighters.filter((x) => !x.fainted && x.pattern?.shield?.keys.includes(f.key) && coresAlive(s, x).length === 1);
   f.fainted = true;
   log.push(`${f.name} は倒れた！`);
   log.fx({ kind: "faint", target: f.key });
+  const announceBreak = () => {
+    for (const x of guarded) {
+      if (x.fainted || coresAlive(s, x).length > 0) continue;
+      log.push(`${x.name} を守っていた力が消えた！`);
+      log.fx({ kind: "shield_break", target: x.key });
+    }
+  };
   // 自動蘇生: その場で確率で生き返る（スタンバイと入れ替わる前に）
   const auto = ailmentsOf(s, f, "auto_revive")[0];
   if (auto) {
@@ -2267,6 +2309,7 @@ function faint(s: BattleState, f: Fighter, log: Recorder, random: () => number =
     }
     log.push(`${auto.def.name}の力は届かなかった…`);
   }
+  announceBreak();
   bringReserve(s, log, f.side);
 }
 
@@ -2412,7 +2455,9 @@ function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
 
 /** ダメージの目安（揺れ・会心なし） */
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
-  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * statusRateOf(actor, target, skill);
+  const shield = shieldRateOf(s, target);
+  if (shield === 0) return 0;
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
   base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）
