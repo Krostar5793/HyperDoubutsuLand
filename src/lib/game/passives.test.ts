@@ -285,6 +285,29 @@ describe("特技のタイプへの耐性（パッシブ・装備）", () => {
   });
 });
 
+describe("耐性の指定: 対象が空ならすべて", () => {
+  it("属性・状態異常・タイプのすべてを指定にできる。個別の指定と重なったら強いほう", () => {
+    const el = applyPassiveResist(
+      { "1": "weak", "2": "normal", "3": "reflect" },
+      [row({ effect_type: "element_resist", element_id: null, level: "resist" }), row({ effect_type: "element_resist", element_id: 2, level: "immune" })],
+      "element_resist",
+      [1, 2, 3],
+    );
+    expect(el).toEqual({ "1": "resist", "2": "immune", "3": "resist" });
+    const st = applyPassiveResist({}, [row({ effect_type: "status_resist", status_effect_id: null, level: "immune" })], "status_resist", [10, 11]);
+    expect(st).toEqual({ "10": "immune", "11": "immune" });
+    // すべてを指定してから段階を足す
+    const ty = applyPassiveResist(
+      {},
+      [row({ effect_type: "type_resist", skill_type_id: null, level: "resist" }), row({ effect_type: "type_resist_step", skill_type_id: 1, value: 1 })],
+      "type_resist",
+      [1, 2],
+    );
+    expect(ty).toEqual({ "1": "adapt", "2": "resist" });
+    expect(describePassive(row({ effect_type: "element_resist", element_id: null, level: "resist" }))).toContain("すべての属性");
+  });
+});
+
 describe("属性・特技のタイプへの耐性（段階）", () => {
   it("属性: 指定を反映してから段階を足す。空ならすべての属性", () => {
     const r = applyPassiveResist(

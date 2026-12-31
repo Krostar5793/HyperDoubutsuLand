@@ -77,6 +77,7 @@ function MonsterDetailContent() {
         statusBase,
         unit.passives.filter((p) => p.effect_type !== "status_resist_step"),
         "status_resist",
+        (statusEffects ?? []).map((e) => e.id),
       );
       const resist = {
         elements: (() => {

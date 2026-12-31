@@ -264,13 +264,15 @@ export function PassiveEffectsEditor({
             {(p.effect_type === "element_resist" || p.effect_type === "status_resist") && (
               <>
                 {p.effect_type === "element_resist" ? (
-                  <select value={p.element_id ?? ""} onChange={(e) => update(i, { ...p, element_id: Number(e.target.value) })} className={box}>
+                  <select value={p.element_id ?? ""} onChange={(e) => update(i, { ...p, element_id: e.target.value ? Number(e.target.value) : null })} className={box}>
+                    <option value="">すべての属性</option>
                     {elements.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}属性</option>
                     ))}
                   </select>
                 ) : (
-                  <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: Number(e.target.value) })} className={box}>
+                  <select value={p.status_effect_id ?? ""} onChange={(e) => update(i, { ...p, status_effect_id: e.target.value ? Number(e.target.value) : null })} className={box}>
+                    <option value="">すべての状態異常</option>
                     {resistable(statusEffects).map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
@@ -284,7 +286,7 @@ export function PassiveEffectsEditor({
                       <option key={l.code} value={l.code}>{l.name}</option>
                     ))}
                 </select>
-                <span className="text-xs opacity-60">にする（種族の耐性より優先）</span>
+                <span className="text-xs opacity-60">にする（種族の耐性より優先。「すべて」と個別の指定が重なったら強いほう）</span>
               </>
             )}
 
@@ -312,7 +314,8 @@ export function PassiveEffectsEditor({
                 {skillTypes.length === 0 ? (
                   <span className="text-xs text-red-600">特技のタイプがまだありません（「特技のタイプ」タブで作れます）</span>
                 ) : (
-                  <select value={p.skill_type_id ?? ""} onChange={(e) => update(i, { ...p, skill_type_id: Number(e.target.value) })} className={box}>
+                  <select value={p.skill_type_id ?? ""} onChange={(e) => update(i, { ...p, skill_type_id: e.target.value ? Number(e.target.value) : null })} className={box}>
+                    <option value="">すべてのタイプ</option>
                     {skillTypes.map((t) => (
                       <option key={t.id} value={t.id}>{t.name}</option>
                     ))}

@@ -253,19 +253,23 @@ export function applyPassiveResist(
   return Object.fromEntries(Object.entries(resolvePassiveResist(base, passives, kind, allIds)).map(([id, r]) => [id, r.level]));
 }
 
-/** 指定だけを重ねる（強い方を使う） */
+/** 指定だけを重ねる（強い方を使う。対象の id が空なら allIds のすべて） */
 export function applyResistOverrides(
   base: Record<string, ResistanceLevelCode>,
   passives: PassiveRow[],
   kind: ResistKind,
+  allIds: number[] = [],
 ): Record<string, ResistanceLevelCode> {
   const overrides: Record<string, ResistanceLevelCode> = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(idOf(p, kind));
+    const target = idOf(p, kind);
     const level = p.level as ResistanceLevelCode;
-    const cur = overrides[id];
-    if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+    for (const x of target != null ? [target] : allIds) {
+      const id = String(x);
+      const cur = overrides[id];
+      if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+    }
   }
   return { ...base, ...overrides };
 }
@@ -285,7 +289,7 @@ export function resolvePassiveResist(
   kind: ResistKind,
   allIds: number[] = [],
 ): Record<string, { level: ResistanceLevelCode; over: number }> {
-  const set = applyResistOverrides(base, passives, kind);
+  const set = applyResistOverrides(base, passives, kind, allIds);
   const total = new Map<string, number>();
   for (const p of passives) {
     if (p.effect_type !== STEP_OF[kind] || num(p.value) === 0) continue;
@@ -633,11 +637,11 @@ export function describePassive(
     case "stat":
       return `${STAT_NAMES[p.stat ?? ""] ?? p.stat} ${sign(v)}${p.mode === "percent" ? "%" : ""}`;
     case "element_resist":
-      return `${names.elements?.[p.element_id ?? ""] ?? "？"}属性に「${level(p.level)}」`;
+      return `${p.element_id != null ? `${names.elements?.[p.element_id] ?? "？"}属性` : "すべての属性"}に「${level(p.level)}」`;
     case "status_resist":
-      return `${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}に「${level(p.level)}」`;
+      return `${p.status_effect_id != null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}に「${level(p.level)}」`;
     case "type_resist":
-      return `${names.skillTypes?.[p.skill_type_id ?? ""] ?? "？"}タイプに「${level(p.level)}」`;
+      return `${p.skill_type_id != null ? `${names.skillTypes?.[p.skill_type_id] ?? "？"}タイプ` : "すべてのタイプ"}に「${level(p.level)}」`;
     case "status_resist_step":
       return `${p.status_effect_id !== null ? (names.statusEffects?.[p.status_effect_id] ?? "？") : "すべての状態異常"}への耐性 ${sign(Math.trunc(v))}段階`;
     case "element_resist_step":

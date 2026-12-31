@@ -108,20 +108,23 @@ var STEP_OF = {
   type_resist: "type_resist_step"
 };
 var idOf = (p, kind) => kind === "element_resist" ? p.element_id : kind === "type_resist" ? p.skill_type_id ?? null : p.status_effect_id;
-function applyResistOverrides(base, passives, kind) {
+function applyResistOverrides(base, passives, kind, allIds = []) {
   const overrides = {};
   for (const p of passives) {
     if (p.effect_type !== kind || !p.level) continue;
-    const id = String(idOf(p, kind));
+    const target = idOf(p, kind);
     const level = p.level;
-    const cur = overrides[id];
-    if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+    for (const x of target != null ? [target] : allIds) {
+      const id = String(x);
+      const cur = overrides[id];
+      if (!cur || STRENGTH.indexOf(level) > STRENGTH.indexOf(cur)) overrides[id] = level;
+    }
   }
   return { ...base, ...overrides };
 }
 var LADDER = ["weak", "normal", "resist", "adapt", "immune"];
 function resolvePassiveResist(base, passives, kind, allIds = []) {
-  const set = applyResistOverrides(base, passives, kind);
+  const set = applyResistOverrides(base, passives, kind, allIds);
   const total = /* @__PURE__ */ new Map();
   for (const p of passives) {
     if (p.effect_type !== STEP_OF[kind] || num(p.value) === 0) continue;
