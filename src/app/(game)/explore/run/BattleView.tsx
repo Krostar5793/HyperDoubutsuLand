@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { LineupPanel } from "@/components/battle/LineupPanel";
 import { SlotMachine } from "@/components/battle/SlotMachine";
-import { AllyRow, BattleLogList, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
+import { AllyRow, BattleLogList, BossStatusBar, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
 import { autoCommand, canChoose, coresAlive, fallenOf, hasAilment, healAtFoes, typeSealOf, barrierText, startLines, TACTICS, type Tactic, fieldOf, fieldOrder, FIGHT, previewLineup, hitRange, itemTargetSide, mpCostOf, reservesOf, type BattleEffect, type BattleState, type Command, type Fighter, type ItemEffect, type LineupCell, type SkillDef } from "@/lib/game/battle";
@@ -642,6 +642,13 @@ export function BattleView({
     <>
     {challengeBar}
     {barrierBar}
+    <BossStatusBar
+      bosses={viewEnemies.map((e) => ({
+        f: e,
+        shield: e.pattern?.shield?.percent ? coresAlive(view, e).length : 0,
+        limit: e.pattern?.limit ? e.pattern.limit.turns - view.turn + 1 : null,
+      }))}
+    />
     <EnemyRow enemies={viewEnemies}>
       {(e) => (
         <FighterCard

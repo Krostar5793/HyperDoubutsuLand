@@ -37,17 +37,6 @@ export function FighterCard({
   const { battle } = useCardLayouts();
   // サイズ 2 以上は、枠（カード）いくつぶんかの幅に伸ばす（並びの間隔 gap-2 = 8px 込み）
   const stretch = (Math.max(1, f.size ?? 1) - 1) * (cardSize(battle).width + 8);
-  // 怒り: 怒った回数と、まだ怒れるうちでいちばん近い怒りまでの回数
-  const rages = f.pattern?.rages ?? [];
-  const rage = rages.length
-    ? {
-        times: (f.rageTimes ?? []).reduce((n, x) => n + (x ?? 0), 0),
-        left: Math.min(
-          ...rages.map((r, i) => (r.max && (f.rageTimes?.[i] ?? 0) >= r.max ? Infinity : Math.max(1, r.count) - (f.rageHits?.[i] ?? 0))),
-        ),
-      }
-    : null;
-  if (rage && !Number.isFinite(rage.left)) rage.left = 0;
   return (
     <div data-fighter={f.key} className={`relative rounded-lg ${fx?.acting ? "fx-act" : ""}`}>
       <div key={fx?.shakeId ?? 0} className={fx?.shakeId ? "fx-shake" : ""}>
@@ -94,27 +83,9 @@ export function FighterCard({
         // 核に守られている: 青い膜
         <span className="pointer-events-none absolute inset-0 z-10 rounded-lg shadow-[inset_0_0_18px_4px_rgba(56,189,248,0.6)] ring-2 ring-inset ring-sky-400" />
       )}
-      {!f.fainted && (!!shield || !!f.charging || limit != null || !!rage) && (
-        // ボスの状態（下から: 溜め・核の守り・ターン制限）
-        <div className="pointer-events-none absolute bottom-1 left-1 z-10 flex flex-col-reverse items-start gap-0.5 text-[10px] font-bold text-white">
-          {f.charging && (
-            <span title={`${f.charging.name} を溜めている`} className="animate-pulse rounded bg-red-600/90 px-1.5 py-0.5 shadow">
-              ⚡溜め: {f.charging.name}
-            </span>
-          )}
-          {rage && (
-            <span title="決まった攻撃を受けると怒る" className={`rounded px-1.5 py-0.5 shadow ${rage.left <= 1 ? "animate-pulse bg-red-700/90" : "bg-rose-600/90"}`}>
-              💢{rage.times > 0 ? ` 怒り×${rage.times}` : ""}
-              {rage.left > 0 ? `（あと ${rage.left} 回で怒る）` : ""}
-            </span>
-          )}
-          {!!shield && <span className="rounded bg-sky-600/90 px-1.5 py-0.5 shadow">🛡 核に守られている（あと {shield} 体）</span>}
-          {limit != null && (
-            <span className={`rounded px-1.5 py-0.5 shadow ${limit <= 1 ? "animate-pulse bg-red-700/90" : "bg-amber-600/90"}`}>
-              {limit > 0 ? `⏳ あと ${limit} ターン` : "⏳ 時間切れ"}
-            </span>
-          )}
-        </div>
+      {!f.fainted && (!!f.charging || (limit != null && limit <= 1)) && (
+        // 溜め・ターン制限の残りわずか: カードの枠を赤く光らせる（中身はカードの上の「ボスの状態」に出す）
+        <span className="pointer-events-none absolute inset-0 z-10 animate-pulse rounded-lg ring-2 ring-inset ring-red-500" />
       )}
       {spotlight && (
         // セリフを話している: 枠を光らせる（並びの横スクロールで切れないよう、カードの内側に描く）
@@ -177,4 +148,47 @@ export function EnemyRow({ enemies, children }: { enemies: Fighter[]; children: 
 export function AllyRow({ allies, children }: { allies: Fighter[]; children: (f: Fighter) => React.ReactNode }) {
   // いつも横一列（入りきらなければ横にスクロール）
   return <div className="flex flex-nowrap gap-2 overflow-x-auto [&>*]:shrink-0">{allies.map(children)}</div>;
+}
+
+/** ボスの怒り: 怒った回数と、まだ怒れるうちでいちばん近い怒りまでの回数（怒りがなければ null） */
+export function rageOf(f: Fighter): { times: number; left: number } | null {
+  const rages = f.pattern?.rages ?? [];
+  if (!rages.length) return null;
+  const left = Math.min(
+    ...rages.map((r, i) => (r.max && (f.rageTimes?.[i] ?? 0) >= r.max ? Infinity : Math.max(1, r.count) - (f.rageHits?.[i] ?? 0))),
+  );
+  return { times: (f.rageTimes ?? []).reduce((n, x) => n + (x ?? 0), 0), left: Number.isFinite(left) ? left : 0 };
+}
+
+/**
+ * ボスの状態（溜め・怒り・核の守り・ターン制限）。カードの中だと状態異常などと重なるので、敵の並びの上に帯で出す。
+ * shield: 残っている核の数 / limit: ターン制限の残り（null ならなし）
+ */
+export function BossStatusBar({ bosses }: { bosses: { f: Fighter; shield: number; limit: number | null }[] }) {
+  const rows = bosses
+    .filter(({ f }) => !f.fainted)
+    .map(({ f, shield, limit }) => ({ f, shield, limit, rage: rageOf(f) }))
+    .filter(({ f, shield, limit, rage }) => f.charging || shield || limit != null || rage);
+  if (rows.length === 0) return null;
+  const chip = "rounded px-1.5 py-0.5 text-white shadow";
+  return (
+    <div className="mb-2 space-y-1 text-xs font-bold">
+      {rows.map(({ f, shield, limit, rage }) => (
+        <div key={f.key} className="flex flex-wrap items-center gap-1 rounded-lg border border-red-400/60 bg-red-50 px-2 py-1 text-red-950 dark:bg-red-950/70 dark:text-red-100">
+          <span className="mr-1">{f.name}</span>
+          {f.charging && <span className={`${chip} animate-pulse bg-red-600`}>⚡溜め: {f.charging.name}</span>}
+          {rage && (
+            <span title="決まった攻撃を受けると怒る" className={`${chip} ${rage.left === 1 ? "animate-pulse bg-red-700" : "bg-rose-600"}`}>
+              💢{rage.times > 0 ? ` 怒り×${rage.times}` : " 怒り"}
+              {rage.left > 0 ? `（あと ${rage.left} 回で怒る）` : "（もう怒らない）"}
+            </span>
+          )}
+          {!!shield && <span className={`${chip} bg-sky-600`}>🛡 核に守られている（あと {shield} 体）</span>}
+          {limit != null && (
+            <span className={`${chip} ${limit <= 1 ? "animate-pulse bg-red-700" : "bg-amber-600"}`}>{limit > 0 ? `⏳ あと ${limit} ターン` : "⏳ 時間切れ"}</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
