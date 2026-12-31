@@ -5,6 +5,8 @@ import type { AreaBossLimit, AreaBossPattern, AreaBossPhase, AreaBossRage, AreaB
 
 const box = "rounded border border-black/20 bg-white px-1 py-0.5 dark:border-white/20 dark:bg-neutral-900";
 const int = (v: string, min: number, max: number) => Math.min(max, Math.max(min, Math.trunc(Number(v) || min)));
+/** ステータスの %（空欄・0 は 0。int だと 0 が下限の -90 になってしまう） */
+const pct = (v: string) => Math.min(1000, Math.max(-90, Math.trunc(Number(v) || 0)));
 
 /**
  * ボスの行動の決まり。上から順に見て、最初に当てはまったものでそのターンの行動を決める。
@@ -196,7 +198,7 @@ export function BossPatternEditor({
                   min={-90}
                   max={1000}
                   value={r.stats?.[k] ?? 0}
-                  onChange={(e) => updateRage(i, { stats: { ...r.stats, [k]: int(e.target.value, -90, 1000) } })}
+                  onChange={(e) => updateRage(i, { stats: { ...r.stats, [k]: pct(e.target.value) } })}
                   className={`${box} w-14`}
                 />
               </span>
@@ -247,7 +249,7 @@ export function BossPatternEditor({
                   min={-90}
                   max={1000}
                   value={ph.stats?.[k] ?? 0}
-                  onChange={(e) => updatePhase(i, { stats: { ...ph.stats, [k]: int(e.target.value, -90, 1000) } })}
+                  onChange={(e) => updatePhase(i, { stats: { ...ph.stats, [k]: pct(e.target.value) } })}
                   className={`${box} w-14`}
                 />
               </span>
