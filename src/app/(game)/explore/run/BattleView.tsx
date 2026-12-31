@@ -641,14 +641,6 @@ export function BattleView({
   const enemiesPanel = (
     <>
     {challengeBar}
-    {barrierBar}
-    <BossStatusBar
-      bosses={viewEnemies.map((e) => ({
-        f: e,
-        shield: e.pattern?.shield?.percent ? coresAlive(view, e).length : 0,
-        limit: e.pattern?.limit ? e.pattern.limit.turns - view.turn + 1 : null,
-      }))}
-    />
     <EnemyRow enemies={viewEnemies}>
       {(e) => (
         <FighterCard
@@ -952,7 +944,22 @@ export function BattleView({
           layout={layout}
           widgets={{
             battle_enemies: enemiesPanel,
-            battle_log: <BattleLogList log={state.log} endRef={logEnd} />,
+            battle_log: (
+              <>
+                {/* 結界・ボスの状態: 敵の枠に入れると敵のカードが押し出されるので、ログの上に固定して出す（ログをスクロールしても見える） */}
+                <div className="sticky -top-2 z-10 -mt-2 bg-[var(--stage-bg)] pb-1 pt-2 empty:hidden">
+                  {barrierBar}
+                  <BossStatusBar
+                    bosses={viewEnemies.map((e) => ({
+                      f: e,
+                      shield: e.pattern?.shield?.percent ? coresAlive(view, e).length : 0,
+                      limit: e.pattern?.limit ? e.pattern.limit.turns - view.turn + 1 : null,
+                    }))}
+                  />
+                </div>
+                <BattleLogList log={state.log} endRef={logEnd} />
+              </>
+            ),
             battle_allies: alliesPanel,
             battle_commands: commandsPanel,
             battle_result: result,
