@@ -26,7 +26,7 @@ function DexContent() {
       supabase.from("Elements").select("id, name").order("id"),
       supabase.from("Status_Effects").select("id, name").eq("has_resist", true).order("id"),
       supabase.from("Skill_Types").select("id, name").order("sort_order"),
-      supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate"),
+      supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate, sort_order").order("sort_order").order("code"),
       loadSizeRules(supabase),
       loadPassiveNames(supabase),
       supabase.from("Fusion_Recipes").select("id, parent_a_species_id, parent_b_species_id, child_species_id").order("id"),
@@ -166,9 +166,11 @@ function DexContent() {
         },
       };
     });
-    return { entries, names };
+    // ランクの絞り込みは、管理画面「ランク」の並び順で
+    const rankOrder = (ranks.data ?? []).map((r) => r.code);
+    return { entries, names, rankOrder };
   });
-  return <Loaded state={state}>{(d) => <DexBook entries={d.entries} names={d.names} />}</Loaded>;
+  return <Loaded state={state}>{(d) => <DexBook entries={d.entries} names={d.names} rankOrder={d.rankOrder} />}</Loaded>;
 }
 
 export default function DexPage() {

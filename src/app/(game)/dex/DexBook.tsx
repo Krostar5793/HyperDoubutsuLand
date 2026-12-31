@@ -155,7 +155,7 @@ const SORTS: [SortKey, string][] = [
 const statTotal = (s: Stats) => STAT_ORDER.reduce((n, k) => n + s[k], 0);
 
 /** プレイヤー用の図鑑 */
-export function DexBook({ entries, names }: { entries: DexEntry[]; names: PassiveNames }) {
+export function DexBook({ entries, names, rankOrder = [] }: { entries: DexEntry[]; names: PassiveNames; rankOrder?: string[] }) {
   const firstOwned = entries.find((e) => e.status === "owned");
   const [selected, setSelected] = useState<number | null>(firstOwned?.id ?? null);
   const [filter, setFilter] = useState<"all" | "owned" | "seen">("all");
@@ -194,7 +194,11 @@ export function DexBook({ entries, names }: { entries: DexEntry[]; names: Passiv
       ),
     [entries, names],
   );
-  const rankOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" && e.rank ? [e.rank] : [])))];
+  // ランクの並び順（管理画面の並び順。ないものは後ろ）
+  const rankPos = (r: string) => (rankOrder.includes(r) ? rankOrder.indexOf(r) : rankOrder.length);
+  const rankOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" && e.rank ? [e.rank] : [])))].sort(
+    (a, b) => rankPos(a) - rankPos(b) || a.localeCompare(b),
+  );
   const elementOptions = [...new Set(entries.flatMap((e) => (e.status === "owned" ? [e.element] : [])))];
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // 耐性の絞り込みの選択肢（耐性の並びはどの種族も同じなので、入手した最初の種族から取る）
