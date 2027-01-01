@@ -2524,3 +2524,31 @@ describe("反転の結界とオート・ダメージチャレンジ", () => {
     expect(autoCommand(st, st.fighters[0])).toMatchObject({ type: "skill", skillId: 3, target: "e1" });
   });
 });
+
+describe("オートの行動は実行する直前に選び直す", () => {
+  const make = () =>
+    createBattle({
+      allies: [ally(1, { skillIds: [1], stats: stats({ spd: 99, mp: 999 }) })],
+      enemies: [enemy(1, { elementResist: { "1": "absorb" }, stats: stats({ hp: 999, spd: 1, atk: 0 }) }), enemy(2, { stats: stats({ hp: 999, spd: 1, atk: 0 }) })],
+      skills: [fire],
+      statusEffects: effects,
+      boss: true,
+    });
+  const hp = (st: ReturnType<typeof make>, k: string) => st.fighters.find((f) => f.key === k)!.hp;
+
+  it("選んだあとで状況が変わっていたら（吸収する相手を狙っていた）、いまの状況で選び直す", () => {
+    const st = make();
+    st.fighters.find((f) => f.key === "e1")!.hp = 500;
+    const after = runTurn(st, [{ actor: "a1", type: "skill", skillId: 1, target: "e1", auto: true }], mid);
+    // 吸収されず（ひのこ以外を選ぶ）、どちらかにダメージが入る
+    expect(hp(after, "e1")).toBeLessThanOrEqual(500);
+    expect(hp(after, "e1") < 500 || hp(after, "e2") < 999).toBe(true);
+  });
+
+  it("手で選んだコマンドはそのまま", () => {
+    const st = make();
+    st.fighters.find((f) => f.key === "e1")!.hp = 500;
+    const after = runTurn(st, [{ actor: "a1", type: "skill", skillId: 1, target: "e1" }], mid);
+    expect(hp(after, "e1")).toBeGreaterThan(500);
+  });
+});

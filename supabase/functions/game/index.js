@@ -1097,7 +1097,7 @@ function bossCommand(s, e) {
       ...r.text?.trim() ? { say: r.text.trim() } : {}
     };
   }
-  return p.smart ? autoCommand(s, e) ?? { actor: e.key, type: "fight" } : null;
+  return p.smart ? { ...autoCommand(s, e) ?? { actor: e.key, type: "fight" }, auto: true } : null;
 }
 function randomEnemyCommand(s, e, random) {
   {
@@ -1167,7 +1167,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
   const allyCount = allyCommands.length;
   const commands = [
     ...allyCommands,
-    ...!s.pvp ? enemyCommands(s, random) : opponentCommands ? normalizeCommands(s, opponentCommands, "enemy") : fieldOf(s, "enemy").map((f) => autoCommand(s, f) ?? { actor: f.key, type: "fight" })
+    ...!s.pvp ? enemyCommands(s, random) : opponentCommands ? normalizeCommands(s, opponentCommands, "enemy") : fieldOf(s, "enemy").map((f) => ({ ...autoCommand(s, f) ?? { actor: f.key, type: "fight" }, auto: true }))
   ];
   const speedRoll = new Map(
     commands.filter((c) => c.type !== "lineup").map((c) => {
@@ -1195,7 +1195,10 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
       tickOwnTurn(s, actor, "paralysis", log);
       tickOwnTurn(s, actor, "sleep", log);
     } else {
-      const adjusted = adjustForAilments(s, actor, c, log, random);
+      const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
+      const fresh = c.auto ? autoCommand(s, tactic ? { ...actor, tactic } : actor) : null;
+      const c0 = fresh ? { ...fresh, tactic: c.tactic, auto: true } : c;
+      const adjusted = adjustForAilments(s, actor, c0, log, random);
       if (c.type === "skill" && c.charge && adjusted !== c && actor.charging) {
         actor.charging = null;
         log.push(`${actor.name} の溜めた力が消えた！`);
@@ -1203,8 +1206,7 @@ function runTurn(prev, playerCommands, random = Math.random, opponentCommands) {
       }
       act(s, actor, adjusted, log, random);
       s.result = judge(s);
-      const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
-      const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : void 0;
+      const extra = c0.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
       for (let i = 0; i < extra; i++) {
         if (s.result || actor.fainted || !actor.onField) break;
         const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);

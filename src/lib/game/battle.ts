@@ -832,7 +832,14 @@ export type Command = (
    * ターンのはじめに行い、下がったモンスターは行動せず、入ったモンスターはそのターンから行動する。actor は使わない（"lineup"）
    */
   | { actor: string; type: "lineup"; field: LineupCell[] }
-) & { tactic?: Tactic };
+) & {
+  tactic?: Tactic;
+  /**
+   * オート（作戦どおり）・AI が選んだ行動。実行する直前に、その時点の状況（先に動いた相手の身代わり・耐性の変化など）で選び直す。
+   * 手で選んだコマンドには付けない
+   */
+  auto?: boolean;
+};
 
 /** 場のマスに置いたモンスター（pos は左端のマス。1〜BATTLE.fieldCapacity） */
 export type LineupCell = { key: string; pos: number };
@@ -1211,7 +1218,7 @@ export function bossCommand(s: BattleState, e: Fighter): Command | null {
       ...(r.text?.trim() ? { say: r.text.trim() } : {}),
     };
   }
-  return p.smart ? (autoCommand(s, e) ?? { actor: e.key, type: "fight" }) : null;
+  return p.smart ? { ...(autoCommand(s, e) ?? { actor: e.key, type: "fight" }), auto: true } : null;
 }
 
 /** 探索の敵のふだんの行動: 使える特技と「戦う」から同じ確率で選ぶ */
@@ -1314,7 +1321,7 @@ export function runTurn(
       ? enemyCommands(s, random)
       : opponentCommands
         ? normalizeCommands(s, opponentCommands, "enemy")
-        : fieldOf(s, "enemy").map((f): Command => autoCommand(s, f) ?? { actor: f.key, type: "fight" })),
+        : fieldOf(s, "enemy").map((f): Command => ({ ...(autoCommand(s, f) ?? { actor: f.key, type: "fight" }), auto: true }))),
   ];
 
   const speedRoll = new Map(
@@ -1347,7 +1354,11 @@ export function runTurn(
       tickOwnTurn(s, actor, "paralysis", log);
       tickOwnTurn(s, actor, "sleep", log);
     } else {
-      const adjusted = adjustForAilments(s, actor, c, log, random);
+      // オート・AI の行動は、実行する直前にいまの状況で選び直す（ターンのはじめに選んだあと、先に動いた相手が身代わりを張った・耐性が変わったなど）
+      const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : undefined;
+      const fresh = c.auto ? autoCommand(s, tactic ? { ...actor, tactic } : actor) : null;
+      const c0: Command = fresh ? { ...fresh, tactic: c.tactic, auto: true } : c;
+      const adjusted = adjustForAilments(s, actor, c0, log, random);
       // 溜めた特技を、封印・混乱などで放てなかった: 溜めた力は消える
       if (c.type === "skill" && c.charge && adjusted !== c && actor.charging) {
         actor.charging = null;
@@ -1357,9 +1368,8 @@ export function runTurn(
       act(s, actor, adjusted, log, random);
       s.result = judge(s);
       // 複数回行動: 2 回目からは、使える特技から効果的なものを自動で選ぶ。防御した番は防御だけで終わる
-      const extra = c.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
-      // 戦闘中にまとめて切り替えた作戦があれば、そちらで考える
-      const tactic = c.tactic && c.tactic in TACTICS ? c.tactic : undefined;
+      // （戦闘中にまとめて切り替えた作戦があれば、そちらで考える）
+      const extra = c0.type === "defend" ? 0 : rollCount(actor.multiAction, random) - 1;
       for (let i = 0; i < extra; i++) {
         if (s.result || actor.fainted || !actor.onField) break;
         const auto = autoCommand(s, tactic ? { ...actor, tactic } : actor);

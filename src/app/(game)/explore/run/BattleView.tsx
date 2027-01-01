@@ -558,7 +558,8 @@ export function BattleView({
         send(
           field.map((f): Command =>
             auto === "tactics"
-              ? (autoCommand(cmdState, teamTactic === "individual" ? f : { ...f, tactic: teamTactic }) ?? { actor: f.key, type: "fight" })
+              ? // 実行する直前に、サーバーがその時点の状況で選び直す（auto）
+                { ...(autoCommand(cmdState, teamTactic === "individual" ? f : { ...f, tactic: teamTactic }) ?? { actor: f.key, type: "fight" }), auto: true }
               : { actor: f.key, type: "fight" },
           ),
         ),
