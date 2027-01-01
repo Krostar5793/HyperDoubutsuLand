@@ -1972,7 +1972,7 @@ function damage(s, f, amount, log, {
   raw,
   ...extra
 } = {}, random = Math.random) {
-  if (healReversed(s) && !unavoidable && !raw && !isChallengeTarget(s, f)) {
+  if (healReversed(s) && !unavoidable && !raw) {
     log.push("結界で反転した！");
     restoreHp(s, f, amount, log, { raw: true }, random);
     return;
@@ -2174,10 +2174,11 @@ function skillValueParts(s, actor, aimed, skill) {
   const foe = target.side !== actor.side;
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v = { damage: 0, heal: 0, buff: 0, debuff: 0 };
-  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal") && !isChallengeTarget(s, target)) {
+  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal")) {
     const amount = (skill.category === "attack" ? estimateDamage(s, actor, target, skill) : healAmount(s, actor, skill)) * hits;
     if (foe) {
       if (skill.category === "attack") v.damage -= Math.min(amount, target.stats.hp - target.hp);
+      else if (isChallengeTarget(s, target)) v.damage += amount;
       else v.damage += Math.min(amount, target.hp) + (amount >= target.hp ? target.stats.hp * 0.5 : 0);
     } else {
       if (skill.category === "attack") v.heal += Math.min(amount, target.stats.hp - target.hp);
@@ -2424,6 +2425,7 @@ function gambleValueParts(s, actor, skill) {
   }
   return total;
 }
+var DEFEND_PSEUDO = { ...FIGHT, id: -1, name: "防御" };
 function autoCommand(s, actor) {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -2475,6 +2477,7 @@ function autoCommand(s, actor) {
     }
   }
   if (candidates.length === 0) return null;
+  candidates.unshift({ skill: DEFEND_PSEUDO, parts: { damage: 0, heal: 0, buff: 0, debuff: 0 }, mp: 0, cost: 0 });
   const focus = tactic === "aggressive" ? "damage" : tactic === "support" ? "buff" : tactic === "weaken" ? "debuff" : tactic === "careful" && (friends.some((f) => f.hp < f.stats.hp * CAREFUL_HP_RATE) || fallenOf(s, actor.side).length > 0) ? "heal" : null;
   const focused = focus ? candidates.filter((c) => c.parts[focus] > 0) : [];
   const pool = focused.length ? focused : candidates;
@@ -2484,6 +2487,7 @@ function autoCommand(s, actor) {
     return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
   };
   const best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
+  if (best.skill === DEFEND_PSEUDO) return { actor: actor.key, type: "defend" };
   return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }
 function enemyExp(e, ranks = DEFAULT_RANK_TABLE) {

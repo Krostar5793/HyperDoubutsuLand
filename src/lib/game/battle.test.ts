@@ -2485,3 +2485,42 @@ describe("ボスの怒り", () => {
     expect(st.log[0].join()).not.toContain("怒りの一撃");
   });
 });
+
+describe("反転の結界とオート・ダメージチャレンジ", () => {
+  const rev = { name: "あべこべ", turns: 3, effects: [{ statusId: 43, name: "あべこべ", kind: "reverse_heal" as const, value: null, typeId: null }] };
+  const make = (skillIds: number[], challengeTurns?: number) => {
+    const st = createBattle({
+      allies: [ally(1, { skillIds, stats: stats({ mp: 999 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 500, spd: 1 }) })],
+      skills: [heal],
+      statusEffects: effects,
+      boss: true,
+      challengeTurns,
+    });
+    st.barrier = rev;
+    return st;
+  };
+
+  it("攻撃が相手の回復になるだけなら、オートは攻撃せずに防御する", () => {
+    const st = make([]);
+    st.fighters.find((f) => f.key === "e1")!.hp = 300;
+    expect(autoCommand(st, st.fighters[0])).toMatchObject({ type: "defend" });
+    // 満タンの相手でも（回復 0 の攻撃より防御）
+    const full = make([]);
+    expect(autoCommand(full, full.fighters[0])).toMatchObject({ type: "defend" });
+    // 回復の特技があれば、相手に使ってダメージにする
+    const withHeal = make([3]);
+    withHeal.fighters.find((f) => f.key === "e1")!.hp = 300;
+    expect(autoCommand(withHeal, withHeal.fighters[0])).toMatchObject({ type: "skill", skillId: 3, target: "e1" });
+  });
+
+  it("ダメージチャレンジの的にも反転が効く: 攻撃は数えず、回復の特技がダメージとして数える", () => {
+    const st = make([3], 5);
+    const hit = runTurn(st, [{ actor: "a1", type: "fight", target: "e1" }], mid);
+    expect(hit.challenge!.damage).toBe(0);
+    const healed = runTurn(st, [{ actor: "a1", type: "skill", skillId: 3, target: "e1" }], mid);
+    expect(healed.challenge!.damage).toBeGreaterThan(0);
+    // オートも回復の特技を的に使う
+    expect(autoCommand(st, st.fighters[0])).toMatchObject({ type: "skill", skillId: 3, target: "e1" });
+  });
+});

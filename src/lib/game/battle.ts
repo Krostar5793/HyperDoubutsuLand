@@ -2331,8 +2331,9 @@ function damage(
   } = {},
   random: () => number = Math.random,
 ) {
-  // 結界で回復とダメージが反転: ダメージのぶん HP が回復する（自爆は反転しない。ダメージチャレンジの的はそのまま数える）
-  if (healReversed(s) && !unavoidable && !raw && !isChallengeTarget(s, f)) {
+  // 結界で回復とダメージが反転: ダメージのぶん HP が回復する（自爆は反転しない。ダメージチャレンジの的も反転する:
+  // 攻撃は的の回復になって数えず、回復の特技が的へのダメージになって数える）
+  if (healReversed(s) && !unavoidable && !raw) {
     log.push("結界で反転した！");
     restoreHp(s, f, amount, log, { raw: true }, random);
     return;
@@ -2606,10 +2607,12 @@ function skillValueParts(s: BattleState, actor: Fighter, aimed: Fighter, skill: 
   const hits = hitSpecsFor(actor, skill).reduce((n, spec) => n * expectedCount(spec), 1);
   const v: ValueParts = { damage: 0, heal: 0, buff: 0, debuff: 0 };
   // 結界で回復とダメージが反転: 攻撃は相手の回復（悪い）、回復は相手へのダメージ・味方へのダメージになる
-  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal") && !isChallengeTarget(s, target)) {
+  if (healReversed(s) && (skill.category === "attack" || skill.category === "heal")) {
     const amount = (skill.category === "attack" ? estimateDamage(s, actor, target, skill) : healAmount(s, actor, skill)) * hits;
     if (foe) {
       if (skill.category === "attack") v.damage -= Math.min(amount, target.stats.hp - target.hp);
+      // ダメージチャレンジの的は倒れないので、回復の特技で与えるダメージをそのまま数える
+      else if (isChallengeTarget(s, target)) v.damage += amount;
       else v.damage += Math.min(amount, target.hp) + (amount >= target.hp ? target.stats.hp * 0.5 : 0);
     } else {
       if (skill.category === "attack") v.heal += Math.min(amount, target.stats.hp - target.hp);
@@ -2963,6 +2966,9 @@ function gambleValueParts(s: BattleState, actor: Fighter, skill: SkillDef): Valu
   return total;
 }
 
+/** 自動の行動で「防御」を候補に入れるための目印（特技ではない） */
+const DEFEND_PSEUDO: SkillDef = { ...FIGHT, id: -1, name: "防御" };
+
 export function autoCommand(s: BattleState, actor: Fighter): Command | null {
   const foes = fieldOf(s, actor.side === "ally" ? "enemy" : "ally");
   const friends = fieldOf(s, actor.side);
@@ -3030,6 +3036,9 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
     }
   }
   if (candidates.length === 0) return null;
+  // どの行動も役に立たない・相手を助けてしまう（反転の結界で、攻撃が相手の回復になるときなど）なら防御する。
+  // 防御の見込みは 0。同じ 0 なら先に並べた防御を選ぶ（満タンの相手への攻撃＝回復 0 よりも防御）
+  candidates.unshift({ skill: DEFEND_PSEUDO, parts: { damage: 0, heal: 0, buff: 0, debuff: 0 }, mp: 0, cost: 0 });
 
   const focus: keyof ValueParts | null =
     tactic === "aggressive"
@@ -3051,6 +3060,7 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
     return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
   };
   const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+  if (best.skill === DEFEND_PSEUDO) return { actor: actor.key, type: "defend" };
   return best.skill.id === 0
     ? { actor: actor.key, type: "fight", target: best.target }
     : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
