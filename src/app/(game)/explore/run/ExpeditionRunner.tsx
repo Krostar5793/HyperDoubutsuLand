@@ -1,5 +1,6 @@
 "use client";
 
+import { BattleAutoSettings } from "@/components/battle/BattleAutoSettings";
 import { StartButton } from "../StartButton";
 import { cachedMaster } from "@/lib/master-cache";
 import Link from "next/link";
@@ -547,6 +548,7 @@ export function ExpeditionRunner({
         />
       )}
       {guideModal}
+      {status === "exploring" && paused && !tutorial && <BattleAutoSettings />}
       {board && status === "exploring" && paused && (
         <div className="max-h-[360px] overflow-y-auto rounded-xl border border-emerald-500 p-3">
           <p className="mb-2 text-sm opacity-70">{t("explore.party_note")}</p>

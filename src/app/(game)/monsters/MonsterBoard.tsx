@@ -10,6 +10,7 @@ import { cellRow, normalizeLayout, PARTY_GROUPS, placeMember } from "@/lib/game/
 import { groupSize, PARTY_SIZE_LIMIT } from "@/lib/game/size";
 import { monsterPath, releaseMonsterAction, setPartyLayoutAction, withdrawAction, type LayoutSlot } from "./actions";
 import { ManualReplaceToggle } from "./ManualReplaceToggle";
+import { BattleAutoSettings } from "@/components/battle/BattleAutoSettings";
 import { PartyPresets } from "./PartyPresets";
 
 export type BoardMonster = {
@@ -185,6 +186,8 @@ export function MonsterBoard({
   return (
     <div className="space-y-6">
       <ManualReplaceToggle />
+      {/* 探索のポーズ中は、ポーズの画面に出している */}
+      {!embedded && <BattleAutoSettings />}
       {!arena && <PartyPresets monsters={monsters} onChanged={onChanged} />}
       {selectedMonster && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-emerald-600 p-3 text-sm text-white shadow">

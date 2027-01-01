@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { effectVisual, type CardFx, type Popup } from "@/components/battle/fx";
 import { LineupPanel } from "@/components/battle/LineupPanel";
 import { SlotMachine } from "@/components/battle/SlotMachine";
+import { loadAuto, loadTeamTactic, saveAuto, saveTeamTactic, type AutoMode } from "@/components/battle/BattleAutoSettings";
 import { AllyRow, BattleLogList, BossStatusBar, CommandButton, EnemyRow, FighterCard } from "@/components/battle/parts";
 import { ScreenRenderer } from "@/components/stage/ScreenRenderer";
 import { StageOverlay } from "@/components/stage/StageOverlay";
@@ -42,7 +43,6 @@ const SPEEDS = {
 } as const;
 type Speed = keyof typeof SPEEDS;
 
-type AutoMode = "off" | "rush" | "tactics";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let fxSeq = 1;
@@ -302,38 +302,18 @@ export function BattleView({
   // 最後に選んだオートで始める（周回のたびに選び直さなくていいように）。チュートリアル（逃げられない戦闘）では使わない
   const [auto, setAuto] = useState<AutoMode>(() => {
     if (!canFlee) return "off";
-    try {
-      const v = localStorage.getItem("battleAuto");
-      return v === "rush" || v === "tactics" ? v : "off";
-    } catch {
-      return "off";
-    }
+    return loadAuto();
   });
   /** 画面で選んだオートを、次の戦闘のためにも覚えておく（エラーなどで止めたときは覚え直さない） */
   const chooseAuto = (v: AutoMode) => {
     setAuto(v);
-    try {
-      localStorage.setItem("battleAuto", v);
-    } catch {
-      // 保存できなくても続ける
-    }
+    saveAuto(v);
   };
   /** 戦闘中にまとめて切り替えた作戦（individual ならモンスターごとの作戦）。次の戦闘でも同じにする */
-  const [teamTactic, setTeamTacticState] = useState<"individual" | Tactic>(() => {
-    try {
-      const v = localStorage.getItem("battleTactic");
-      return v && v in TACTICS ? (v as Tactic) : "individual";
-    } catch {
-      return "individual";
-    }
-  });
+  const [teamTactic, setTeamTacticState] = useState<"individual" | Tactic>(loadTeamTactic);
   const setTeamTactic = (v: "individual" | Tactic) => {
     setTeamTacticState(v);
-    try {
-      localStorage.setItem("battleTactic", v);
-    } catch {
-      // 保存できなくても続ける
-    }
+    saveTeamTactic(v);
   };
   const [error, setError] = useState<string | null>(null);
   const [itemStock, setItemStock] = useState(items);
