@@ -59,8 +59,8 @@ export default function SkillsPage() {
       slot_power_rate: Number(s.slot_power_rate),
       slot_chance_rate: Number(s.slot_chance_rate),
       gamble: {
-        faces: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "face").map((g) => ({ face: g.face ?? 1, weight: Number(g.weight), skill_id: g.result_skill_id })),
-        symbols: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "symbol").map((g) => ({ symbol_id: g.symbol_id ?? 0, count: g.count ?? 1, skill_id: g.result_skill_id })),
+        faces: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "face").map((g) => ({ face: g.face ?? 1, weight: Number(g.weight), skill_id: g.result_skill_id, power_rate: Number(g.power_rate), chance_rate: Number(g.chance_rate), locked: g.locked })),
+        symbols: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "symbol").map((g) => ({ symbol_id: g.symbol_id ?? 0, count: g.count ?? 1, skill_id: g.result_skill_id, power_rate: Number(g.power_rate), chance_rate: Number(g.chance_rate) })),
         miss: (gambleRows ?? []).filter((g) => g.skill_id === s.id && g.kind === "miss" && g.result_skill_id).map((g) => ({ skill_id: g.result_skill_id!, weight: Number(g.weight) })),
       },
       effects: (effects ?? [])

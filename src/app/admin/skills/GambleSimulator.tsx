@@ -6,6 +6,7 @@ import { SlotMachine } from "@/components/battle/SlotMachine";
 import { createBattle, runTurn, type BattleState, type Command, type FighterInput, type SkillDef, type StatusEffectDef } from "@/lib/game/battle";
 import type { Stats } from "@/lib/game/growth";
 import { gambleModsOf, type PassiveRow } from "@/lib/game/passives";
+import { faceBoost, symbolBoost, type GambleSpec } from "@/lib/game/gamble";
 import { toSkillDefs, toStatusEffectDef, type SkillRows } from "@/lib/game/skill-defs";
 import { createClient } from "@/lib/supabase/client";
 import type { EditorSkill } from "./SkillEditor";
@@ -34,18 +35,27 @@ function toRows(list: EditorSkill[], symbols: SlotSymbolRow[]): SkillRows {
     effects: list.flatMap((k) => k.effects.map((e) => ({ skill_id: k.id ?? DRAFT_ID, status_effect_id: e.status_effect_id, chance: e.chance, to_self: !!e.to_self }))),
     buffs: list.flatMap((k) => k.buffs.map((b) => ({ ...b, skill_id: k.id ?? DRAFT_ID }) as unknown as SkillRows["buffs"][number])),
     gamble: list.flatMap((k) => [
-      ...k.gamble.faces.map((f) => ({ skill_id: k.id ?? DRAFT_ID, kind: "face", face: f.face, symbol_id: null, count: null, weight: f.weight, result_skill_id: f.skill_id })),
-      ...k.gamble.symbols.map((x) => ({ skill_id: k.id ?? DRAFT_ID, kind: "symbol", face: null, symbol_id: x.symbol_id, count: x.count, weight: 1, result_skill_id: x.skill_id })),
+      ...k.gamble.faces.map((f) => ({ skill_id: k.id ?? DRAFT_ID, kind: "face", face: f.face, symbol_id: null, count: null, weight: f.weight, result_skill_id: f.skill_id, power_rate: f.power_rate ?? 100, chance_rate: f.chance_rate ?? 100, locked: f.locked ?? false })),
+      ...k.gamble.symbols.map((x) => ({ skill_id: k.id ?? DRAFT_ID, kind: "symbol", face: null, symbol_id: x.symbol_id, count: x.count, weight: 1, result_skill_id: x.skill_id, power_rate: x.power_rate ?? 100, chance_rate: x.chance_rate ?? 100 })),
       ...k.gamble.miss.map((m) => ({ skill_id: k.id ?? DRAFT_ID, kind: "miss", face: null, symbol_id: null, count: null, weight: m.weight, result_skill_id: m.skill_id })),
     ]),
     symbols,
   };
 }
 
-type Outcome = { name: string; matched: boolean | null; dice: number | null; damage: number; heal: number; lines: string[] };
+type Outcome = {
+  name: string;
+  matched: boolean | null;
+  dice: number | null;
+  /** 出た特技にかかった威力・付与率（%。ダイスは出目、スロットは揃ったとき） */
+  rate: { power: number; chance: number } | null;
+  damage: number;
+  heal: number;
+  lines: string[];
+};
 
 /** 1 ターンの結果から、出目・出た特技・与えたダメージ・回復をまとめる */
-function outcomeOf(s: BattleState, gambleName: string): Outcome {
+function outcomeOf(s: BattleState, gambleName: string, spec: GambleSpec | null | undefined): Outcome {
   const groups = s.events?.[s.events.length - 1] ?? [];
   const i = groups.findIndex((g) => g.actor === "a1" && g.label === gambleName);
   const g = groups[i];
@@ -57,6 +67,14 @@ function outcomeOf(s: BattleState, gambleName: string): Outcome {
     name: `${next?.label ?? "何も起きない"}${fx && fx.kind === "gamble" && fx.symbols && fx.matched ? "（揃った）" : ""}`,
     matched: fx && fx.kind === "gamble" && fx.symbols ? !!fx.matched : null,
     dice: fx && fx.kind === "gamble" ? (fx.dice ?? null) : null,
+    rate:
+      !fx || fx.kind !== "gamble" || !spec
+        ? null
+        : spec.kind === "dice" && fx.dice != null
+          ? faceBoost(spec.faces.find((f) => f.face === fx.dice))
+          : spec.kind === "slot" && fx.matched && fx.symbols?.length
+            ? symbolBoost(spec, spec.symbols.find((x) => x.label === fx.symbols![0]))
+            : null,
     damage: effects.reduce((n, e) => n + (e.kind === "damage" && e.target.startsWith("e") ? e.amount : 0), 0),
     heal: effects.reduce((n, e) => n + (e.kind === "heal" && e.target.startsWith("a") ? e.amount : 0), 0),
     lines: s.log[s.log.length - 1] ?? [],
@@ -118,14 +136,14 @@ export function GambleSimulator({ draft, skills, symbols, statusEffects }: { dra
 
   const once = (stops?: number[], seed?: number) => {
     const s = turn(newBattle(seed), { actor: "a1", type: "skill", skillId: draftId, ...(stops ? { slotStops: stops } : {}) });
-    setLast(outcomeOf(s, gambleDef?.name ?? draft.name));
+    setLast(outcomeOf(s, gambleDef?.name ?? draft.name, gambleDef?.gamble));
   };
   const runMany = (n: number) => {
     const counts = new Map<string, { count: number; damage: number; heal: number }>();
     const faces: Record<number, number> = {};
     let matched = 0;
     for (let i = 0; i < n; i++) {
-      const o = outcomeOf(turn(newBattle(), { actor: "a1", type: "skill", skillId: draftId }), gambleDef?.name ?? draft.name);
+      const o = outcomeOf(turn(newBattle(), { actor: "a1", type: "skill", skillId: draftId }), gambleDef?.name ?? draft.name, gambleDef?.gamble);
       const c = counts.get(o.name) ?? { count: 0, damage: 0, heal: 0 };
       counts.set(o.name, { count: c.count + 1, damage: c.damage + o.damage, heal: c.heal + o.heal });
       if (o.matched) matched++;
@@ -216,7 +234,10 @@ export function GambleSimulator({ draft, skills, symbols, statusEffects }: { dra
         <div className="rounded bg-white p-2 dark:bg-neutral-900">
           <p className="font-semibold">
             → {last.name.replace("（揃った）", "")}
-            {last.matched && <span className="ml-2 text-amber-600">揃った（威力 {gambleDef.gamble.kind === "slot" ? gambleDef.gamble.powerRate : 100}%）</span>}
+            {last.matched && <span className="ml-2 text-amber-600">揃った</span>}
+            {last.rate && (last.rate.power !== 100 || last.rate.chance !== 100) && (
+              <span className="ml-2 text-amber-600">（威力 {Math.round(last.rate.power)}%・付与率 {Math.round(last.rate.chance)}%）</span>
+            )}
             {last.damage > 0 && <span className="ml-2 text-red-600">ダメージ {last.damage}</span>}
             {last.heal > 0 && <span className="ml-2 text-emerald-600">回復 {last.heal}</span>}
           </p>

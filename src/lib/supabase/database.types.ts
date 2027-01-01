@@ -1879,14 +1879,14 @@ isOneToOne: false
                   ]
                 },"Skill_Gamble": {
                   Row: {
-                    "count": number | null,"face": number | null,"id": number,"kind": string,"result_skill_id": number | null,"skill_id": number,"sort_order": number,"symbol_id": number | null,"weight": number
+                    "chance_rate": number,"count": number | null,"face": number | null,"id": number,"kind": string,"locked": boolean,"power_rate": number,"result_skill_id": number | null,"skill_id": number,"sort_order": number,"symbol_id": number | null,"weight": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "count"?: number | null,"face"?: number | null,"id"?: never,"kind": string,"result_skill_id"?: number | null,"skill_id": number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
+                    "chance_rate"?: number,"count"?: number | null,"face"?: number | null,"id"?: never,"kind": string,"locked"?: boolean,"power_rate"?: number,"result_skill_id"?: number | null,"skill_id": number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
                   }
                   Update: {
-                    "count"?: number | null,"face"?: number | null,"id"?: never,"kind"?: string,"result_skill_id"?: number | null,"skill_id"?: number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
+                    "chance_rate"?: number,"count"?: number | null,"face"?: number | null,"id"?: never,"kind"?: string,"locked"?: boolean,"power_rate"?: number,"result_skill_id"?: number | null,"skill_id"?: number,"sort_order"?: number,"symbol_id"?: number | null,"weight"?: number
                   }
                   Relationships: [
                     {

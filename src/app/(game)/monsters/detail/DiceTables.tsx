@@ -14,7 +14,7 @@ export function DiceTables({ monsterId, diceSkills }: { monsterId: string; diceS
     async (supabase, user) => {
       const ids = diceSkills.map((d) => d.id);
       const [faces, table, party] = await Promise.all([
-        supabase.from("Skill_Gamble").select("skill_id, face, result_skill_id").eq("kind", "face").in("skill_id", ids).order("face"),
+        supabase.from("Skill_Gamble").select("skill_id, face, result_skill_id, power_rate, chance_rate, locked").eq("kind", "face").in("skill_id", ids).order("face"),
         supabase.from("Monster_Dice_Tables").select("skill_id, face, result_skill_id").eq("monster_id", monsterId),
         supabase.from("Player_Monsters").select("id, species_id, nickname, species:Monster_Species(name)").eq("owner_id", user.id).not("party_slot", "is", null),
       ]);
@@ -43,7 +43,13 @@ export function DiceTables({ monsterId, diceSkills }: { monsterId: string; diceS
       return {
         dice: diceSkills.map((d) => ({
           ...d,
-          faces: (faces.data ?? []).filter((f) => f.skill_id === d.id).map((f) => ({ face: f.face ?? 1, fallback: f.result_skill_id })),
+          faces: (faces.data ?? []).filter((f) => f.skill_id === d.id).map((f) => ({
+              face: f.face ?? 1,
+              fallback: f.result_skill_id,
+              locked: f.locked && f.result_skill_id !== null,
+              power: Number(f.power_rate),
+              chance: Number(f.chance_rate),
+            })),
           picked: Object.fromEntries((table.data ?? []).filter((t) => t.skill_id === d.id).map((t) => [t.face, t.result_skill_id])) as Record<number, number>,
         })),
         choices,
@@ -62,7 +68,7 @@ export function DiceTables({ monsterId, diceSkills }: { monsterId: string; diceS
               <DiceTable key={d.id} monsterId={monsterId} dice={d} choices={choices} names={names} />
             ))}
             <p className="text-xs opacity-60">
-              パーティ（スタンバイ含む）のモンスターが持つ特技から選べます。戦闘で同じパーティのだれも持っていない特技は使われず、特技のもとの設定になります。出た特技の MP はかかりません。
+              パーティ（スタンバイ含む）のモンスターが持つ特技から選べます。🔒 の出目は決まっていて変えられません。威力・付与率は、その出目で出た特技にかかります。戦闘で同じパーティのだれも持っていない特技は使われず、特技のもとの設定になります。出た特技の MP はかかりません。
             </p>
           </div>
         )}
@@ -78,7 +84,12 @@ function DiceTable({
   names,
 }: {
   monsterId: string;
-  dice: { id: number; name: string; faces: { face: number; fallback: number | null }[]; picked: Record<number, number> };
+  dice: {
+    id: number;
+    name: string;
+    faces: { face: number; fallback: number | null; locked: boolean; power: number; chance: number }[];
+    picked: Record<number, number>;
+  };
   choices: { id: number; name: string; by: string[] }[];
   names: Map<number, string>;
 }) {
@@ -91,7 +102,9 @@ function DiceTable({
     const { error } = await createClient().rpc("set_dice_table", {
       p_monster_id: monsterId,
       p_skill_id: dice.id,
-      p_faces: Object.entries(next).map(([face, skill_id]) => ({ face: Number(face), skill_id })),
+      p_faces: Object.entries(next)
+        .filter(([face]) => !dice.faces.find((f) => f.face === Number(face))?.locked)
+        .map(([face, skill_id]) => ({ face: Number(face), skill_id })),
     });
     if (error) {
       setPicked(prev);
@@ -109,9 +122,15 @@ function DiceTable({
         {dice.faces.map((f) => {
           const v = picked[f.face];
           const fallback = f.fallback ? (names.get(f.fallback) ?? "特技") : "何も起きない";
+          const rate = [f.power !== 100 ? `威力 ${f.power}%` : "", f.chance !== 100 ? `付与率 ${f.chance}%` : ""].filter(Boolean).join("・");
           return (
             <li key={f.face} className="flex items-center gap-2">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border-2 border-amber-500 font-bold">{f.face}</span>
+              {f.locked ? (
+                <span className="min-w-0 flex-1 rounded border border-black/10 bg-black/5 px-2 py-1 dark:border-white/10 dark:bg-white/5">
+                  🔒 {fallback} <span className="text-xs opacity-60">（固定）</span>
+                </span>
+              ) : (
               <select
                 value={v ?? ""}
                 onChange={(e) => {
@@ -130,6 +149,8 @@ function DiceTable({
                   </option>
                 ))}
               </select>
+              )}
+              {rate && <span className="shrink-0 text-xs text-amber-700 dark:text-amber-400">{rate}</span>}
             </li>
           );
         })}

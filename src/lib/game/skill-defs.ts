@@ -12,17 +12,38 @@ export type SkillRows = {
   skills: SkillRow[];
   effects: { skill_id: number; status_effect_id: number; chance: number; to_self: boolean }[];
   buffs: BuffRow[];
-  gamble: { skill_id: number; kind: string; face: number | null; symbol_id: number | null; count: number | null; weight: number; result_skill_id: number | null }[];
+  gamble: {
+    skill_id: number;
+    kind: string;
+    face: number | null;
+    symbol_id: number | null;
+    count: number | null;
+    weight: number;
+    result_skill_id: number | null;
+    power_rate?: number | null;
+    chance_rate?: number | null;
+    locked?: boolean | null;
+  }[];
   symbols: { id: number; name: string; label: string; color: string | null; image_path?: string | null }[];
 };
 
 export function toSkillDefs(r: SkillRows): SkillDef[] {
   const symbols = new Map(r.symbols.map((x) => [x.id, x]));
+  /** 出目・絵柄の威力・付与率（100% のときは入れない） */
+  const rates = (r: SkillRows["gamble"][number]) => ({
+    ...(r.power_rate != null && Number(r.power_rate) !== 100 ? { powerRate: Number(r.power_rate) } : {}),
+    ...(r.chance_rate != null && Number(r.chance_rate) !== 100 ? { chanceRate: Number(r.chance_rate) } : {}),
+  });
   /** ダイス・スロットの設定 */
   const gambleOf = (s: SkillRow): GambleSpec | null => {
     const g = r.gamble.filter((r) => r.skill_id === s.id);
     if (s.gamble_kind === "dice") {
-      return { kind: "dice", faces: g.filter((r) => r.kind === "face" && r.face).map((r) => ({ face: r.face!, weight: Number(r.weight), skillId: r.result_skill_id })) };
+      return {
+        kind: "dice",
+        faces: g
+          .filter((r) => r.kind === "face" && r.face)
+          .map((r) => ({ face: r.face!, weight: Number(r.weight), skillId: r.result_skill_id, ...rates(r), ...(r.locked && r.result_skill_id ? { locked: true } : {}) })),
+      };
     }
     if (s.gamble_kind === "slot") {
       return {
@@ -35,7 +56,7 @@ export function toSkillDefs(r: SkillRows): SkillDef[] {
           .filter((r) => r.kind === "symbol" && r.symbol_id && symbols.has(r.symbol_id))
           .map((r) => {
             const sym = symbols.get(r.symbol_id!)!;
-            return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...(sym.image_path ? { imagePath: sym.image_path } : {}), count: r.count ?? 1, skillId: r.result_skill_id };
+            return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...(sym.image_path ? { imagePath: sym.image_path } : {}), count: r.count ?? 1, skillId: r.result_skill_id, ...rates(r) };
           }),
         miss: g.filter((r) => r.kind === "miss" && r.result_skill_id).map((r) => ({ skillId: r.result_skill_id!, weight: Number(r.weight) })),
       };

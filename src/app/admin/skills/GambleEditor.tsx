@@ -10,8 +10,10 @@ import { createClient } from "@/lib/supabase/client";
 
 /** ダイス・スロットの設定（Skill_Gamble） */
 export type GamblePayload = {
-  faces: { face: number; weight: number; skill_id: number | null }[];
-  symbols: { symbol_id: number; count: number; skill_id: number | null }[];
+  /** power_rate・chance_rate: 出た特技の威力・付与率（%）。locked: プレイヤーのダイスの表で変えられない */
+  faces: { face: number; weight: number; skill_id: number | null; power_rate?: number; chance_rate?: number; locked?: boolean }[];
+  /** power_rate・chance_rate: この絵柄が揃ったときの威力・付与率（%。「揃ったとき」の % にさらに掛ける） */
+  symbols: { symbol_id: number; count: number; skill_id: number | null; power_rate?: number; chance_rate?: number }[];
   miss: { skill_id: number; weight: number }[];
 };
 export type SlotSymbolRow = { id: number; name: string; label: string; color: string | null; image_path?: string | null };
@@ -73,6 +75,23 @@ export function GambleEditor({
     </select>
   );
   const nameOf = (id: number | null) => (id ? (skills.find((s) => s.id === id)?.name ?? `#${id}`) : "何も起きない");
+  /** 威力・付与率（%）の入力。空・おかしな値は 100 */
+  const rateInput = (label: string, value: number | undefined, set: (v: number) => void) => (
+    <label className="flex shrink-0 items-center gap-0.5 text-xs" title={`${label}（%。100 で変わらない）`}>
+      {label}
+      <NumberInput
+        min={0}
+        max={1000}
+        value={value ?? 100}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          set(e.target.value === "" || !Number.isFinite(n) ? 100 : Math.min(1000, Math.max(0, n)));
+        }}
+        className={`${box} w-16`}
+      />
+      %
+    </label>
+  );
 
   if (kind === "dice") {
     const spec: GambleSpec = { kind: "dice", faces: gamble.faces.map((f) => ({ face: f.face, weight: f.weight, skillId: f.skill_id })) };
@@ -82,7 +101,8 @@ export function GambleEditor({
         <h3 className="font-semibold">🎲 ダイスの面</h3>
         <p className="text-xs opacity-70">
           使うとダイスを振り、出目の特技が出る（MP はこの特技のぶんだけ。出た特技の相手は自動で選ぶ）。
-          プレイヤーはモンスターの詳細で、出目ごとにパーティのモンスターが持つ特技を選べる。ここの特技は、何も選んでいない出目で使う
+          プレイヤーはモンスターの詳細で、出目ごとにパーティのモンスターが持つ特技を選べる。ここの特技は、何も選んでいない出目で使う。
+          「固定」にした出目はいつもここの特技（プレイヤーは変えられない）。威力・付与率は、出目ごとに出た特技にかける（プレイヤーが選んだ特技にも）
         </p>
         <label className="flex items-center gap-2">
           面の数
@@ -95,9 +115,20 @@ export function GambleEditor({
           />
         </label>
         {gamble.faces.map((f, i) => (
-          <div key={f.face} className="flex items-center gap-2">
+          <div key={f.face} className="flex flex-wrap items-center gap-2">
             <span className="w-10 shrink-0 text-center font-bold">{f.face}</span>
-            {skillSelect(f.skill_id, (v) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, skill_id: v } : x)) }))}
+            {skillSelect(f.skill_id, (v) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, skill_id: v, locked: v ? x.locked : false } : x)) }))}
+            <label className="flex shrink-0 items-center gap-0.5 text-xs" title="プレイヤーのダイスの表で変えられないようにする">
+              <input
+                type="checkbox"
+                checked={!!f.locked && f.skill_id !== null}
+                disabled={f.skill_id === null}
+                onChange={(e) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, locked: e.target.checked } : x)) })}
+              />
+              固定
+            </label>
+            {rateInput("威力", f.power_rate, (v) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, power_rate: v } : x)) }))}
+            {rateInput("付与率", f.chance_rate, (v) => onChange({ ...gamble, faces: gamble.faces.map((x, j) => (j === i ? { ...x, chance_rate: v } : x)) }))}
             <span className="shrink-0 text-xs">出やすさ</span>
             <NumberInput
               min={0}
@@ -128,7 +159,7 @@ export function GambleEditor({
     <section className="space-y-3 rounded-lg border border-fuchsia-500/40 bg-fuchsia-50/50 p-3 text-sm dark:bg-fuchsia-950/20">
       <h3 className="font-semibold">🎰 スロット</h3>
       <p className="text-xs opacity-70">
-        使うとリールが回り、プレイヤーがタップで 1 本ずつ止める（オート・敵はランダム）。全部のリールで同じ絵柄なら、その絵柄の特技を「揃ったときの威力・付与率」で使う。
+        使うとリールが回り、プレイヤーがタップで 1 本ずつ止める（オート・敵はランダム）。全部のリールで同じ絵柄なら、その絵柄の特技を「揃ったときの威力・付与率」× 絵柄ごとの威力・付与率で使う。
         揃わなければ外れの特技から 1 つ（MP はこの特技のぶんだけ）
       </p>
       <div className="flex flex-wrap items-center gap-3">
@@ -152,11 +183,11 @@ export function GambleEditor({
       <p className="text-xs opacity-60">リールが多いほど揃いにくい。揃ったときの威力・付与率を上げて釣り合いをとる（付与率は 100% まで）</p>
 
       <div className="space-y-1">
-        <h4 className="font-semibold">リールの絵柄（1 本のリールに並ぶ数・揃ったときの特技）</h4>
+        <h4 className="font-semibold">リールの絵柄（1 本のリールに並ぶ数・揃ったときの特技・絵柄ごとの威力・付与率）</h4>
         {gamble.symbols.map((s, i) => {
           const sym = symbols.find((x) => x.id === s.symbol_id);
           return (
-            <div key={s.symbol_id} className="flex items-center gap-2">
+            <div key={s.symbol_id} className="flex flex-wrap items-center gap-2">
               <span className="flex w-24 shrink-0 items-center gap-1 truncate font-bold">
                 <SymbolFace s={sym} />
                 {sym?.name ?? ""}
@@ -170,6 +201,8 @@ export function GambleEditor({
                 className={`${box} w-16 shrink-0`}
               />
               {skillSelect(s.skill_id, (v) => onChange({ ...gamble, symbols: gamble.symbols.map((x, j) => (j === i ? { ...x, skill_id: v } : x)) }))}
+              {rateInput("威力", s.power_rate, (v) => onChange({ ...gamble, symbols: gamble.symbols.map((x, j) => (j === i ? { ...x, power_rate: v } : x)) }))}
+              {rateInput("付与率", s.chance_rate, (v) => onChange({ ...gamble, symbols: gamble.symbols.map((x, j) => (j === i ? { ...x, chance_rate: v } : x)) }))}
               <span className="w-14 shrink-0 text-right text-xs opacity-70">{pct(odds[i]?.p ?? 0)}</span>
               <button onClick={() => onChange({ ...gamble, symbols: gamble.symbols.filter((_, j) => j !== i) })} className="shrink-0 text-xs text-red-600 underline">
                 外す

@@ -4,7 +4,7 @@ import { DEFAULT_RANK_TABLE, getRank, type RankTable } from "./ranks";
 import { DEFAULT_RESISTANCE_TABLE, type ResistanceLevelCode, type ResistanceTable } from "./resistance";
 import type { Stat, Stats } from "./growth";
 import { normalizeLayout } from "./formation";
-import { gambleOutcomes, matchedSymbol, pickMiss, rollDice, spinSlot, type GambleMods, type GambleSpec } from "./gamble";
+import { diceFaceSkill, faceBoost, gambleOutcomes, matchedSymbol, pickMiss, rollDice, spinSlot, symbolBoost, type GambleMods, type GambleSpec } from "./gamble";
 
 /**
  * ターン制コマンドバトルの計算（サーバー側で使う純粋な関数）
@@ -1795,8 +1795,10 @@ function rollGamble(s: BattleState, actor: Fighter, skill: SkillDef, stops: numb
     const face = rollDice(skill.id, g.faces, actor.gambleMods, random);
     log.push(`出目は ${face}！`);
     log.fx({ kind: "gamble", target: actor.key, dice: face });
-    const fromTable = actor.diceTables?.[String(skill.id)]?.[String(face)];
-    return pick(fromTable ?? g.faces.find((f) => f.face === face)?.skillId);
+    const f = g.faces.find((x) => x.face === face);
+    const sub = pick(diceFaceSkill(f, actor.diceTables?.[String(skill.id)]));
+    const b = faceBoost(f);
+    return sub ? boostSkill(sub, b.power, b.chance) : null;
   }
   const result = spinSlot(g, skill.id, { seed: s.seed ?? 0, turn: s.turn, actor: actor.key, mods: actor.gambleMods }, stops, random);
   const labels = result.map((id) => g.symbols.find((x) => x.id === id)?.label ?? "？");
@@ -1810,10 +1812,11 @@ function rollGamble(s: BattleState, actor: Fighter, skill: SkillDef, stops: numb
   const sym = g.symbols.find((x) => x.id === hit)!;
   log.push(`${sym.name}が揃った！`);
   const sub = pick(sym.skillId);
-  return sub ? boostSkill(sub, g.powerRate, g.chanceRate) : null;
+  const b = symbolBoost(g, sym);
+  return sub ? boostSkill(sub, b.power, b.chance) : null;
 }
 
-/** スロットで揃ったとき: 威力・付与率を rate % にした特技 */
+/** ダイスの出目・スロットで揃ったとき: 威力・付与率を rate % にした特技 */
 function boostSkill(skill: SkillDef, power: number, chance: number): SkillDef {
   if (power === 100 && chance === 100) return skill;
   const p = power / 100;

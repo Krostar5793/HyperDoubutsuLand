@@ -9,9 +9,41 @@
 
 import { seededRandom } from "./fishing";
 
-export type DiceFace = { face: number; weight: number; skillId: number | null };
-/** imagePath: 絵柄の画像（Images バケットのパス。なければ label の文字を出す） */
-export type SlotSymbol = { id: number; name: string; label: string; color: string | null; imagePath?: string | null; count: number; skillId: number | null };
+/**
+ * ダイスの出目。powerRate・chanceRate: 出た特技の威力・付与率（%。なければ 100）。
+ * locked: 特技エディタの特技に固定（個体のダイスの表で変えられない）
+ */
+export type DiceFace = { face: number; weight: number; skillId: number | null; powerRate?: number; chanceRate?: number; locked?: boolean };
+/**
+ * imagePath: 絵柄の画像（Images バケットのパス。なければ label の文字を出す）。
+ * powerRate・chanceRate: この絵柄が揃ったときの威力・付与率（%。スロットの「揃ったとき」の % にさらに掛ける。なければ 100）
+ */
+export type SlotSymbol = {
+  id: number;
+  name: string;
+  label: string;
+  color: string | null;
+  imagePath?: string | null;
+  count: number;
+  skillId: number | null;
+  powerRate?: number;
+  chanceRate?: number;
+};
+
+/** ダイスの出目で出る特技（固定の出目は特技エディタの特技、そうでなければ 個体の表 → 特技エディタ） */
+export function diceFaceSkill(face: DiceFace | undefined, diceTable?: Record<string, number>): number | null {
+  if (!face) return null;
+  if (face.locked) return face.skillId;
+  return diceTable?.[String(face.face)] ?? face.skillId;
+}
+
+/** 出目の威力・付与率（%） */
+export const faceBoost = (f: DiceFace | undefined) => ({ power: f?.powerRate ?? 100, chance: f?.chanceRate ?? 100 });
+/** 絵柄が揃ったときの威力・付与率（%）: スロットの「揃ったとき」× 絵柄の % */
+export const symbolBoost = (spec: { powerRate: number; chanceRate: number }, sym: SlotSymbol | undefined) => ({
+  power: (spec.powerRate * (sym?.powerRate ?? 100)) / 100,
+  chance: (spec.chanceRate * (sym?.chanceRate ?? 100)) / 100,
+});
 
 export type GambleSpec =
   | { kind: "dice"; faces: DiceFace[] }
@@ -165,7 +197,7 @@ export function pickMiss(miss: { skillId: number; weight: number }[], random: ()
 
 /**
  * 出る特技とその確率（ランダムに止めたとき・自動の行動の見込みに使う）。
- * boost: スロットで揃ったときの威力・付与率（%）
+ * boost: 威力・付与率（%。ダイスは出目の %、スロットで揃ったときは「揃ったとき」× 絵柄の %）
  */
 export function gambleOutcomes(
   skillId: number,
@@ -177,8 +209,9 @@ export function gambleOutcomes(
     const ws = diceWeights(skillId, spec.faces, mods);
     const total = ws.reduce((s, w) => s + w.weight, 0);
     return spec.faces.map((f, i) => ({
-      skillId: diceTable?.[String(f.face)] ?? f.skillId,
+      skillId: diceFaceSkill(f, diceTable),
       p: total > 0 ? ws[i].weight / total : 1 / spec.faces.length,
+      boost: faceBoost(f),
     }));
   }
   const counts = symbolCounts(skillId, spec.symbols, mods);
@@ -187,7 +220,7 @@ export function gambleOutcomes(
   const hits = spec.symbols.map((s, i) => ({
     skillId: s.skillId,
     p: Math.pow(counts[i].count / len, spec.reels),
-    boost: { power: spec.powerRate, chance: spec.chanceRate },
+    boost: symbolBoost(spec, s),
   }));
   const missP = Math.max(0, 1 - hits.reduce((s, h) => s + h.p, 0));
   const total = spec.miss.reduce((s, m) => s + Math.max(0, m.weight), 0);

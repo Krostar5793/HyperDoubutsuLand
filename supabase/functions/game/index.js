@@ -527,6 +527,16 @@ function simulateFight(spec, seed, inputs) {
 }
 
 // src/lib/game/gamble.ts
+function diceFaceSkill(face, diceTable) {
+  if (!face) return null;
+  if (face.locked) return face.skillId;
+  return diceTable?.[String(face.face)] ?? face.skillId;
+}
+var faceBoost = (f) => ({ power: f?.powerRate ?? 100, chance: f?.chanceRate ?? 100 });
+var symbolBoost = (spec, sym) => ({
+  power: spec.powerRate * (sym?.powerRate ?? 100) / 100,
+  chance: spec.chanceRate * (sym?.chanceRate ?? 100) / 100
+});
 var forSkill = (list, skillId) => (list ?? []).filter((m) => m.skillId === null || m.skillId === skillId);
 function diceWeights(skillId, faces, mods) {
   const ms = forSkill(mods?.dice, skillId);
@@ -620,8 +630,9 @@ function gambleOutcomes(skillId, spec, mods, diceTable) {
     const ws = diceWeights(skillId, spec.faces, mods);
     const total2 = ws.reduce((s, w) => s + w.weight, 0);
     return spec.faces.map((f, i) => ({
-      skillId: diceTable?.[String(f.face)] ?? f.skillId,
-      p: total2 > 0 ? ws[i].weight / total2 : 1 / spec.faces.length
+      skillId: diceFaceSkill(f, diceTable),
+      p: total2 > 0 ? ws[i].weight / total2 : 1 / spec.faces.length,
+      boost: faceBoost(f)
     }));
   }
   const counts = symbolCounts(skillId, spec.symbols, mods);
@@ -630,7 +641,7 @@ function gambleOutcomes(skillId, spec, mods, diceTable) {
   const hits = spec.symbols.map((s, i) => ({
     skillId: s.skillId,
     p: Math.pow(counts[i].count / len, spec.reels),
-    boost: { power: spec.powerRate, chance: spec.chanceRate }
+    boost: symbolBoost(spec, s)
   }));
   const missP = Math.max(0, 1 - hits.reduce((s, h) => s + h.p, 0));
   const total = spec.miss.reduce((s, m) => s + Math.max(0, m.weight), 0);
@@ -1569,8 +1580,10 @@ function rollGamble(s, actor, skill, stops, log, random) {
     const face = rollDice(skill.id, g.faces, actor.gambleMods, random);
     log.push(`出目は ${face}！`);
     log.fx({ kind: "gamble", target: actor.key, dice: face });
-    const fromTable = actor.diceTables?.[String(skill.id)]?.[String(face)];
-    return pick(fromTable ?? g.faces.find((f) => f.face === face)?.skillId);
+    const f = g.faces.find((x) => x.face === face);
+    const sub2 = pick(diceFaceSkill(f, actor.diceTables?.[String(skill.id)]));
+    const b2 = faceBoost(f);
+    return sub2 ? boostSkill(sub2, b2.power, b2.chance) : null;
   }
   const result = spinSlot(g, skill.id, { seed: s.seed ?? 0, turn: s.turn, actor: actor.key, mods: actor.gambleMods }, stops, random);
   const labels = result.map((id) => g.symbols.find((x) => x.id === id)?.label ?? "？");
@@ -1584,7 +1597,8 @@ function rollGamble(s, actor, skill, stops, log, random) {
   const sym = g.symbols.find((x) => x.id === hit);
   log.push(`${sym.name}が揃った！`);
   const sub = pick(sym.skillId);
-  return sub ? boostSkill(sub, g.powerRate, g.chanceRate) : null;
+  const b = symbolBoost(g, sym);
+  return sub ? boostSkill(sub, b.power, b.chance) : null;
 }
 function boostSkill(skill, power, chance) {
   if (power === 100 && chance === 100) return skill;
@@ -2535,10 +2549,17 @@ function rows(res) {
 // src/lib/game/skill-defs.ts
 function toSkillDefs(r) {
   const symbols = new Map(r.symbols.map((x) => [x.id, x]));
+  const rates = (r2) => ({
+    ...r2.power_rate != null && Number(r2.power_rate) !== 100 ? { powerRate: Number(r2.power_rate) } : {},
+    ...r2.chance_rate != null && Number(r2.chance_rate) !== 100 ? { chanceRate: Number(r2.chance_rate) } : {}
+  });
   const gambleOf = (s) => {
     const g = r.gamble.filter((r2) => r2.skill_id === s.id);
     if (s.gamble_kind === "dice") {
-      return { kind: "dice", faces: g.filter((r2) => r2.kind === "face" && r2.face).map((r2) => ({ face: r2.face, weight: Number(r2.weight), skillId: r2.result_skill_id })) };
+      return {
+        kind: "dice",
+        faces: g.filter((r2) => r2.kind === "face" && r2.face).map((r2) => ({ face: r2.face, weight: Number(r2.weight), skillId: r2.result_skill_id, ...rates(r2), ...r2.locked && r2.result_skill_id ? { locked: true } : {} }))
+      };
     }
     if (s.gamble_kind === "slot") {
       return {
@@ -2549,7 +2570,7 @@ function toSkillDefs(r) {
         chanceRate: Number(s.slot_chance_rate),
         symbols: g.filter((r2) => r2.kind === "symbol" && r2.symbol_id && symbols.has(r2.symbol_id)).map((r2) => {
           const sym = symbols.get(r2.symbol_id);
-          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...sym.image_path ? { imagePath: sym.image_path } : {}, count: r2.count ?? 1, skillId: r2.result_skill_id };
+          return { id: sym.id, name: sym.name, label: sym.label, color: sym.color, ...sym.image_path ? { imagePath: sym.image_path } : {}, count: r2.count ?? 1, skillId: r2.result_skill_id, ...rates(r2) };
         }),
         miss: g.filter((r2) => r2.kind === "miss" && r2.result_skill_id).map((r2) => ({ skillId: r2.result_skill_id, weight: Number(r2.weight) }))
       };
@@ -3085,7 +3106,7 @@ async function loadSkillDefs(supabase, skillIds) {
     supabase.from("Skills").select("*").in("id", skillIds),
     supabase.from("Skill_Effects").select("skill_id, status_effect_id, chance, to_self").in("skill_id", skillIds),
     supabase.from("Skill_Buffs").select("*").in("skill_id", skillIds).order("sort_order"),
-    supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id").in("skill_id", skillIds).order("sort_order"),
+    supabase.from("Skill_Gamble").select("skill_id, kind, sort_order, face, symbol_id, count, weight, result_skill_id, power_rate, chance_rate, locked").in("skill_id", skillIds).order("sort_order"),
     supabase.from("Slot_Symbols").select("id, name, label, color, image_path")
   ]);
   return toSkillDefs({

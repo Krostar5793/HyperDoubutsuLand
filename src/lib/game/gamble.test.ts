@@ -53,6 +53,21 @@ describe("ダイス", () => {
     expect(s.log[0].join("\n")).toContain("何も起きなかった");
     expect(hpOf(s, "e1")).toBe(1000);
   });
+  it("出目ごとの威力の補正がかかる（個体の表で選んだ特技にも）", () => {
+    const mk = (powerRate: number, table?: Record<string, number>) => {
+      const d: SkillDef = { ...dice, gamble: { kind: "dice", faces: [{ face: 6, weight: 1, skillId: 12, powerRate }] } };
+      const st = createBattle({ allies: [ally(1, { skillIds: [20], ...(table ? { diceTables: { "20": table } } : {}) })], enemies: [enemy(1)], skills: [small, big, d], statusEffects: [], boss: false });
+      return 1000 - hpOf(runTurn(st, [{ actor: "a1", type: "skill", skillId: 20 }], mid), "e1");
+    };
+    expect(mk(300)).toBeGreaterThan(mk(100) * 2);
+    expect(mk(300, { "6": 11 })).toBeGreaterThan(mk(100, { "6": 11 }) * 2);
+  });
+  it("固定の出目は、個体の表があっても特技エディタの特技", () => {
+    const d: SkillDef = { ...dice, gamble: { kind: "dice", faces: [{ face: 6, weight: 1, skillId: 11, locked: true }] } };
+    const st = createBattle({ allies: [ally(1, { skillIds: [20], diceTables: { "20": { "6": 12 } } })], enemies: [enemy(1)], skills: [small, big, d], statusEffects: [], boss: false });
+    expect(runTurn(st, [{ actor: "a1", type: "skill", skillId: 20 }], mid).log[0].join("\n")).toContain("味方1 の こづく！");
+    expect(gambleOutcomes(20, d.gamble!, undefined, { "6": 12 })[0].skillId).toBe(11);
+  });
   it("パッシブで出目の出やすさが変わる", () => {
     const spec = { kind: "dice" as const, faces: [{ face: 1, weight: 1, skillId: 11 }, { face: 2, weight: 1, skillId: 12 }] };
     const o = gambleOutcomes(20, spec, { dice: [{ skillId: null, face: 2, percent: 200 }] });
@@ -100,6 +115,20 @@ describe("スロット", () => {
     const boosted = 1000 - hpOf(mk(200), "e1");
     expect(mk(100).log[0].join("\n")).toContain("セブンが揃った！");
     expect(boosted).toBeGreaterThan(normal * 1.5);
+  });
+  it("絵柄ごとの威力の補正が「揃ったとき」の威力に掛かる", () => {
+    const mk = (symbolRate: number | undefined) => {
+      const one: Extract<GambleSpec, { kind: "slot" }> = { ...slotSpec, powerRate: 200, symbols: [{ ...slotSpec.symbols[0], count: 1, powerRate: symbolRate }] };
+      return 1000 - hpOf(runTurn(
+        createBattle({ allies: [ally(1, { skillIds: [21] })], enemies: [enemy(1)], skills: [big, { ...slot, gamble: one }], statusEffects: [], boss: false, seed: 1 }),
+        [{ actor: "a1", type: "skill", skillId: 21 }],
+        mid,
+      ), "e1");
+    };
+    expect(mk(300)).toBeGreaterThan(mk(undefined) * 2);
+    const o = gambleOutcomes(21, { ...slotSpec, symbols: [{ ...slotSpec.symbols[0], powerRate: 150, chanceRate: 50 }, slotSpec.symbols[1]] }, undefined);
+    expect(o[0].boost).toEqual({ power: 300, chance: 50 });
+    expect(o[1].boost).toEqual({ power: 200, chance: 100 });
   });
   it("パッシブで絵柄が増える・リールが遅くなる", () => {
     expect(symbolCounts(21, slotSpec.symbols, { symbols: [{ skillId: null, symbolId: 1, count: 2 }] })).toEqual([{ id: 1, count: 3 }, { id: 2, count: 3 }]);
