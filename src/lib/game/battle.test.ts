@@ -1016,11 +1016,14 @@ describe("自爆と、自分への効果", () => {
     expect(run(onMiss, mid)).not.toContain("HP が 50 回復した");
   });
 
-  it("AI: HP が多いうちは自爆しにくい", () => {
+  it("AI: 自爆の特技は「戦う」より優先する（HP が多くても）。ほかに良い特技があればそちら", () => {
     const st = make([boom]);
     const me = st.fighters.find((f) => f.key === "a1")!;
     me.tactic = "balanced";
-    expect(autoCommand(st, me)?.type).toBe("fight");
+    expect(autoCommand(st, me)).toMatchObject({ type: "skill", skillId: 50 });
+    const big: SkillDef = { ...fire, id: 52, name: "おおわざ", element_id: null, power: 900, mp_cost: 0, target: "all_enemies" };
+    const st2 = make([boom, big]);
+    expect(autoCommand(st2, st2.fighters.find((f) => f.key === "a1")!)).toMatchObject({ type: "skill", skillId: 52 });
   });
 });
 

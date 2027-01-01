@@ -2488,7 +2488,12 @@ function autoCommand(s, actor) {
     const gain = focused.length && focus ? c.parts[focus] * 10 + sumParts(c.parts) : sumParts(c.parts);
     return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
   };
-  const best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
+  let best = pool.reduce((a, b) => score(b) > score(a) ? b : a);
+  if (best.skill.id === 0) {
+    const gainOf = (c) => score(c) + c.cost;
+    const blast = pool.filter((c) => c.skill.self?.faint && c.skill.self.condition !== "miss" && gainOf(c) > 0);
+    if (blast.length) best = blast.reduce((a, b) => gainOf(b) > gainOf(a) ? b : a);
+  }
   if (best.skill === DEFEND_PSEUDO) return { actor: actor.key, type: "defend" };
   return best.skill.id === 0 ? { actor: actor.key, type: "fight", target: best.target } : { actor: actor.key, type: "skill", skillId: best.skill.id, target: best.target };
 }

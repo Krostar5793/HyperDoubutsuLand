@@ -3069,7 +3069,13 @@ export function autoCommand(s: BattleState, actor: Fighter): Command | null {
     // よく使う特技: 見込み（効果のぶん）を倍にする（見込みがなければそのまま）
     return (favor.has(c.skill.id) && gain > 0 ? gain * AUTO_FAVOR_RATE : gain) - c.cost - c.mp * 0.01;
   };
-  const best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+  let best = pool.reduce((a, b) => (score(b) > score(a) ? b : a));
+  // 自爆の特技は「戦う」より優先する: 「戦う」を選ぶところで、見込みのある（自爆のぶんを引く前がプラスの）自爆の特技があれば、そちらを使う
+  if (best.skill.id === 0) {
+    const gainOf = (c: (typeof candidates)[number]) => score(c) + c.cost;
+    const blast = pool.filter((c) => c.skill.self?.faint && c.skill.self.condition !== "miss" && gainOf(c) > 0);
+    if (blast.length) best = blast.reduce((a, b) => (gainOf(b) > gainOf(a) ? b : a));
+  }
   if (best.skill === DEFEND_PSEUDO) return { actor: actor.key, type: "defend" };
   return best.skill.id === 0
     ? { actor: actor.key, type: "fight", target: best.target }
