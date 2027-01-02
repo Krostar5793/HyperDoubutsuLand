@@ -1375,7 +1375,7 @@ function countDownAilments(s, log, random) {
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive"), ...ailmentsOf(s, f, "destiny_bond")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1646,9 +1646,10 @@ function performSkill(s, actor, skill, c, log, random) {
   const chosen = c.target ? get(s, c.target) : void 0;
   const aim = chosen && chosen.side !== actor.side && healAtFoes(s, skill) ? skill.target === "ally" ? "enemy" : "all_enemies" : skill.target;
   for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, aim, c.target, random)) {
+    if (actor.fainted) break;
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
-      if (t.fainted) break;
+      if (t.fainted || actor.fainted) break;
       applySkillTo(s, actor, t, skill, log, random, outcome);
     }
   }
@@ -1792,7 +1793,9 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
         restoreHp(s, f, r.amount, log, { absorb: true, message: (n) => `${f.name} は攻撃を吸収して HP が ${n} 回復した！` }, random);
       } else {
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
+        const bond = f.side !== actor.side ? ailmentsOf(s, f, "destiny_bond")[0] : void 0;
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via, noWake }, random);
+        if (bond && f.fainted) dragDown(s, f, actor, bond.def, log, random);
       }
     });
     if (landed) runStatusTriggers(s, actor, target, skill, log, random);
@@ -1960,6 +1963,22 @@ function applyHit(s, actor, target, kind, baseAmount, levelOf, log, random, appl
   apply(get(s, o.monsterId), { type: o.type, amount: o.amount }, {
     level: last.level,
     via: last.stage === "direct" ? void 0 : last.stage
+  });
+}
+function dragDown(s, holder, killer, def, log, random) {
+  if (killer.fainted || isChallengeTarget(s, killer)) return;
+  const chance = Math.min(100, Math.max(0, def.chance ?? 100)) / 100;
+  applyHit(s, holder, killer, "status", chance, (x) => statusResistOf(s, x, def, holder), log, random, (x, r) => {
+    if (x.fainted || x.key === holder.key || isChallengeTarget(s, x)) return;
+    if (random() >= r.amount) {
+      log.push(`${x.name} は ${def.name}を逃れた！`);
+      log.fx({ kind: "resist", target: x.key });
+      return;
+    }
+    log.push(`${holder.name} は ${x.name} を${def.name}にした！`);
+    x.hp = 0;
+    log.fx({ kind: "damage", target: x.key, amount: 0, hp: 0 });
+    faint(s, x, log, random);
   });
 }
 function applyAilment(s, f, def, log, random) {
@@ -2303,12 +2322,21 @@ function ailmentWorth(s, target, def, fight, turns) {
     // 耐性アップは、かかった側に良い
     resist_up: -fight * turns * 0.2,
     type_seal: 0,
+    // 道連れ: かかった側に良い（もうかかっていれば足さない）
+    destiny_bond: target.ailments?.[String(def.id)] ? 0 : -bondWorth(s, target, def),
     // 即死: 残りの HP をまるごと削り、さらに倒すぶん（ダメージチャレンジの的は倒れない）
     instant_death: isChallengeTarget(s, target) ? 0 : target.hp + target.stats.hp * 0.5,
     // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
     auto_revive: target.ailments?.[String(def.id)] ? 0 : -(target.stats.hp * (def.value ?? 50) / 100) * ((def.chance ?? 100) / 100) * Math.min(1, turns / 3)
   };
   return worth[def.effect_type] ?? 0;
+}
+function bondWorth(s, holder, def) {
+  const foes = fieldOf(s, holder.side === "ally" ? "enemy" : "ally").filter((f) => !isChallengeTarget(s, f));
+  if (foes.length === 0) return 0;
+  const foeWorth = foes.reduce((n, f) => n + f.hp + f.stats.hp * 0.5, 0) / foes.length;
+  const danger = Math.max(0, 1 - holder.hp / Math.max(1, holder.stats.hp));
+  return foeWorth * (Math.min(100, Math.max(0, def.chance ?? 100)) / 100) * danger;
 }
 var valuingSeal = false;
 function sealLossPerTurn(s, target, typeId) {
@@ -2440,7 +2468,7 @@ function selfValue(s, actor, skill, foe) {
       coverGain += substituteValue(s, actor, actor, eff.chance);
       continue;
     }
-    const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : def.effect_type === "damage_taken" ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100) : fight * turns * 0.3;
+    const loss = def.effect_type === "stat_down" ? fight * (BATTLE.downPercentPerStage / 100) * (def.stages ?? 1) * 3 : def.effect_type === "paralysis" || def.effect_type === "sleep" ? fight * turns : def.effect_type === "poison" ? actor.stats.hp * (def.value ?? 0) / 100 * turns : def.effect_type === "destiny_bond" ? actor.ailments?.[String(def.id)] ? 0 : -bondWorth(s, actor, def) : def.effect_type === "doom" || def.effect_type === "endure" ? 0 : def.effect_type === "damage_taken" ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100) : fight * turns * 0.3;
     cost += loss * (eff.chance / 100);
   }
   return { gain: gain + healGain + coverGain, cost };

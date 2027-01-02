@@ -83,6 +83,12 @@ const TYPES: Record<StatusEffectType, { label: string; help: string; turns?: boo
     turns: true,
     value: "被ダメージの増減（%。+ で増える、− で減る。−100〜1000）",
   },
+  destiny_bond: {
+    label: "道連れ",
+    help: "かかっているあいだに相手の攻撃で倒されると、倒した相手も確率で倒れる（倒した相手の、この状態異常への耐性で判定。反射は霧散する）。特技の「自分への効果」や、味方にかける追加効果で使う（自分・味方にかけるときは耐性で防がない）。自動蘇生で起き上がったときは発動しない。ダメージチャレンジの的は倒れない",
+    turns: true,
+    chance: "道連れにする確率（%）",
+  },
   instant_death: {
     label: "即死",
     help: "かかった時点で HP が 0 になって倒れる（付与率と耐性で判定する）。状態としては残らないので、生き返っても引き継がない。生き残る状態（食いしばり）・死亡カウントでも耐えられない。自動蘇生は効く。ダメージチャレンジの的は倒れない",
@@ -129,7 +135,11 @@ function withDefaults(d: EditorStatusEffect, t: StatusEffectType): EditorStatusE
           ? 50
           : (d.value ?? (t === "poison" ? 10 : t === "doom" ? 3 : 1))
       : d.value,
-    chance: spec.chance ? (d.effect_type !== t && t === "auto_revive" ? 100 : (d.chance ?? (t === "sleep" ? 50 : 30))) : d.chance,
+    chance: spec.chance
+      ? d.effect_type !== t && (t === "auto_revive" || t === "destiny_bond")
+        ? 100
+        : (d.chance ?? (t === "sleep" ? 50 : 30))
+      : d.chance,
   };
 }
 

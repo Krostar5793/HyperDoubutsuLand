@@ -367,6 +367,8 @@ export type SkillBuff =
  *   paralysis  : 麻痺。行動できない（自分の番 turns 回ぶん）
  *   resist_down: 耐性低下。状態異常・属性・タイプへの耐性が value 段階下がる（ターンの終わりに数えて turns ターン。重ねると足し算で 4 段階まで）
  *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める（眠りをかける攻撃のダメージでは覚めない）
+ *   destiny_bond: 道連れ。かかっているあいだに相手の攻撃で倒されると、倒した相手も chance % の確率で倒れる
+ *                （倒した相手の、この状態異常への耐性で判定。反射は霧散する）。ターンの終わりに数えて turns ターン
  *   instant_death: 即死。かかった時点で HP が 0 になって倒れる（状態としては残らない。生き残る状態・死亡カウントでも耐えられない）
  *   doom       : 死亡カウント。turns にカウント（value）を持ち、自分の番が終わるたびに 1 減り、0 になると倒れる。
  *                カウント中は、死に至るダメージを受けても HP 1 で耐える。もう一度かけられてもカウントは変わらない
@@ -397,7 +399,8 @@ export type AilmentKind =
   | "resist_up"
   | "type_seal"
   | "auto_revive"
-  | "instant_death";
+  | "instant_death"
+  | "destiny_bond";
 
 /**
  * 結界の効果の種類（戦場全体にかかる。敵味方どちらにも効く）
@@ -1580,7 +1583,7 @@ function countDownAilments(s: BattleState, log: Recorder, random: () => number) 
     for (const x of ailmentsOf(s, f, "confusion")) {
       if (random() * 100 < (x.def.chance ?? 0)) cureAilment(f, x.id, x.def, log, "正気に戻った！");
     }
-    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive")]) {
+    for (const x of [...ailmentsOf(s, f, "resist_down"), ...ailmentsOf(s, f, "resist_up"), ...ailmentsOf(s, f, "endure"), ...ailmentsOf(s, f, "substitute"), ...ailmentsOf(s, f, "damage_taken"), ...ailmentsOf(s, f, "auto_revive"), ...ailmentsOf(s, f, "destiny_bond")]) {
       if (x.a.turns === null) continue;
       x.a.turns -= 1;
       if (x.a.turns <= 0) cureAilment(f, x.id, x.def, log);
@@ -1900,10 +1903,12 @@ function performSkill(s: BattleState, actor: Fighter, skill: SkillDef, c: Extrac
   const aim: SkillTarget =
     chosen && chosen.side !== actor.side && healAtFoes(s, skill) ? (skill.target === "ally" ? "enemy" : "all_enemies") : skill.target;
   for (const aimed of skill.revive ? [] : forced && !forced.fainted ? [forced] : pickTargets(s, actor, aim, c.target, random)) {
+    // 使い手が倒れたら（道連れ・反射など）、残りの相手には当たらない
+    if (actor.fainted) break;
     // 身代わり: 味方の受ける攻撃を、身代わりの状態の味方がすべて受ける（全体攻撃なら当たる数だけ受ける）
     const t = substituteFor(s, actor, aimed, skill, log);
     for (let i = 0; i < hits; i++) {
-      if (t.fainted) break;
+      if (t.fainted || actor.fainted) break;
       applySkillTo(s, actor, t, skill, log, random, outcome);
     }
   }
@@ -2088,7 +2093,10 @@ function applySkillTo(
       } else {
         // 吸収のために、自分以外が実際に減った HP を数える
         if (f.key !== actor.key) outcome.dealt += Math.min(r.amount, f.hp);
+        // 道連れ: 相手の攻撃で倒されたら、倒した相手も（確率・耐性で）倒れる
+        const bond = f.side !== actor.side ? ailmentsOf(s, f, "destiny_bond")[0] : undefined;
         damage(s, f, r.amount, log, { crit, level: info.level, via: info.via, noWake }, random);
+        if (bond && f.fainted) dragDown(s, f, actor, bond.def, log, random);
       }
     });
     // 攻撃が相手に当たったら: 自分の「攻撃で状態異常」→ 相手に、相手の「反撃で状態異常」→ 自分に
@@ -2315,6 +2323,24 @@ function applyHit(
 }
 
 /** 状態異常（ステータスダウン以外）をかける。もうかかっていたら残りを長い方にする（耐性低下は段階を足す） */
+/** 道連れ: 倒れた holder が、倒した killer を（道連れの付与率・killer の耐性で）倒す。反射は霧散する（holder はもう倒れている） */
+function dragDown(s: BattleState, holder: Fighter, killer: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
+  if (killer.fainted || isChallengeTarget(s, killer)) return;
+  const chance = Math.min(100, Math.max(0, def.chance ?? 100)) / 100;
+  applyHit(s, holder, killer, "status", chance, (x) => statusResistOf(s, x, def, holder), log, random, (x, r) => {
+    if (x.fainted || x.key === holder.key || isChallengeTarget(s, x)) return;
+    if (random() >= r.amount) {
+      log.push(`${x.name} は ${def.name}を逃れた！`);
+      log.fx({ kind: "resist", target: x.key });
+      return;
+    }
+    log.push(`${holder.name} は ${x.name} を${def.name}にした！`);
+    x.hp = 0;
+    log.fx({ kind: "damage", target: x.key, amount: 0, hp: 0 });
+    faint(s, x, log, random);
+  });
+}
+
 function applyAilment(s: BattleState, f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
   // 即死: その場で HP が 0 になって倒れる（状態としては残らないので、生き返っても引き継がない）。
   // 生き残る状態・死亡カウントでも耐えられない。ダメージチャレンジの的は倒れない
@@ -2785,6 +2811,8 @@ function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fig
         // 耐性アップは、かかった側に良い
         resist_up: -fight * turns * 0.2,
         type_seal: 0,
+        // 道連れ: かかった側に良い（もうかかっていれば足さない）
+        destiny_bond: target.ailments?.[String(def.id)] ? 0 : -bondWorth(s, target, def),
         // 即死: 残りの HP をまるごと削り、さらに倒すぶん（ダメージチャレンジの的は倒れない）
         instant_death: isChallengeTarget(s, target) ? 0 : target.hp + target.stats.hp * 0.5,
         // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
@@ -2793,6 +2821,18 @@ function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fig
           : -((target.stats.hp * (def.value ?? 50)) / 100) * ((def.chance ?? 100) / 100) * Math.min(1, turns / 3),
       };
   return worth[def.effect_type as AilmentKind] ?? 0;
+}
+
+/**
+ * 道連れの見込み（自動の行動用。かかった側に良いぶん）: 相手を 1 体倒す見込み（相手の残りの HP ＋ 最大 HP の半分の平均）×
+ * 道連れの確率 × 倒されそうな度合い（HP が減っているほど大きい。満タンなら 0）
+ */
+function bondWorth(s: BattleState, holder: Fighter, def: StatusEffectDef): number {
+  const foes = fieldOf(s, holder.side === "ally" ? "enemy" : "ally").filter((f) => !isChallengeTarget(s, f));
+  if (foes.length === 0) return 0;
+  const foeWorth = foes.reduce((n, f) => n + f.hp + f.stats.hp * 0.5, 0) / foes.length;
+  const danger = Math.max(0, 1 - holder.hp / Math.max(1, holder.stats.hp));
+  return foeWorth * (Math.min(100, Math.max(0, def.chance ?? 100)) / 100) * danger;
 }
 
 /** 封印の見込みを数えている途中か（封じられる特技の見込みの中で、また封印を数えないように） */
@@ -2987,7 +3027,11 @@ function selfValue(s: BattleState, actor: Fighter, skill: SkillDef, foe: Fighter
           ? fight * turns
           : def.effect_type === "poison"
             ? ((actor.stats.hp * (def.value ?? 0)) / 100) * turns
-            : def.effect_type === "doom" || def.effect_type === "endure"
+            : def.effect_type === "destiny_bond"
+              ? actor.ailments?.[String(def.id)]
+                ? 0
+                : -bondWorth(s, actor, def)
+              : def.effect_type === "doom" || def.effect_type === "endure"
               ? 0
               : def.effect_type === "damage_taken"
                 ? (foe ? Math.max(1, estimateDamage(s, foe, actor, FIGHT)) : 0) * turns * ((def.value ?? 0) / 100)

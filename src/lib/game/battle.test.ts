@@ -2634,3 +2634,63 @@ describe("即死", () => {
     expect(autoCommand(st, st.fighters[0])).toMatchObject({ type: "skill", skillId: 90 });
   });
 });
+
+describe("道連れ", () => {
+  const bond: StatusEffectDef = { id: 85, name: "道連れ", effect_type: "destiny_bond", turnsMin: 2, turnsMax: 2, chance: 100 };
+  const half: StatusEffectDef = { ...bond, id: 86, chance: 50 };
+  const reraise: StatusEffectDef = { id: 87, name: "リレイズ", effect_type: "auto_revive", turnsMin: 3, turnsMax: 3, value: 25, chance: 100 };
+  const pledge: SkillDef = {
+    ...fire, id: 95, name: "みちづれ", category: "support", power: 0, mp_cost: 0, target: "self", element_id: null, effects: [],
+    self: { effects: [{ status_effect_id: 85, chance: 100 }] },
+  };
+  const make = (e: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { skillIds: [95], stats: stats({ hp: 50, spd: 99 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 999, atk: 999, spd: 1 }), ...e })],
+      skills: [pledge],
+      statusEffects: [...effects, bond, half, reraise],
+      boss: false,
+      pvp: true,
+    });
+  const get1 = (st: ReturnType<typeof make>, k: string) => st.fighters.find((f) => f.key === k)!;
+  const turn = (st: ReturnType<typeof make>, random = mid) =>
+    runTurn(st, [{ actor: "a1", type: "skill", skillId: 95 }], random, [{ actor: "e1", type: "fight", target: "a1" }]);
+
+  it("かかっているあいだに相手の攻撃で倒されると、倒した相手も倒れる", () => {
+    const t = turn(make());
+    expect(get1(t, "a1").fainted).toBe(true);
+    expect(get1(t, "e1").fainted).toBe(true);
+    expect(get1(t, "e1").hp).toBe(0);
+    expect(t.log[0].join("\n")).toContain("敵1 を道連れにした！");
+  });
+  it("倒した相手の耐性で防げる", () => {
+    const t = turn(make({ statusResist: { "85": "immune" } }));
+    expect(get1(t, "a1").fainted).toBe(true);
+    expect(get1(t, "e1").fainted).toBe(false);
+  });
+  it("確率に外れると道連れにならない", () => {
+    const st = make();
+    get1(st, "a1").ailments = { "86": { turns: 2, name: "道連れ" } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }], () => 0.99, [{ actor: "e1", type: "fight", target: "a1" }]);
+    expect(get1(t, "a1").fainted).toBe(true);
+    expect(get1(t, "e1").fainted).toBe(false);
+    expect(t.log[0].join("\n")).toContain("道連れを逃れた");
+  });
+  it("自動蘇生で起き上がったら発動しない。ターンの終わりに数えて切れる", () => {
+    const st = make();
+    get1(st, "a1").ailments = { "85": { turns: 1, name: "道連れ" }, "87": { turns: 3, name: "リレイズ" } };
+    const t = runTurn(st, [{ actor: "a1", type: "defend" }], mid, [{ actor: "e1", type: "fight", target: "a1" }]);
+    expect(get1(t, "a1").fainted).toBe(false);
+    expect(get1(t, "e1").fainted).toBe(false);
+    const quiet = make({ stats: stats({ hp: 999, atk: 0, spd: 1 }) });
+    get1(quiet, "a1").ailments = { "85": { turns: 1, name: "道連れ" } };
+    const t2 = runTurn(quiet, [{ actor: "a1", type: "defend" }], mid, [{ actor: "e1", type: "defend" }]);
+    expect(get1(t2, "a1").ailments?.["85"]).toBeUndefined();
+  });
+  it("オートは HP が減っているときに道連れを使う（満タンなら使わない）", () => {
+    const st = make();
+    expect(autoCommand(st, get1(st, "a1"))?.type).not.toBe("skill");
+    get1(st, "a1").hp = 5;
+    expect(autoCommand(st, get1(st, "a1"))).toMatchObject({ type: "skill", skillId: 95 });
+  });
+});
