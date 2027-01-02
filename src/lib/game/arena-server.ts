@@ -444,6 +444,7 @@ export type ArenaPartyMember = PreviewMember & {
   evasion: number;
   actionSpeed: number;
   damageTaken: number;
+  damageTakenBy: NonNullable<FighterInput["damageTakenBy"]>;
   endure: number | null;
   statusTriggers: NonNullable<FighterInput["statusTriggers"]>;
   counters: NonNullable<FighterInput["counters"]>;
@@ -503,6 +504,7 @@ export async function arenaPartyDetail(supabase: Admin, partyId: number) {
         evasion: f.evasion ?? 0,
         actionSpeed: f.actionSpeed ?? 0,
         damageTaken: f.damageTaken ?? 1,
+        damageTakenBy: f.damageTakenBy ?? [],
         endure: f.endure ?? null,
         statusTriggers: f.statusTriggers ?? [],
         counters: f.counters ?? [],

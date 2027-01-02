@@ -1,5 +1,5 @@
 import type { CounterDef, StatusTrigger } from "./battle";
-import type { CountSpec, SkillMod } from "./passives";
+import { damageTakenTargetText, type CountSpec, type SkillMod } from "./passives";
 
 /**
  * 戦闘で使う形になったパッシブ特技・装備の効果（Fighter の skillMods・multiAction など）を、画面に出す文にする。
@@ -12,6 +12,8 @@ export type FighterEffects = {
   actionSpeed?: number;
   /** 受けるダメージの倍率（1 なら変化なし） */
   damageTaken?: number;
+  /** 属性・特技のタイプを指定した被ダメージ減少 */
+  damageTakenBy?: { elementId: number | null; typeId: number | null; rate: number }[];
   endure?: number | null;
   statusTriggers?: StatusTrigger[];
   counters?: CounterDef[];
@@ -87,6 +89,11 @@ export function describeFighterEffects(f: FighterEffects, n: EffectNames = {}): 
   if (f.damageTaken !== undefined && f.damageTaken !== 1) {
     const pct = round((1 - f.damageTaken) * 100);
     lines.push(pct >= 0 ? `受けるダメージ ${pct}% 減` : `受けるダメージ ${-pct}% 増`);
+  }
+  for (const d of f.damageTakenBy ?? []) {
+    const pct = round((1 - d.rate) * 100);
+    const by = damageTakenTargetText(d.elementId, d.typeId, n as { elements?: Record<string, string>; skillTypes?: Record<string, string> });
+    lines.push(pct >= 0 ? `${by}受けるダメージ ${pct}% 減` : `${by}受けるダメージ ${-pct}% 増`);
   }
   if (f.endure != null) {
     lines.push(`死に至るダメージを受けても HP 1 で生き残る（${n.statusEffects?.[f.endure] ?? "？"}。戦闘ごとに 1 回）`);

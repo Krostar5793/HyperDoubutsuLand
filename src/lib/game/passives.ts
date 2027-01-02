@@ -168,9 +168,34 @@ export function endureStatusOf(passives: PassiveRow[]): number | null {
 }
 
 export function damageTakenRateOf(passives: PassiveRow[]) {
-  const values = passives.filter((p) => p.effect_type === "damage_taken").map((p) => Math.min(100, num(p.value)));
+  // 属性・特技のタイプを指定したものは damageTakenByOf（受けた攻撃で決まる）
+  const values = passives.filter((p) => p.effect_type === "damage_taken" && p.element_id == null && p.skill_type_id == null).map((p) => Math.min(100, num(p.value)));
   if (values.length === 0) return 1;
   return Math.round(values.reduce((r, v) => r * (1 - v / 100), 1) * 10000) / 10000;
+}
+
+/**
+ * 属性・特技のタイプを指定した被ダメージ減少（damage_taken で element_id・skill_type_id のどちらか・両方があるもの）。
+ * 受けた攻撃の属性・タイプが合うときだけ rate 倍（両方あれば両方が合うとき）。いくつも合えば掛け算
+ */
+export function damageTakenByOf(passives: PassiveRow[]): { elementId: number | null; typeId: number | null; rate: number }[] {
+  return passives
+    .filter((p) => p.effect_type === "damage_taken" && (p.element_id != null || p.skill_type_id != null))
+    .map((p) => ({ elementId: p.element_id ?? null, typeId: p.skill_type_id ?? null, rate: Math.max(0, 1 - Math.min(100, num(p.value)) / 100) }))
+    .filter((x) => x.rate !== 1);
+}
+
+/** 被ダメージ減少の対象（「〜の」。属性・タイプの指定がなければ空） */
+export function damageTakenTargetText(
+  elementId: number | null | undefined,
+  typeId: number | null | undefined,
+  names: { elements?: Record<string, string>; skillTypes?: Record<string, string> },
+): string {
+  const parts = [
+    elementId != null ? `${names.elements?.[elementId] ?? "？"}属性` : "",
+    typeId != null ? `${names.skillTypes?.[typeId] ?? "？"}タイプ` : "",
+  ].filter(Boolean);
+  return parts.length ? `${parts.join("・")}の攻撃で` : "";
 }
 
 /**
@@ -670,8 +695,10 @@ export function describePassive(
       return `攻撃の回避率 ${sign(v)}%`;
     case "action_speed":
       return `行動の素早さ ${sign(v)}%（順番を決めるとき。補正のある特技を使うときは特技の補正だけ）`;
-    case "damage_taken":
-      return v >= 0 ? `受けるダメージ ${v}% 減` : `受けるダメージ ${-v}% 増`;
+    case "damage_taken": {
+      const by = damageTakenTargetText(p.element_id, p.skill_type_id, names);
+      return v >= 0 ? `${by}受けるダメージ ${v}% 減` : `${by}受けるダメージ ${-v}% 増`;
+    }
     case "endure":
       return `死に至るダメージを受けても HP 1 で生き残る（${names.statusEffects?.[p.status_effect_id ?? ""] ?? "？"}。戦闘ごとに 1 回）`;
     case "counter": {

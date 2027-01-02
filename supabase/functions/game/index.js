@@ -67,9 +67,12 @@ function endureStatusOf(passives) {
   return passives.find((p) => p.effect_type === "endure" && p.status_effect_id !== null)?.status_effect_id ?? null;
 }
 function damageTakenRateOf(passives) {
-  const values = passives.filter((p) => p.effect_type === "damage_taken").map((p) => Math.min(100, num(p.value)));
+  const values = passives.filter((p) => p.effect_type === "damage_taken" && p.element_id == null && p.skill_type_id == null).map((p) => Math.min(100, num(p.value)));
   if (values.length === 0) return 1;
   return Math.round(values.reduce((r, v) => r * (1 - v / 100), 1) * 1e4) / 1e4;
+}
+function damageTakenByOf(passives) {
+  return passives.filter((p) => p.effect_type === "damage_taken" && (p.element_id != null || p.skill_type_id != null)).map((p) => ({ elementId: p.element_id ?? null, typeId: p.skill_type_id ?? null, rate: Math.max(0, 1 - Math.min(100, num(p.value)) / 100) })).filter((x) => x.rate !== 1);
 }
 function actionSpeedOf(passives) {
   return passives.filter((p) => p.effect_type === "action_speed").reduce((sum, p) => sum + num(p.value), 0);
@@ -752,8 +755,15 @@ function typeSealOf(s, f, skill) {
   if (field) return { def: { name: field.name }, field: true };
   return ailmentsOf(s, f, "type_seal").find((x) => x.def.skillTypeId === skill.typeId);
 }
-function damageTakenOf(s, f) {
-  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
+function damageTakenOf(s, f, skill) {
+  let rate = f.damageTaken ?? 1;
+  for (const d of f.damageTakenBy ?? []) {
+    if (!skill) continue;
+    if (d.elementId != null && skill.element_id !== d.elementId) continue;
+    if (d.typeId != null && (skill.typeId ?? null) !== d.typeId) continue;
+    rate *= d.rate;
+  }
+  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
 }
 function shieldRateOf(s, f) {
   const sh = f.pattern?.shield;
@@ -1748,7 +1758,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
       log.push(`${target.name} は核に守られている！`);
       log.fx({ kind: "shielded", target: target.key });
     }
-    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target, skill) * shield * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
@@ -2176,7 +2186,7 @@ function healAmount(s, actor, skill) {
 function estimateDamage(s, actor, target, skill) {
   const shield = shieldRateOf(s, target);
   if (shield === 0) return 0;
-  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target, skill) * shield * statusRateOf(actor, target, skill);
   base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   const t = typeLevelOf(s, target, skill, actor);
@@ -3234,6 +3244,7 @@ async function buildFighters(supabase, units) {
       evasion: evasionOf(passives),
       actionSpeed: actionSpeedOf(passives),
       damageTaken: damageTakenRateOf(passives),
+      ...damageTakenByOf(passives).length ? { damageTakenBy: damageTakenByOf(passives) } : {},
       endure: endureStatusOf(passives),
       statusTriggers: statusTriggersOf(passives),
       breaks: breaksOf(passives),
@@ -4800,6 +4811,7 @@ async function arenaPartyDetail(supabase, partyId) {
       evasion: f.evasion ?? 0,
       actionSpeed: f.actionSpeed ?? 0,
       damageTaken: f.damageTaken ?? 1,
+      damageTakenBy: f.damageTakenBy ?? [],
       endure: f.endure ?? null,
       statusTriggers: f.statusTriggers ?? [],
       counters: f.counters ?? []

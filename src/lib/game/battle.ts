@@ -264,9 +264,22 @@ export function typeSealOf(
   return ailmentsOf(s, f, "type_seal").find((x) => x.def.skillTypeId === skill.typeId);
 }
 
-/** 受ける攻撃のダメージの倍率（パッシブ特技・装備の被ダメージ減少 × 状態異常の被ダメージ増減） */
-export function damageTakenOf(s: Pick<BattleState, "statusEffects">, f: Pick<Fighter, "ailments" | "damageTaken">): number {
-  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), f.damageTaken ?? 1);
+/**
+ * 受ける攻撃のダメージの倍率（パッシブ特技・装備の被ダメージ減少 × 属性・タイプを指定した被ダメージ減少（skill が合うとき）× 状態異常の被ダメージ増減）
+ */
+export function damageTakenOf(
+  s: Pick<BattleState, "statusEffects">,
+  f: Pick<Fighter, "ailments" | "damageTaken" | "damageTakenBy">,
+  skill?: Pick<SkillDef, "element_id" | "typeId">,
+): number {
+  let rate = f.damageTaken ?? 1;
+  for (const d of f.damageTakenBy ?? []) {
+    if (!skill) continue;
+    if (d.elementId != null && skill.element_id !== d.elementId) continue;
+    if (d.typeId != null && (skill.typeId ?? null) !== d.typeId) continue;
+    rate *= d.rate;
+  }
+  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
 }
 
 /** 核の守りで受けるダメージの倍率（守られていなければ 1。100 % なら 0） */
@@ -470,6 +483,8 @@ export type Fighter = {
   actionSpeed?: number;
   /** 受けるダメージの倍率（パッシブ特技・装備の被ダメージ減少。なければ 1）。攻撃のダメージの最後にかける */
   damageTaken?: number;
+  /** 属性・特技のタイプを指定した被ダメージ減少（受けた攻撃の属性・タイプが合うときだけ rate 倍。両方あれば両方が合うとき） */
+  damageTakenBy?: { elementId: number | null; typeId: number | null; rate: number }[];
   /** パッシブ特技・装備の「生き残る」: 生き残る状態（Status_Effects.id）。持っているだけで発動する */
   endure?: number | null;
   /** この戦闘で、もう生き残る効果が発動したか（1 回の戦闘で 1 回まで） */
@@ -2011,7 +2026,7 @@ function applySkillTo(
       log.fx({ kind: "shielded", target: target.key });
     }
     // 威力の変化（パッシブ・装備）・被ダメージ減少は、攻撃と防御から出したダメージの最後にかける
-    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
+    let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target, skill) * shield * statusRateOf(actor, target, skill);
     base *= 1 - BATTLE.amountVariance + random() * BATTLE.amountVariance * 2;
     const crit = random() * 100 < critRateOf(actor, skill, s);
     if (crit) {
@@ -2599,7 +2614,7 @@ function healAmount(s: BattleState, actor: Fighter, skill: SkillDef): number {
 function estimateDamage(s: BattleState, actor: Fighter, target: Fighter, skill: SkillDef): number {
   const shield = shieldRateOf(s, target);
   if (shield === 0) return 0;
-  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target) * shield * statusRateOf(actor, target, skill);
+  let base = attackAmount(s, actor, target, skill) * damageTakenOf(s, target, skill) * shield * statusRateOf(actor, target, skill);
   base = Math.min(maxDamageOf(s), Math.max(1, base));
   if (target.defending) base *= BATTLE.defendMultiplier;
   // 特技のタイプが吸収・反射なら、そちらで見る（属性の倍率はかけない）

@@ -19,7 +19,7 @@ import {
   type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { actionSpeedOf, breaksOf, countersOf, resolvePassiveResist, applyPassiveStats, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, breaksOf, countersOf, resolvePassiveResist, applyPassiveStats, damageTakenByOf, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
 import { toSkillDefs, toStatusEffectDef } from "./skill-defs";
 import { battleItemEffect } from "./items";
 import { rollEventLoot, type AreaConfig, type AreaBossPattern, type AreaEventLoot, type Enemy } from "./explore";
@@ -244,6 +244,7 @@ async function buildFighters(supabase: Admin, units: Unit[]): Promise<FighterInp
       evasion: evasionOf(passives),
       actionSpeed: actionSpeedOf(passives),
       damageTaken: damageTakenRateOf(passives),
+      ...(damageTakenByOf(passives).length ? { damageTakenBy: damageTakenByOf(passives) } : {}),
       endure: endureStatusOf(passives),
       statusTriggers: statusTriggersOf(passives),
       breaks: breaksOf(passives),

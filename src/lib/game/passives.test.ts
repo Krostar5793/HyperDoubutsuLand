@@ -6,6 +6,7 @@ import {
   breaksOf,
   chanceBonus,
   critBonus,
+  damageTakenByOf,
   damageTakenRateOf,
   evasionOf,
   describePassive,
@@ -232,6 +233,19 @@ describe("被ダメージ減少", () => {
     expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: 30 }), row({ effect_type: "damage_taken", value: 30 })])).toBe(0.49);
     expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: -20 })])).toBe(1.2);
     expect(damageTakenRateOf([row({ effect_type: "damage_taken", value: 150 })])).toBe(0);
+  });
+  it("属性・タイプを指定したものは、いつもの倍率に入れず、受けた攻撃で決まる別の一覧にする", () => {
+    const list = [
+      row({ effect_type: "damage_taken", value: 30 }),
+      row({ effect_type: "damage_taken", value: 50, element_id: 1 }),
+      row({ effect_type: "damage_taken", value: -20, skill_type_id: 3 }),
+    ];
+    expect(damageTakenRateOf(list)).toBe(0.7);
+    expect(damageTakenByOf(list)).toEqual([
+      { elementId: 1, typeId: null, rate: 0.5 },
+      { elementId: null, typeId: 3, rate: 1.2 },
+    ]);
+    expect(describePassive({ ...list[1], skill_id: 0 }, { elements: { "1": "炎" } })).toBe("炎属性の攻撃で受けるダメージ 50% 減");
   });
 });
 

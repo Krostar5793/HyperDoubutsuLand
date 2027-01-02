@@ -2555,3 +2555,30 @@ describe("オートの行動は実行する直前に選び直す", () => {
     expect(hp(after, "e1")).toBeGreaterThan(500);
   });
 });
+
+describe("属性・タイプを指定した被ダメージ減少", () => {
+  const typed: SkillDef = { ...fire, id: 61, name: "かみつく", element_id: null, mp_cost: 0, typeId: 7 };
+  const lost = (damageTakenBy: FighterInput["damageTakenBy"], c: Command) => {
+    const st = createBattle({
+      allies: [ally(1, { skillIds: [1, 61], stats: stats({ mp: 999, spd: 99 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 9999, spd: 1, atk: 0 }), ...(damageTakenBy ? { damageTakenBy } : {}) })],
+      skills: [{ ...fire, mp_cost: 0 }, typed],
+      statusEffects: effects,
+      boss: false,
+    });
+    return 9999 - runTurn(st, [c], mid).fighters.find((f) => f.key === "e1")!.hp;
+  };
+  const useFire: Command = { actor: "a1", type: "skill", skillId: 1, target: "e1" };
+  const bite: Command = { actor: "a1", type: "skill", skillId: 61, target: "e1" };
+  const fight: Command = { actor: "a1", type: "fight", target: "e1" };
+
+  it("属性が合う攻撃だけ減る（「戦う」は属性なし）", () => {
+    const by = [{ elementId: 1, typeId: null, rate: 0.5 }];
+    expect(lost(by, useFire)).toBeCloseTo(lost(undefined, useFire) * 0.5, -1);
+    expect(lost(by, fight)).toBe(lost(undefined, fight));
+  });
+  it("タイプが合う攻撃だけ。属性とタイプの両方を指定したら両方が合うときだけ", () => {
+    expect(lost([{ elementId: null, typeId: 7, rate: 0.5 }], bite)).toBeCloseTo(lost(undefined, bite) * 0.5, -1);
+    expect(lost([{ elementId: 1, typeId: 7, rate: 0.5 }], bite)).toBe(lost(undefined, bite));
+  });
+});

@@ -481,13 +481,39 @@ export function PassiveEffectsEditor({
                 <span>%</span>
                 <span className="text-xs opacity-60">
                   {p.effect_type === "damage_taken"
-                    ? "受ける攻撃のダメージをこのぶん減らす（威力の変化と同じく、防御を引いたあとの最後にかける。30 なら 0.7 倍）。マイナスで増える。いくつも重なると掛け算（30% と 30% なら 0.49 倍）"
+                    ? "受ける攻撃のダメージをこのぶん減らす（威力の変化と同じく、防御を引いたあとの最後にかける。30 なら 0.7 倍）。マイナスで増える。いくつも重なると掛け算（30% と 30% なら 0.49 倍）。属性・特技のタイプを選ぶと、その攻撃を受けたときだけ（両方選ぶと両方に当てはまるとき。「戦う」は属性・タイプなし）"
                     : p.effect_type === "evasion"
                     ? "攻撃の命中率からこのぶん引く（命中 100% の攻撃は、回避 20 なら 80%）。マイナスで当たりやすくなる。いくつも重なると掛け算（20% と 20% なら 36%）"
                     : p.effect_type === "accuracy"
                       ? "特技の命中率に足す（0〜100%。相手の回避率はこのあとで引く。命中 70% の特技に +20 なら 90%）。マイナスで外れやすくなる。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"
                       : "会心率に足す（標準は 5%。特技ごとに変えられる）。対象が「すべての特技」か種類「攻撃」なら「戦う」も含む"}
                 </span>
+              </>
+            )}
+            {p.effect_type === "damage_taken" && (
+              <>
+                <select
+                  value={p.element_id ?? ""}
+                  onChange={(e) => update(i, { ...p, element_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                  title="受ける攻撃の属性"
+                >
+                  <option value="">すべての属性</option>
+                  {elements.map((x) => (
+                    <option key={x.id} value={x.id}>{x.name}属性</option>
+                  ))}
+                </select>
+                <select
+                  value={p.skill_type_id ?? ""}
+                  onChange={(e) => update(i, { ...p, skill_type_id: e.target.value === "" ? null : Number(e.target.value) })}
+                  className={box}
+                  title="受ける攻撃の特技のタイプ"
+                >
+                  <option value="">すべてのタイプ</option>
+                  {skillTypes.map((x) => (
+                    <option key={x.id} value={x.id}>{x.name}タイプ</option>
+                  ))}
+                </select>
               </>
             )}
             {p.effect_type === "action_speed" && (
