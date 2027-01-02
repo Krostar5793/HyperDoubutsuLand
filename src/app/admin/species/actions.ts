@@ -66,3 +66,13 @@ export async function deleteSpeciesAction(speciesId: number): Promise<{ error?: 
   notifyChanged();
   return {};
 }
+
+export type DropRow = { item_id: number; chance: number; min_quantity: number; max_quantity: number };
+
+/** 種族のドロップアイテムをまとめて置き換える（DB 関数が管理者かどうかを確認する） */
+export async function setSpeciesDropsAction(speciesId: number, drops: DropRow[]): Promise<{ error?: string }> {
+  const { error } = await createClient().rpc("set_species_drops", { p_species_id: speciesId, p_drops: drops as never });
+  if (error) return { error: error.message };
+  notifyChanged();
+  return {};
+}

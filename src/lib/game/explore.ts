@@ -221,6 +221,8 @@ export type StepEvent =
       recruited: { species_id: number; level: number } | null;
       /** モンスターハウスに勝って、特別な宝箱を手に入れた */
       houseChest?: boolean;
+      /** 敵が落としたアイテム（落とし物と同じく、クリア・引き返したときに受け取る） */
+      drops?: { item_id: number; quantity: number }[];
     }
   /** 以前の版の記録（戦闘を自動で勝ちにしていたころ）。表示のためだけに残す */
   | {

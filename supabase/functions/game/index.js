@@ -3111,6 +3111,25 @@ function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
   };
 }
 
+// src/lib/game/drops.ts
+function rollDrops(enemies, drops, random = Math.random) {
+  const out = /* @__PURE__ */ new Map();
+  for (const e of enemies) {
+    for (const d of drops) {
+      if (d.species_id !== e.speciesId) continue;
+      if (random() * 100 >= Number(d.chance)) continue;
+      const min = Math.max(1, d.min_quantity);
+      const max = Math.max(min, d.max_quantity);
+      const quantity = min + Math.floor(random() * (max - min + 1));
+      const g = out.get(d.item_id) ?? { item_id: d.item_id, quantity: 0, from: [] };
+      g.quantity += quantity;
+      if (!g.from.includes(e.name)) g.from.push(e.name);
+      out.set(d.item_id, g);
+    }
+  }
+  return [...out.values()];
+}
+
 // src/lib/game/dish.ts
 var EFFECT_COLUMNS = "effect_type, stat, mode, value, element_id, status_effect_id, level, target_skill_id, target_element_id, target_category, min_count, max_count, skill_type_id, chance";
 async function loadDish(supabase, itemId) {
@@ -3589,6 +3608,21 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
       if (r.joined) recruit = { species_id: r.joined.speciesId, level: r.joined.level };
     }
   }
+  let drops = [];
+  if (next.result === "won" && !next.challenge) {
+    const speciesIds = [...new Set(enemies.map((e) => e.speciesId))];
+    const table = rows(
+      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order")
+    );
+    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random);
+    if (got.length) {
+      const items = rows(await supabase.from("Items").select("id, name, image_path").in("id", got.map((g) => g.item_id)));
+      drops = got.map((g) => {
+        const it = items.find((x) => x.id === g.item_id);
+        return { ...g, name: it?.name ?? "アイテム", image_path: it?.image_path ?? null };
+      });
+    }
+  }
   const expRow = one(
     await supabase.from("Expeditions").select("position, area_id").eq("id", battle.expedition_id).single()
   );
@@ -3614,8 +3648,10 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
         boss: next.boss,
         outcome: next.result === "won" ? "win" : "lose",
         recruited: recruit,
-        ...houseChest ? { houseChest: true } : {}
+        ...houseChest ? { houseChest: true } : {},
+        ...drops.length ? { drops: drops.map((d) => ({ item_id: d.item_id, quantity: d.quantity })) } : {}
       },
+      p_loot: drops.map((d) => ({ item_id: d.item_id, quantity: d.quantity })),
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
       p_currency_multiplier: next.result === "won" && next.boss ? await partyPericaRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1
@@ -3647,7 +3683,7 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
       })
     );
   }
-  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest } };
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest, drops } };
 }
 async function rollHouseChest(supabase, areaId, random) {
   const loot = rows(

@@ -50,6 +50,8 @@ type BattleSummary = {
   exp: { name: string; amount: number; levels: number }[];
   recruited: string | null;
   inStorage: boolean;
+  /** 敵が落としたアイテム */
+  drops: { name: string; quantity: number; from: string[] }[];
 };
 
 /** 1 マス進むまでの間隔（ミリ秒） */
@@ -101,7 +103,10 @@ function describe(e: LogEntry, names: Names, t: TextFn): string {
       if (e.outcome === "flee") return t("log.flee");
       const join = e.recruited ? ` ${t("log.recruited", { monster: `${sp(e.recruited.species_id)} Lv${e.recruited.level}` })}` : "";
       const chest = e.houseChest ? ` ${t("log.house_chest")}` : "";
-      return `${t("log.win")}${join}${chest}`;
+      const drop = e.drops?.length
+        ? ` ${t("log.drops", { what: e.drops.map((d) => `${names.items[d.item_id] ?? "アイテム"} ×${d.quantity}`).join("、") })}`
+        : "";
+      return `${t("log.win")}${join}${drop}${chest}`;
     }
     case "battle":
       // 以前の版の記録（表示のためだけに残す）
@@ -335,6 +340,7 @@ export function ExpeditionRunner({
     const fled = state.result === "fled";
     const recruit = details.recruit as { species_id: number; level: number } | null;
     const houseChest = won && !!details.houseChest;
+    const drops = won ? ((details.drops ?? []) as { item_id: number; name: string; quantity: number; from: string[] }[]) : [];
     const levels = (details.levels_gained ?? {}) as Record<string, number>;
     const exp = (details.exp ?? []) as { monster_id: string; amount: number }[];
     if (details.challenge) setChallenge(details.challenge as ChallengeResult);
@@ -344,6 +350,7 @@ export function ExpeditionRunner({
       exp: exp.map((e) => ({ name: nameOf(e.monster_id), amount: e.amount, levels: levels[e.monster_id] ?? 0 })),
       recruited: recruit ? `${names.species[recruit.species_id] ?? "モンスター"} Lv${recruit.level}` : null,
       inStorage: !!details.recruited_in_storage,
+      drops: drops.map((d) => ({ name: d.name, quantity: d.quantity, from: d.from ?? [] })),
     });
     setLog((l) => [
       ...l,
@@ -354,6 +361,7 @@ export function ExpeditionRunner({
         outcome: won ? "win" : fled ? "flee" : "lose",
         recruited: recruit,
         ...(houseChest ? { houseChest: true } : {}),
+        ...(drops.length ? { drops: drops.map((d) => ({ item_id: d.item_id, quantity: d.quantity })) } : {}),
       },
     ]);
     if (fled) setStatus("abandoned");
@@ -437,6 +445,11 @@ export function ExpeditionRunner({
               .join("　")}
           </p>
         )}
+        {summary.drops.map((d) => (
+          <p key={d.name} className="font-semibold text-amber-700 dark:text-amber-400">
+            {t("battle.drop", { name: d.from.join("・"), item: d.name, quantity: d.quantity })}
+          </p>
+        ))}
         {summary.recruited && (
           <p className="font-semibold text-emerald-700 dark:text-emerald-400">
             {t("battle.recruited", { monster: summary.recruited })}

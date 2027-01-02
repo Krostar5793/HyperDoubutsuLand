@@ -11,7 +11,7 @@ import { ItemEditor, type EditorItem } from "./ItemEditor";
 export default function ItemsAdminPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }, { data: species }, { data: house }] = await Promise.all([
+    const [{ data: items }, { data: loot }, { data: ranks }, { data: owned }, icons, { data: dishEffects }, { data: ingredients }, { data: skills }, { data: elements }, { data: statusEffects }, { data: levels }, { data: skillTypes }, { data: species }, { data: house }, { data: drops }] = await Promise.all([
       supabase.from("Items").select("*").order("id"),
       supabase.from("Area_Loot").select("item_id, source, Areas(name)").not("item_id", "is", null),
       supabase.from("Ranks").select("code, sort_order, fusion_item_id, fusion_item_quantity").order("sort_order"),
@@ -29,6 +29,7 @@ export default function ItemsAdminPage() {
       // タマゴから生まれる候補（ランクごとの、通常合成で生まれるモンスター）
       supabase.from("Monster_Species").select("id, name, rank, fusion_selectable").order("id"),
       supabase.from("House_Settings").select("daycare_slots, daycare_minutes, hatchery_slots, species_egg_minutes, species_egg_image_path").eq("id", 1).maybeSingle(),
+      supabase.from("Species_Drops").select("item_id, chance, Monster_Species(name)"),
     ]);
 
     const list: EditorItem[] = (items ?? []).map((i) => {
@@ -84,7 +85,8 @@ export default function ItemsAdminPage() {
           .map((r) => ({ code: r.code, quantity: r.fusion_item_quantity })),
         foundIn: (loot ?? [])
           .filter((l) => l.item_id === i.id)
-          .map((l) => `${l.Areas?.name ?? "?"}（${l.source === "chest" ? "宝箱" : "落とし物"}）`),
+          .map((l) => `${l.Areas?.name ?? "?"}（${l.source === "chest" ? "宝箱" : "落とし物"}）`)
+          .concat((drops ?? []).filter((d) => d.item_id === i.id).map((d) => `${d.Monster_Species?.name ?? "?"}（ドロップ ${Number(d.chance)}%）`)),
         holders: Number(stat?.holders ?? 0),
         total: Number(stat?.total ?? 0),
       };

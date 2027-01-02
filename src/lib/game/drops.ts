@@ -1,0 +1,30 @@
+/**
+ * 敵のドロップアイテム（種族ごと。Species_Drops）。
+ * 探索の戦闘に勝つと、倒した敵 1 体ごと・候補ごとに確率（%）で判定し、当たれば個数の範囲からランダムに決める
+ */
+export type SpeciesDrop = { species_id: number; item_id: number; chance: number; min_quantity: number; max_quantity: number };
+
+/** 落としたアイテム（同じアイテムはまとめる）。from は落とした敵の名前（出た順） */
+export type DropGain = { item_id: number; quantity: number; from: string[] };
+
+export function rollDrops(
+  enemies: { speciesId: number; name: string }[],
+  drops: SpeciesDrop[],
+  random: () => number = Math.random,
+): DropGain[] {
+  const out = new Map<number, DropGain>();
+  for (const e of enemies) {
+    for (const d of drops) {
+      if (d.species_id !== e.speciesId) continue;
+      if (random() * 100 >= Number(d.chance)) continue;
+      const min = Math.max(1, d.min_quantity);
+      const max = Math.max(min, d.max_quantity);
+      const quantity = min + Math.floor(random() * (max - min + 1));
+      const g = out.get(d.item_id) ?? { item_id: d.item_id, quantity: 0, from: [] };
+      g.quantity += quantity;
+      if (!g.from.includes(e.name)) g.from.push(e.name);
+      out.set(d.item_id, g);
+    }
+  }
+  return [...out.values()];
+}

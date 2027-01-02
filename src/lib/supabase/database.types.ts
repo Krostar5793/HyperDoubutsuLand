@@ -2025,6 +2025,32 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"Species_Drops": {
+                  Row: {
+                    "chance": number,"id": number,"item_id": number,"max_quantity": number,"min_quantity": number,"sort_order": number,"species_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chance": number,"id"?: never,"item_id": number,"max_quantity"?: number,"min_quantity"?: number,"sort_order"?: number,"species_id": number
+                  }
+                  Update: {
+                    "chance"?: number,"id"?: never,"item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"sort_order"?: number,"species_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Species_Drops_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Species_Drops_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Species_Element_Resistances": {
                   Row: {
                     "element_id": number,"level": string,"species_id": number
@@ -2402,7 +2428,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: number[]
                            },
 "commit_battle_turn":
-{ Args: { "p_battle_id": string,"p_boss"?: boolean,"p_currency_multiplier"?: number,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
+{ Args: { "p_battle_id": string,"p_boss"?: boolean,"p_currency_multiplier"?: number,"p_event"?: Json,"p_exp"?: Json,"p_expected_turn": number,"p_item_id"?: number,"p_loot"?: Json,"p_party_state"?: Json,"p_recruit"?: Json,"p_result"?: string,"p_state": Json }; Returns: Json
                            },
 "commit_expedition_step":
 { Args: { "p_advance": boolean,"p_currency_multiplier"?: number,"p_event": Json,"p_expected_position": number,"p_expedition_id": string,"p_finish"?: string,"p_loot"?: Json,"p_recruit"?: Json }; Returns: Json
@@ -2742,6 +2768,9 @@ isOneToOne: false
                            },
 "set_party_layout":
 { Args: { "p_slots": Json }; Returns: undefined
+                           },
+"set_species_drops":
+{ Args: { "p_drops": Json,"p_species_id": number }; Returns: undefined
                            },
 "set_species_exp_multiplier":
 { Args: { "p_multiplier": number,"p_species_id": number }; Returns: undefined

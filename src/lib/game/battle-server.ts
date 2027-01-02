@@ -27,6 +27,7 @@ import { ARENA_LEVEL, statsAt } from "./growth";
 import { applySizeRates, loadSizeRules, sizeOf } from "./size";
 import { toRankTable, type RankData } from "./ranks";
 import { resolveRecruit } from "./recruit";
+import { rollDrops, type DropGain, type SpeciesDrop } from "./drops";
 import { dishRecruitMultiplier, loadExpeditionDish, type Dish } from "./dish";
 import type { PassiveRow } from "./passives";
 import type { ResistanceLevelCode, ResistanceLevel } from "./resistance";
@@ -697,6 +698,23 @@ async function finishExpeditionBattle(
     }
   }
 
+  // 敵のドロップアイテム（探索の戦闘に勝ったときだけ。ダメージチャレンジでは落とさない）
+  let drops: (DropGain & { name: string; image_path: string | null })[] = [];
+  if (next.result === "won" && !next.challenge) {
+    const speciesIds = [...new Set(enemies.map((e) => e.speciesId))];
+    const table = rows(
+      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order"),
+    ) as SpeciesDrop[];
+    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random);
+    if (got.length) {
+      const items = rows(await supabase.from("Items").select("id, name, image_path").in("id", got.map((g) => g.item_id)));
+      drops = got.map((g) => {
+        const it = items.find((x) => x.id === g.item_id);
+        return { ...g, name: it?.name ?? "アイテム", image_path: it?.image_path ?? null };
+      });
+    }
+  }
+
   const expRow = one(
     await supabase.from("Expeditions").select("position, area_id").eq("id", battle.expedition_id).single(),
   );
@@ -725,7 +743,9 @@ async function finishExpeditionBattle(
         outcome: next.result === "won" ? "win" : "lose",
         recruited: recruit,
         ...(houseChest ? { houseChest: true } : {}),
+        ...(drops.length ? { drops: drops.map((d) => ({ item_id: d.item_id, quantity: d.quantity })) } : {}),
       } as never,
+      p_loot: drops.map((d) => ({ item_id: d.item_id, quantity: d.quantity })) as never,
       p_boss: next.boss,
       // ボスに勝ってクリアしたときのクリア報酬に、パッシブ特技のペリーカの倍率をかける
       p_currency_multiplier:
@@ -768,7 +788,7 @@ async function finishExpeditionBattle(
     );
   }
 
-  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest } };
+  return { state: next, finished: true, details: { ...details, exp, recruit, challenge, houseChest: !!houseChest, drops } };
 }
 
 /** モンスターハウスのごほうびの特別な宝箱の中身（候補がなければ null） */

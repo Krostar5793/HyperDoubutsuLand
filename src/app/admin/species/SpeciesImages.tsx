@@ -27,6 +27,8 @@ const STAT_HEAD = [
   ["spd", "速"],
 ] as const;
 import { SpeciesSkills, type SkillOption } from "./SpeciesSkills";
+import { SpeciesDrops } from "./SpeciesDrops";
+import type { DropRow } from "./actions";
 
 type Species = {
   id: number;
@@ -46,6 +48,7 @@ type Species = {
   /** Lv10 の敵として倒したときの経験値（倍率 1 のとき） */
   expAt10: number | null;
   skillIds: number[];
+  drops: DropRow[];
 };
 
 /** 画像を Images バケットの monsters/ フォルダにアップロードして、パスを返す */
@@ -69,6 +72,7 @@ export function SpeciesImages({
   rankCodes,
   elements,
   skills,
+  items,
   rankTable,
   sizeRules,
 }: {
@@ -77,6 +81,7 @@ export function SpeciesImages({
   rankCodes: string[];
   elements: { id: number; name: string }[];
   skills: SkillOption[];
+  items: { id: number; name: string }[];
   rankTable: RankTable;
   sizeRules: SizeRule[];
 }) {
@@ -84,6 +89,8 @@ export function SpeciesImages({
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const [editing, setEditing] = useState<Species | null>(null);
+  const [editingDrops, setEditingDrops] = useState<Species | null>(null);
+  const itemName = new Map(items.map((it) => [it.id, it.name]));
   /** 左の一覧: 名前でしぼりこむ・選んだカードを目立たせる */
   const [filter, setFilter] = useState("");
   const [focus, setFocus] = useState<number | null>(null);
@@ -564,6 +571,22 @@ export function SpeciesImages({
                 </button>
               </div>
               <p className="opacity-70">{s.skillIds.length ? s.skillIds.map((id) => skillName.get(id) ?? `#${id}`).join("・") : "なし"}</p>
+              <div className="mb-1 mt-2 flex items-center justify-between">
+                <span className="font-semibold">ドロップアイテム</span>
+                <button
+                  onClick={() => setEditingDrops(s)}
+                  className="rounded border border-amber-600 px-2 py-0.5 text-amber-700 dark:text-amber-400"
+                >
+                  ドロップ
+                </button>
+              </div>
+              <p className="opacity-70">
+                {s.drops.length
+                  ? s.drops
+                      .map((d) => `${itemName.get(d.item_id) ?? `#${d.item_id}`} ${d.chance}%${d.max_quantity > 1 ? ` ×${d.min_quantity === d.max_quantity ? d.min_quantity : `${d.min_quantity}〜${d.max_quantity}`}` : ""}`)
+                      .join("・")
+                  : "なし"}
+              </p>
             </div>
           </li>
         ))}
@@ -578,6 +601,16 @@ export function SpeciesImages({
           initial={editing.skillIds}
           skills={skills}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {editingDrops && (
+        <SpeciesDrops
+          key={editingDrops.id}
+          speciesId={editingDrops.id}
+          speciesName={editingDrops.name}
+          initial={editingDrops.drops}
+          items={items}
+          onClose={() => setEditingDrops(null)}
         />
       )}
     </div>

@@ -641,4 +641,41 @@ run("探索と戦闘（結合テスト）", () => {
     expect(r5.position).toBe(5);
     expect((await db.from("Expedition_Fishing").select("expedition_id").eq("expedition_id", expeditionId)).data).toEqual([]);
   });
+
+  it("ドロップアイテム: 勝つと種族ごとの確率で落とし、落とし物と同じくクリアで受け取る（全滅したら失う）", async () => {
+    ok(await db.from("Expeditions").update({ status: "abandoned", battle_id: null }).eq("owner_id", userId).eq("status", "exploring"));
+    const always = () => 0;
+    const gem = (await db.from("Items").insert({ name: "テストの宝石" }).select("id").single()).data!.id;
+    const boss = (await db.from("Monster_Species").insert({ name: "テストドロップボス", rank: "E", hp: 493, mp: 49, atk: 277, def: 277, int: 277, spd: 277 }).select("id").single()).data!.id;
+    ok(await db.from("Species_Drops").insert([
+      { species_id: slime, item_id: gem, chance: 100, min_quantity: 3, max_quantity: 3 },
+      { species_id: boss, item_id: gem, chance: 100, min_quantity: 1, max_quantity: 1 },
+    ]));
+    const area = (await db.from("Areas").insert({ name: "テストのドロップ", min_enemies: 1, max_enemies: 1 }).select("id").single()).data!.id;
+    ok(await db.from("Area_Squares").insert({ area_id: area, position: 1, monster_rate: 100 }, { defaultToNull: false }));
+    ok(await db.from("Area_Encounters").insert({ area_id: area, species_id: slime, min_level: 3, max_level: 3 }));
+    ok(await db.from("Area_Bosses").insert({ area_id: area, slot: 1, species_id: boss, level: 3 }));
+    const held = async () => (await db.from("Player_Items").select("quantity").eq("owner_id", userId).eq("item_id", gem).maybeSingle()).data?.quantity ?? 0;
+
+    const { expeditionId } = await startExpedition(db, userId, area);
+    const r1 = await advanceExpedition(db, userId, expeditionId, { random: always });
+    const w1 = await winExpeditionBattle(db, userId, r1.battleId!, always);
+    expect(w1.details).toMatchObject({ drops: [{ item_id: gem, quantity: 3, name: "テストの宝石", from: [expect.stringContaining("テストスライム")] }] });
+    // クリアするまでは受け取らない
+    expect(await held()).toBe(0);
+    const r2 = await advanceExpedition(db, userId, expeditionId, { random: always });
+    await winExpeditionBattle(db, userId, r2.battleId!, always);
+    expect(await held()).toBe(4);
+    const log = (await db.from("Expeditions").select("status, log").eq("id", expeditionId).single()).data!;
+    expect(log.status).toBe("cleared");
+    expect(log.log).toContainEqual(expect.objectContaining({ type: "battle_end", drops: [{ item_id: gem, quantity: 3 }] }));
+
+    // 勝ってドロップしたあとに全滅すると失う
+    const { expeditionId: e2 } = await startExpedition(db, userId, area);
+    const r3 = await advanceExpedition(db, userId, e2, { random: always });
+    await winExpeditionBattle(db, userId, r3.battleId!, always);
+    const r4 = await advanceExpedition(db, userId, e2, { random: always });
+    await fleeFromBattle(db, userId, r4.battleId!);
+    expect(await held()).toBe(4);
+  });
 });
