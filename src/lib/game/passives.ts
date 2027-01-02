@@ -440,6 +440,11 @@ export function pericaRateOf(passives: PassiveRow[]) {
   return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
 }
 
+/** ドロップ率アップの倍率（+50% → 1.5。複数あるときは掛け算。パーティのだれか・料理が持っていれば敵全体に効く） */
+export function dropRateOf(passives: PassiveRow[]) {
+  return passives.filter((p) => p.effect_type === "drop_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
+}
+
 /** 仲間になりやすくなる倍率（+50% → 1.5。複数あるときは掛け算。パーティのだれかが持っていれば敵全体に効く） */
 export function recruitRateOf(passives: PassiveRow[]) {
   return passives.filter((p) => p.effect_type === "recruit_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
@@ -547,7 +552,7 @@ export async function loadUnitSkills(
 }
 
 /** 強化値で伸びる効果（数値の大きさが意味を持つもの） */
-const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
+const SCALABLE = new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "drop_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 
 /**
  * 装備の効果を強化値に合わせて伸ばす（強化値 1 ごとに growth %）。
@@ -574,6 +579,22 @@ export async function partyPericaRate(supabase: Client, userId: string, extra: P
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
   );
   return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
+}
+
+/** パーティ（バトル・スタンバイ）全員のパッシブ特技・装備と、extra（料理の効果など）から、ドロップ率アップの倍率 */
+export async function partyDropRate(supabase: Client, userId: string, extra: PassiveRow[] = []) {
+  const { data: party, error } = await supabase
+    .from("Player_Monsters")
+    .select("id, species_id, party_slot")
+    .eq("owner_id", userId)
+    .not("party_slot", "is", null);
+  if (error) throw new Error(error.message);
+  if (!party?.length) return dropRateOf(extra);
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id })),
+  );
+  return dropRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
 }
 
 /** ダイス・スロットのパッシブ特技の効果（target_skill_id があればその特技だけ） */
@@ -604,6 +625,7 @@ export const PASSIVE_TYPE_LABELS: Record<string, string> = {
   exp_rate: "経験値が増える（本人）",
   perica_rate: "ペリーカが増える（パーティ全体）",
   recruit_rate: "敵が仲間になりやすくなる（パーティ全体・重ねると掛け算）",
+  drop_rate: "敵がアイテムを落としやすくなる（パーティ全体・重ねると掛け算）",
   evasion: "回避率",
   action_speed: "行動の素早さ（順番）",
   damage_taken: "被ダメージ減少",
@@ -691,6 +713,8 @@ export function describePassive(
       return `パーティが得るペリーカ ${sign(v)}%`;
     case "recruit_rate":
       return `敵が仲間になる確率 ×${Math.round(Math.max(0, 1 + v / 100) * 100) / 100}（パーティにいれば。ボスには効かない。重ねると掛け算）`;
+    case "drop_rate":
+      return `敵がアイテムを落とす確率 ×${Math.round(Math.max(0, 1 + v / 100) * 100) / 100}（パーティにいれば。重ねると掛け算）`;
     case "evasion":
       return `攻撃の回避率 ${sign(v)}%`;
     case "action_speed":

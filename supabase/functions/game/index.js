@@ -206,6 +206,9 @@ function expRateOf(passives) {
 function pericaRateOf(passives) {
   return Math.max(0, 1 + passives.filter((p) => p.effect_type === "perica_rate").reduce((s, p) => s + num(p.value), 0) / 100);
 }
+function dropRateOf(passives) {
+  return passives.filter((p) => p.effect_type === "drop_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
+}
 function recruitRateOf(passives) {
   return passives.filter((p) => p.effect_type === "recruit_rate").reduce((r, p) => r * Math.max(0, 1 + num(p.value) / 100), 1);
 }
@@ -268,7 +271,7 @@ async function loadUnitSkills(supabase, units) {
     })
   );
 }
-var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
+var SCALABLE = /* @__PURE__ */ new Set(["stat", "skill_mp", "skill_power", "skill_chance", "exp_rate", "perica_rate", "recruit_rate", "drop_rate", "evasion", "crit_rate", "accuracy", "damage_taken", "status_damage", "attack_status", "counter_status", "action_speed"]);
 function scaleEquipmentEffect(row, plus, growth) {
   if (!plus || !SCALABLE.has(row.effect_type) || row.value === null || num(row.value) < 0) return row;
   const value = num(row.value) * (1 + plus * growth / 100);
@@ -283,6 +286,16 @@ async function partyPericaRate(supabase, userId, extra = []) {
     party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
   );
   return pericaRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
+}
+async function partyDropRate(supabase, userId, extra = []) {
+  const { data: party, error } = await supabase.from("Player_Monsters").select("id, species_id, party_slot").eq("owner_id", userId).not("party_slot", "is", null);
+  if (error) throw new Error(error.message);
+  if (!party?.length) return dropRateOf(extra);
+  const units = await loadUnitSkills(
+    supabase,
+    party.map((m) => ({ key: m.id, monsterId: m.id, speciesId: m.species_id }))
+  );
+  return dropRateOf([...[...units.values()].flatMap((u) => u.passives), ...extra]);
 }
 function gambleModsOf(passives) {
   const of = (t) => passives.filter((p) => p.effect_type === t);
@@ -3112,12 +3125,12 @@ function resolveRecruit(candidates, ownedSpeciesIds, options = {}) {
 }
 
 // src/lib/game/drops.ts
-function rollDrops(enemies, drops, random = Math.random) {
+function rollDrops(enemies, drops, random = Math.random, rate = 1) {
   const out = /* @__PURE__ */ new Map();
   for (const e of enemies) {
     for (const d of drops) {
       if (d.species_id !== e.speciesId) continue;
-      if (random() * 100 >= Number(d.chance)) continue;
+      if (random() * 100 >= Math.min(100, Number(d.chance) * Math.max(0, rate))) continue;
       const min = Math.max(1, d.min_quantity);
       const max = Math.max(min, d.max_quantity);
       const quantity = min + Math.floor(random() * (max - min + 1));
@@ -3614,7 +3627,8 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
     const table = rows(
       await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order")
     );
-    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random);
+    const rate = table.length ? await partyDropRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1;
+    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random, rate);
     if (got.length) {
       const items = rows(await supabase.from("Items").select("id, name, image_path").in("id", got.map((g) => g.item_id)));
       drops = got.map((g) => {

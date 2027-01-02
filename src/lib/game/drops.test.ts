@@ -29,4 +29,12 @@ describe("rollDrops", () => {
     expect(rollDrops([{ speciesId: 1, name: "スライム" }], drops.slice(0, 1), () => 0.6)).toEqual([]);
     expect(rollDrops([{ speciesId: 3, name: "カメ" }], drops, () => 0)).toEqual([]);
   });
+  it("ドロップ率アップの倍率を確率にかける（100 % まで）", () => {
+    const one = [{ speciesId: 1, name: "スライム" }];
+    // 50 % × 1.5 = 75 %: 0.7 なら当たる、0.8 なら外れる
+    expect(rollDrops(one, drops.slice(0, 1), () => 0.7, 1.5)).toHaveLength(1);
+    expect(rollDrops(one, drops.slice(0, 1), () => 0.8, 1.5)).toEqual([]);
+    // 上限は 100 %
+    expect(rollDrops(one, drops.slice(0, 1), () => 0.999, 10)).toHaveLength(1);
+  });
 });

@@ -19,7 +19,7 @@ import {
   type BossRule,
 } from "./battle";
 import { check, one, rows } from "./db";
-import { actionSpeedOf, breaksOf, countersOf, resolvePassiveResist, applyPassiveStats, damageTakenByOf, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyPericaRate, skillModsOf } from "./passives";
+import { actionSpeedOf, breaksOf, countersOf, resolvePassiveResist, applyPassiveStats, damageTakenByOf, damageTakenRateOf, endureStatusOf, statusTriggersOf, evasionOf, expRateOf, gambleModsOf, loadUnitSkills, recruitRateOf, multiActionOf, partyDropRate, partyPericaRate, skillModsOf } from "./passives";
 import { toSkillDefs, toStatusEffectDef } from "./skill-defs";
 import { battleItemEffect } from "./items";
 import { rollEventLoot, type AreaConfig, type AreaBossPattern, type AreaEventLoot, type Enemy } from "./explore";
@@ -705,7 +705,9 @@ async function finishExpeditionBattle(
     const table = rows(
       await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order"),
     ) as SpeciesDrop[];
-    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random);
+    // ドロップ率アップ（パーティのパッシブ特技・装備と、セットした料理の効果。掛け算）
+    const rate = table.length ? await partyDropRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1;
+    const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random, rate);
     if (got.length) {
       const items = rows(await supabase.from("Items").select("id, name, image_path").in("id", got.map((g) => g.item_id)));
       drops = got.map((g) => {

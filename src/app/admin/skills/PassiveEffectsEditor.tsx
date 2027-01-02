@@ -425,7 +425,7 @@ export function PassiveEffectsEditor({
                 <span className="text-xs opacity-60">マイナスで下がる・減る</span>
               </>
             )}
-            {p.effect_type === "recruit_rate" && (
+            {(p.effect_type === "recruit_rate" || p.effect_type === "drop_rate") && (
               <>
                 <span>+</span>
                 <NumberInput min={-100} value={Number(p.value ?? 0)} onChange={(e) => update(i, { ...p, value: Math.max(-100, num(e.target.value)) })} className={`${box} w-20`} />

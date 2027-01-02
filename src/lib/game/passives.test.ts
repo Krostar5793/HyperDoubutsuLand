@@ -15,6 +15,7 @@ import {
   modifiedPower,
   pericaRateOf,
   recruitRateOf,
+  dropRateOf,
   skillModsOf,
   hitSpecOf,
   multiActionOf,
@@ -108,6 +109,8 @@ describe("パッシブ特技", () => {
     expect(recruitRateOf([row({ effect_type: "recruit_rate", value: 50 })])).toBe(1.5);
     expect(recruitRateOf([row({ effect_type: "recruit_rate", value: 50 }), row({ effect_type: "recruit_rate", value: 100 })])).toBe(3);
     expect(recruitRateOf([row({ effect_type: "recruit_rate", value: -200 })])).toBe(0);
+    expect(dropRateOf([row({ effect_type: "drop_rate", value: 50 }), row({ effect_type: "drop_rate", value: 100 })])).toBe(3);
+    expect(describePassive(row({ effect_type: "drop_rate", value: 50 }))).toContain("×1.5");
     expect(pericaRateOf([])).toBe(1);
   });
 });

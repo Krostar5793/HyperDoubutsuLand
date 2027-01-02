@@ -11,12 +11,14 @@ export function rollDrops(
   enemies: { speciesId: number; name: string }[],
   drops: SpeciesDrop[],
   random: () => number = Math.random,
+  /** ドロップ率アップの倍率（確率にかける。100 % まで） */
+  rate = 1,
 ): DropGain[] {
   const out = new Map<number, DropGain>();
   for (const e of enemies) {
     for (const d of drops) {
       if (d.species_id !== e.speciesId) continue;
-      if (random() * 100 >= Number(d.chance)) continue;
+      if (random() * 100 >= Math.min(100, Number(d.chance) * Math.max(0, rate))) continue;
       const min = Math.max(1, d.min_quantity);
       const max = Math.max(min, d.max_quantity);
       const quantity = min + Math.floor(random() * (max - min + 1));
