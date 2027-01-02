@@ -367,6 +367,7 @@ export type SkillBuff =
  *   paralysis  : 麻痺。行動できない（自分の番 turns 回ぶん）
  *   resist_down: 耐性低下。状態異常・属性・タイプへの耐性が value 段階下がる（ターンの終わりに数えて turns ターン。重ねると足し算で 4 段階まで）
  *   sleep      : 眠り。行動できない（自分の番 turns 回ぶん）。ダメージを受けると chance % で目が覚める（眠りをかける攻撃のダメージでは覚めない）
+ *   instant_death: 即死。かかった時点で HP が 0 になって倒れる（状態としては残らない。生き残る状態・死亡カウントでも耐えられない）
  *   doom       : 死亡カウント。turns にカウント（value）を持ち、自分の番が終わるたびに 1 減り、0 になると倒れる。
  *                カウント中は、死に至るダメージを受けても HP 1 で耐える。もう一度かけられてもカウントは変わらない
  *   endure     : 生き残る状態（ターンの終わりに数えて turns ターン）。死に至るダメージを受けると HP 1 で耐え、
@@ -381,7 +382,22 @@ export type SkillBuff =
  *                ターンの終わりに数えて turns ターン
  *   turns は turnsMin〜turnsMax からランダム。もう一度かけられたら、残りを長い方にする
  */
-export type AilmentKind = "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal" | "auto_revive";
+export type AilmentKind =
+  | "confusion"
+  | "poison"
+  | "seal"
+  | "paralysis"
+  | "resist_down"
+  | "sleep"
+  | "charm"
+  | "doom"
+  | "endure"
+  | "substitute"
+  | "damage_taken"
+  | "resist_up"
+  | "type_seal"
+  | "auto_revive"
+  | "instant_death";
 
 /**
  * 結界の効果の種類（戦場全体にかかる。敵味方どちらにも効く）
@@ -1966,9 +1982,9 @@ function coverOf(s: BattleState, actor: Fighter, aimed: Fighter, skill: SkillDef
 }
 
 /** 状態異常を自分にかける（耐性・反射はなし） */
-function applyStatusToSelf(f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
+function applyStatusToSelf(s: BattleState, f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
   if (def.effect_type !== "stat_down" || !def.stat) {
-    applyAilment(f, def, log, random);
+    applyAilment(s, f, def, log, random);
     return;
   }
   const before = f.downs[def.stat];
@@ -1983,7 +1999,7 @@ function applySelfEffects(s: BattleState, actor: Fighter, self: SelfEffects, log
   for (const eff of self.effects ?? []) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || actor.fainted || random() * 100 >= eff.chance) continue;
-    applyStatusToSelf(actor, def, log, random);
+    applyStatusToSelf(s, actor, def, log, random);
   }
   if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
   const pct = self.hpPercent ?? 0;
@@ -2093,7 +2109,7 @@ function applySkillTo(
         log.fx({ kind: "resist", target: target.key });
         continue;
       }
-      applyStatusToSelf(target, def, log, random);
+      applyStatusToSelf(s, target, def, log, random);
       continue;
     }
     // パッシブ特技で付与率が上がる（100% まで）。特技のタイプへの耐性のぶん下がる
@@ -2112,7 +2128,7 @@ function applySkillTo(
         return;
       }
       if (def.effect_type !== "stat_down" || !def.stat) {
-        applyAilment(f, def, log, random);
+        applyAilment(s, f, def, log, random);
         return;
       }
       const before = f.downs[def.stat];
@@ -2199,7 +2215,7 @@ function inflictStatus(s: BattleState, giver: Fighter, recipient: Fighter, t: St
     if (random() >= r.amount) return; // 付与率で外れたときは、何も出さない（毎回の攻撃で出ると多すぎる）
     log.push(`${giver.name} の${t.when === "counter" ? "反撃" : "追い打ち"}！`);
     if (def.effect_type !== "stat_down" || !def.stat) {
-      applyAilment(f, def, log, random);
+      applyAilment(s, f, def, log, random);
       return;
     }
     const before = f.downs[def.stat];
@@ -2299,7 +2315,17 @@ function applyHit(
 }
 
 /** 状態異常（ステータスダウン以外）をかける。もうかかっていたら残りを長い方にする（耐性低下は段階を足す） */
-function applyAilment(f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
+function applyAilment(s: BattleState, f: Fighter, def: StatusEffectDef, log: Recorder, random: () => number) {
+  // 即死: その場で HP が 0 になって倒れる（状態としては残らないので、生き返っても引き継がない）。
+  // 生き残る状態・死亡カウントでも耐えられない。ダメージチャレンジの的は倒れない
+  if (def.effect_type === "instant_death") {
+    if (f.fainted || isChallengeTarget(s, f)) return;
+    log.push(`${f.name} は ${def.name}で命を落とした！`);
+    f.hp = 0;
+    log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
+    faint(s, f, log, random);
+    return;
+  }
   const ailments = (f.ailments ??= {});
   const id = String(def.id);
   const cur = ailments[id];
@@ -2538,7 +2564,7 @@ function triggerEndure(s: BattleState, f: Fighter, e: { def: StatusEffectDef; ai
   if (e.ailmentId) log.fx({ kind: "ailment_end", target: f.key, statusId: Number(e.ailmentId), quiet: true });
   for (const id of e.def.triggerStatusIds ?? []) {
     const def = s.statusEffects[String(id)];
-    if (def && def.effect_type !== "endure") applyStatusToSelf(f, def, log, random);
+    if (def && def.effect_type !== "endure") applyStatusToSelf(s, f, def, log, random);
   }
   if (e.def.triggerBuffs?.length) applyBuffList(s, f, e.def.triggerBuffs, log, random);
 }
@@ -2759,6 +2785,8 @@ function ailmentWorth(s: BattleState, target: Fighter, def: StatusEffectDef, fig
         // 耐性アップは、かかった側に良い
         resist_up: -fight * turns * 0.2,
         type_seal: 0,
+        // 即死: 残りの HP をまるごと削り、さらに倒すぶん（ダメージチャレンジの的は倒れない）
+        instant_death: isChallengeTarget(s, target) ? 0 : target.hp + target.stats.hp * 0.5,
         // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
         auto_revive: target.ailments?.[String(def.id)]
           ? 0

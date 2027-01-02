@@ -2593,3 +2593,44 @@ describe("属性・タイプを指定した被ダメージ減少", () => {
     expect(lost([{ elementId: 1, typeId: 7, rate: 0.5 }], bite)).toBe(lost(undefined, bite));
   });
 });
+
+describe("即死", () => {
+  const death: StatusEffectDef = { id: 80, name: "即死", effect_type: "instant_death" };
+  const reraise: StatusEffectDef = { id: 81, name: "リレイズ", effect_type: "auto_revive", turnsMin: 3, turnsMax: 3, value: 25, chance: 100 };
+  const curse: SkillDef = { ...fire, id: 90, name: "のろい", category: "support", power: 0, mp_cost: 0, target: "enemy", element_id: null, effects: [{ status_effect_id: 80, chance: 100 }] };
+  const make = (e: Partial<FighterInput> = {}) =>
+    createBattle({
+      allies: [ally(1, { skillIds: [90], stats: stats({ spd: 99 }) })],
+      enemies: [enemy(1, { stats: stats({ hp: 9999, spd: 1, atk: 0 }), ...e }), enemy(2, { stats: stats({ hp: 9999, spd: 1, atk: 0 }) })],
+      skills: [curse],
+      statusEffects: [...effects, death, reraise],
+      boss: false,
+    });
+  const use = (st: ReturnType<typeof make>) => runTurn(st, [{ actor: "a1", type: "skill", skillId: 90, target: "e1" }], mid);
+  const e1 = (st: ReturnType<typeof make>) => st.fighters.find((f) => f.key === "e1")!;
+
+  it("かかった時点で HP が 0 になって倒れ、状態は残らない", () => {
+    const t = use(make());
+    expect(e1(t).fainted).toBe(true);
+    expect(e1(t).hp).toBe(0);
+    expect(e1(t).ailments?.["80"]).toBeUndefined();
+    expect(t.log[0].join("\n")).toContain("即死で命を落とした");
+  });
+  it("耐性で防げる（無効なら効かない）", () => {
+    const t = use(make({ statusResist: { "80": "immune" } }));
+    expect(e1(t).fainted).toBe(false);
+    expect(e1(t).hp).toBe(9999);
+  });
+  it("自動蘇生は効き、生き返っても即死は引き継がない", () => {
+    const st = make();
+    e1(st).ailments = { "81": { turns: 3, name: "リレイズ" } };
+    const t = use(st);
+    expect(e1(t).fainted).toBe(false);
+    expect(e1(t).hp).toBeGreaterThan(0);
+    expect(e1(t).ailments?.["80"]).toBeUndefined();
+  });
+  it("オートは即死の特技を相手に使う", () => {
+    const st = make();
+    expect(autoCommand(st, st.fighters[0])).toMatchObject({ type: "skill", skillId: 90 });
+  });
+});

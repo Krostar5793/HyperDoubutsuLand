@@ -4,7 +4,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { BuffPayload } from "../skills/BuffsEditor";
 
 /** 状態異常の種類（計算は src/lib/game/battle.ts） */
-export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal" | "auto_revive" | "barrier";
+export type StatusEffectType = "stat_down" | "confusion" | "poison" | "seal" | "paralysis" | "resist_down" | "sleep" | "charm" | "doom" | "endure" | "substitute" | "damage_taken" | "resist_up" | "type_seal" | "auto_revive" | "instant_death" | "barrier";
 
 /** 結界の種類（計算は src/lib/game/battle.ts） */
 export type BarrierKind = "type_seal" | "damage_cap" | "crit" | "accuracy" | "reverse_heal" | "reverse_speed";

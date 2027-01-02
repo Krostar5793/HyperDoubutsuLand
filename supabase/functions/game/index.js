@@ -1710,9 +1710,9 @@ function coverOf(s, actor, aimed, skill) {
   if (hasAilment(s, aimed, "substitute")) return aimed;
   return fieldOf(s, aimed.side).find((f) => f !== aimed && f !== actor && hasAilment(s, f, "substitute")) ?? aimed;
 }
-function applyStatusToSelf(f, def, log, random) {
+function applyStatusToSelf(s, f, def, log, random) {
   if (def.effect_type !== "stat_down" || !def.stat) {
-    applyAilment(f, def, log, random);
+    applyAilment(s, f, def, log, random);
     return;
   }
   const before = f.downs[def.stat];
@@ -1725,7 +1725,7 @@ function applySelfEffects(s, actor, self, log, random) {
   for (const eff of self.effects ?? []) {
     const def = s.statusEffects[eff.status_effect_id];
     if (!def || actor.fainted || random() * 100 >= eff.chance) continue;
-    applyStatusToSelf(actor, def, log, random);
+    applyStatusToSelf(s, actor, def, log, random);
   }
   if (self.buffs?.length) applyBuffList(s, actor, self.buffs, log, random);
   const pct = self.hpPercent ?? 0;
@@ -1808,7 +1808,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
         log.fx({ kind: "resist", target: target.key });
         continue;
       }
-      applyStatusToSelf(target, def, log, random);
+      applyStatusToSelf(s, target, def, log, random);
       continue;
     }
     const chance = Math.min(100, Math.max(0, eff.chance + chanceBonus(actor.skillMods, skill))) * typeFactor(s, target, skill, actor);
@@ -1825,7 +1825,7 @@ function applySkillTo(s, actor, target, skill, log, random, outcome = { hit: fal
         return;
       }
       if (def.effect_type !== "stat_down" || !def.stat) {
-        applyAilment(f, def, log, random);
+        applyAilment(s, f, def, log, random);
         return;
       }
       const before = f.downs[def.stat];
@@ -1886,7 +1886,7 @@ function inflictStatus(s, giver, recipient, t, log, random) {
     if (random() >= r.amount) return;
     log.push(`${giver.name} の${t.when === "counter" ? "反撃" : "追い打ち"}！`);
     if (def.effect_type !== "stat_down" || !def.stat) {
-      applyAilment(f, def, log, random);
+      applyAilment(s, f, def, log, random);
       return;
     }
     const before = f.downs[def.stat];
@@ -1962,7 +1962,15 @@ function applyHit(s, actor, target, kind, baseAmount, levelOf, log, random, appl
     via: last.stage === "direct" ? void 0 : last.stage
   });
 }
-function applyAilment(f, def, log, random) {
+function applyAilment(s, f, def, log, random) {
+  if (def.effect_type === "instant_death") {
+    if (f.fainted || isChallengeTarget(s, f)) return;
+    log.push(`${f.name} は ${def.name}で命を落とした！`);
+    f.hp = 0;
+    log.fx({ kind: "damage", target: f.key, amount: 0, hp: 0 });
+    faint(s, f, log, random);
+    return;
+  }
   const ailments = f.ailments ??= {};
   const id = String(def.id);
   const cur = ailments[id];
@@ -2132,7 +2140,7 @@ function triggerEndure(s, f, e, log, random) {
   if (e.ailmentId) log.fx({ kind: "ailment_end", target: f.key, statusId: Number(e.ailmentId), quiet: true });
   for (const id of e.def.triggerStatusIds ?? []) {
     const def = s.statusEffects[String(id)];
-    if (def && def.effect_type !== "endure") applyStatusToSelf(f, def, log, random);
+    if (def && def.effect_type !== "endure") applyStatusToSelf(s, f, def, log, random);
   }
   if (e.def.triggerBuffs?.length) applyBuffList(s, f, e.def.triggerBuffs, log, random);
 }
@@ -2295,6 +2303,8 @@ function ailmentWorth(s, target, def, fight, turns) {
     // 耐性アップは、かかった側に良い
     resist_up: -fight * turns * 0.2,
     type_seal: 0,
+    // 即死: 残りの HP をまるごと削り、さらに倒すぶん（ダメージチャレンジの的は倒れない）
+    instant_death: isChallengeTarget(s, target) ? 0 : target.hp + target.stats.hp * 0.5,
     // 自動蘇生は、かかった側に良い（もうかかっていれば足さない）。倒れたときに生き返るぶんの見込み
     auto_revive: target.ailments?.[String(def.id)] ? 0 : -(target.stats.hp * (def.value ?? 50) / 100) * ((def.chance ?? 100) / 100) * Math.min(1, turns / 3)
   };
