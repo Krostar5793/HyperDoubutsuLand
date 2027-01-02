@@ -49,6 +49,7 @@ export function SpeciesDrops({
         <h2 className="text-lg font-bold">{speciesName} のドロップアイテム</h2>
         <p className="text-xs opacity-70">
           探索の戦闘に勝つと、倒した敵 1 体ごと・行ごとに確率で判定します（1 体から複数落とすこともあります。ボスも落とします）。
+          「通常」「レア」は図鑑での分け方と、戦闘の結果で「★レア」と出るかどうかです（確率は行ごとに決めた値のまま）。
           落としたものは落とし物と同じく、クリア・引き返したときに受け取れます（全滅・逃げたときは失います）。闘技場・ダメージチャレンジでは落としません。
         </p>
         {rows.length === 0 && <p className="opacity-60">何も落としません</p>}
@@ -62,6 +63,14 @@ export function SpeciesDrops({
                     {it.name}
                   </option>
                 ))}
+              </select>
+              <select
+                value={r.rarity}
+                onChange={(e) => set(i, { rarity: e.target.value === "rare" ? "rare" : "normal" })}
+                className={`${input} ${r.rarity === "rare" ? "font-semibold text-fuchsia-700 dark:text-fuchsia-300" : ""}`}
+              >
+                <option value="normal">通常</option>
+                <option value="rare">レア</option>
               </select>
               <label className="flex items-center gap-1">
                 <input
@@ -103,7 +112,7 @@ export function SpeciesDrops({
         </ul>
         <button
           disabled={rows.length >= 20}
-          onClick={() => setRows((xs) => [...xs, { item_id: 0, chance: 10, min_quantity: 1, max_quantity: 1 }])}
+          onClick={() => setRows((xs) => [...xs, { item_id: 0, chance: 10, min_quantity: 1, max_quantity: 1, rarity: "normal" }])}
           className="rounded border border-emerald-600 px-3 py-1 text-emerald-700 disabled:opacity-40 dark:text-emerald-400"
         >
           ＋ 追加

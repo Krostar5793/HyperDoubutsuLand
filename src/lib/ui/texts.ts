@@ -121,6 +121,7 @@ export const TEXTS = {
   "battle.fled_body": { group: "戦闘の結果", label: "逃げたときの文", default: "探索をあきらめた。この探索で拾ったアイテムと通貨は失われた。" },
   "battle.exp": { group: "戦闘の結果", label: "経験値（1 体ぶん）", default: "{name} +{exp} EXP", vars: { name: V.name, exp: V.exp } },
   "battle.level_up": { group: "戦闘の結果", label: "レベルが上がった（経験値のうしろに続く）", default: "（Lv が {levels} 上がった！）", vars: { levels: V.levels } },
+  "battle.drop_rare": { group: "戦闘の結果", label: "レアドロップの印（落とした文の前に付く）", default: "★レア" },
   "battle.drop": {
     group: "戦闘の結果",
     label: "敵がアイテムを落とした",

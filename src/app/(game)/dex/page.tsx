@@ -9,7 +9,7 @@ import { toRankTable, type RankData } from "@/lib/game/ranks";
 import { speciesElementResist, type ResistanceLevelCode } from "@/lib/game/resistance";
 import { applySizeRates, loadSizeRules, sizeOf } from "@/lib/game/size";
 import { Loaded, useLoad, useSession } from "@/lib/session";
-import { DexBook, type DexEntry, type DexHabitat, type DexRecipe, type DexRecipeParent } from "./DexBook";
+import { DexBook, type DexDrops, type DexEntry, type DexHabitat, type DexRecipe, type DexRecipeParent } from "./DexBook";
 
 const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
 
@@ -20,7 +20,7 @@ const NO_ALLOC = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_i
 function DexContent() {
   const { user } = useSession();
   const state = useLoad(async (supabase) => {
-    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names, recipes, quadRecipes, knownRecipes, knownQuad, areas] = await Promise.all([
+    const [dex, species, elements, statusEffects, skillTypes, ranks, sizeRules, names, recipes, quadRecipes, knownRecipes, knownQuad, areas, speciesDrops, dropRecords] = await Promise.all([
       supabase.from("Player_Dex").select("species_id, owned").eq("owner_id", user.id),
       supabase.from("Monster_Species").select("*").order("id"),
       supabase.from("Elements").select("id, name").order("id"),
@@ -41,8 +41,22 @@ function DexContent() {
         .eq("is_tutorial", false)
         .order("sort_order")
         .order("id"),
+      // ドロップアイテム（種族ごと）と、その種族から手に入れたことのあるもの
+      supabase.from("Species_Drops").select("species_id, item_id, rarity, item:Items(name)").order("sort_order"),
+      supabase.from("Player_Drop_Records").select("species_id, item_id").eq("owner_id", user.id),
     ]);
-    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad, areas]) if (r.error) throw new Error(r.error.message);
+    for (const r of [dex, species, elements, statusEffects, skillTypes, ranks, recipes, quadRecipes, knownRecipes, knownQuad, areas, speciesDrops, dropRecords]) if (r.error) throw new Error(r.error.message);
+
+    // ドロップアイテム: 同じアイテムは 1 つにまとめる。手に入れたことのあるものだけ名前
+    const gotDrop = new Set((dropRecords.data ?? []).map((r) => `${r.species_id}:${r.item_id}`));
+    const dropsOf = (id: number): DexDrops => {
+      const pick = (rarity: "normal" | "rare") => {
+        const rows = (speciesDrops.data ?? []).filter((d) => d.species_id === id && (d.rarity === "rare") === (rarity === "rare"));
+        const ids = [...new Set(rows.map((d) => d.item_id))];
+        return ids.map((itemId) => (gotDrop.has(`${id}:${itemId}`) ? (rows.find((d) => d.item_id === itemId)?.item?.name ?? "アイテム") : null));
+      };
+      return { normal: pick("normal"), rare: pick("rare") };
+    };
 
     // 種族ごとの出没エリア（通常の戦闘: 出やすさとレベルの範囲 / ボス: レベル）
     const habitats = new Map<number, DexHabitat[]>();
@@ -122,8 +136,8 @@ function DexContent() {
       // 出没エリアは、出会ったことのある種族だけ見せる
       if (!owned.has(s.id))
         return seen.has(s.id)
-          ? { id: s.id, status: "seen", name: s.name, recipes: recipesOf(s.id), habitats: habitats.get(s.id) ?? [] }
-          : { id: s.id, status: "unknown", name: s.name, recipes: recipesOf(s.id), habitats: [] };
+          ? { id: s.id, status: "seen", name: s.name, recipes: recipesOf(s.id), habitats: habitats.get(s.id) ?? [], drops: dropsOf(s.id) }
+          : { id: s.id, status: "unknown", name: s.name, recipes: recipesOf(s.id), habitats: [], drops: { normal: [], rare: [] } };
       const elementBase = speciesElementResist(s, matchups.data ?? [], (elementOverrides.data ?? []) as { species_id: number; element_id: number; level: string }[]);
       const level = (list: { level: string }[] | null | undefined, match: (x: never) => boolean) =>
         ((list ?? []).find((x) => match(x as never))?.level ?? "normal") as ResistanceLevelCode;
@@ -133,6 +147,7 @@ function DexContent() {
         name: s.name,
         recipes: recipesOf(s.id),
         habitats: habitats.get(s.id) ?? [],
+        drops: dropsOf(s.id),
         rank: s.rank,
         element: s.element_id === null ? "無属性" : (elementName.get(s.element_id) ?? "？"),
         size: sizeOf(s),

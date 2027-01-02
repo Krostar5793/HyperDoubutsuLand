@@ -17,14 +17,17 @@ export type DexRecipe =
   | { kind: "quad"; parents: [[DexRecipeParent, DexRecipeParent], [DexRecipeParent, DexRecipeParent]] };
 /** 出没エリア。rate は通常の戦闘でその種族が選ばれる割合（0〜1。ボスは null） */
 export type DexHabitat = { area: string; kind: "story" | "event"; boss: boolean; minLevel: number; maxLevel: number; rate: number | null };
+/** ドロップアイテム（その種族から手に入れたことのあるものだけ名前。まだなら null で「？？？」） */
+export type DexDrops = { normal: (string | null)[]; rare: (string | null)[] };
 export type DexEntry =
-  | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[]; habitats: DexHabitat[] }
+  | { id: number; status: "unknown" | "seen"; name: string; recipes: DexRecipe[]; habitats: DexHabitat[]; drops: DexDrops }
   | {
       id: number;
       status: "owned";
       name: string;
       recipes: DexRecipe[];
       habitats: DexHabitat[];
+      drops: DexDrops;
       rank: string | null;
       element: string;
       size: number;
@@ -117,6 +120,44 @@ function RecipeList({ recipes }: { recipes: DexRecipe[] }) {
   );
 }
 const no = (id: number) => `No.${String(id).padStart(3, "0")}`;
+
+/** ドロップアイテム（出会ったことのある種族だけ）。手に入れたことのあるものだけ名前、まだのものは「？？？」。ない場合は「なし」 */
+function DropList({ drops }: { drops: DexDrops }) {
+  const row = (label: string, list: (string | null)[], rare: boolean) => (
+    <div className="flex flex-wrap items-center gap-1.5 text-sm">
+      <span className={`w-24 shrink-0 text-xs font-semibold ${rare ? "text-fuchsia-700 dark:text-fuchsia-300" : "opacity-70"}`}>{label}</span>
+      {list.length === 0 ? (
+        <span className="opacity-60">なし</span>
+      ) : (
+        list.map((name, i) => (
+          <span
+            key={i}
+            className={`rounded-lg border px-2.5 py-0.5 ${
+              name === null
+                ? "border-dashed border-black/20 opacity-50 dark:border-white/20"
+                : rare
+                  ? "border-fuchsia-400 bg-fuchsia-50 text-fuchsia-900 dark:bg-fuchsia-950 dark:text-fuchsia-100"
+                  : "border-black/10 dark:border-white/15"
+            }`}
+          >
+            {name ?? "？？？"}
+          </span>
+        ))
+      )}
+    </div>
+  );
+  return (
+    <section>
+      <h3 className="mb-1 font-bold">
+        ドロップアイテム <span className="text-xs font-normal opacity-60">（このモンスターから手に入れたことのあるものだけ名前がわかります）</span>
+      </h3>
+      <div className="space-y-1">
+        {row("通常ドロップ", drops.normal, false)}
+        {row("レアドロップ", drops.rare, true)}
+      </div>
+    </section>
+  );
+}
 
 /** 出没エリア（出会ったことのある種族だけ） */
 function HabitatList({ habitats }: { habitats: DexHabitat[] }) {
@@ -394,6 +435,7 @@ export function DexBook({ entries, names, rankOrder = [] }: { entries: DexEntry[
             </p>
             <div className="w-full max-w-xl space-y-4 text-left">
               {current.status === "seen" && <HabitatList habitats={current.habitats} />}
+              {current.status === "seen" && <DropList drops={current.drops} />}
               <RecipeList recipes={current.recipes} />
             </div>
           </div>
@@ -412,6 +454,8 @@ export function DexBook({ entries, names, rankOrder = [] }: { entries: DexEntry[
             {current.description && <p className="text-sm">{current.description}</p>}
 
             <HabitatList habitats={current.habitats} />
+
+            <DropList drops={current.drops} />
 
             <RecipeList recipes={current.recipes} />
 

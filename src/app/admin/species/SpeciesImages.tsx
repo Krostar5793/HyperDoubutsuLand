@@ -583,7 +583,7 @@ export function SpeciesImages({
               <p className="opacity-70">
                 {s.drops.length
                   ? s.drops
-                      .map((d) => `${itemName.get(d.item_id) ?? `#${d.item_id}`} ${d.chance}%${d.max_quantity > 1 ? ` ×${d.min_quantity === d.max_quantity ? d.min_quantity : `${d.min_quantity}〜${d.max_quantity}`}` : ""}`)
+                      .map((d) => `${d.rarity === "rare" ? "【レア】" : ""}${itemName.get(d.item_id) ?? `#${d.item_id}`} ${d.chance}%${d.max_quantity > 1 ? ` ×${d.min_quantity === d.max_quantity ? d.min_quantity : `${d.min_quantity}〜${d.max_quantity}`}` : ""}`)
                       .join("・")
                   : "なし"}
               </p>

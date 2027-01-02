@@ -1387,6 +1387,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"Player_Drop_Records": {
+                  Row: {
+                    "first_at": string,"item_id": number,"owner_id": string,"species_id": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "first_at"?: string,"item_id": number,"owner_id": string,"species_id": number
+                  }
+                  Update: {
+                    "first_at"?: string,"item_id"?: number,"owner_id"?: string,"species_id"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "Player_Drop_Records_item_id_fkey"
+      columns: ["item_id"]
+isOneToOne: false
+      referencedRelation: "Items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "Player_Drop_Records_species_id_fkey"
+      columns: ["species_id"]
+isOneToOne: false
+      referencedRelation: "Monster_Species"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"Player_Equipments": {
                   Row: {
                     "equipment_id": number,"id": string,"monster_id": string | null,"obtained_at": string,"owner_id": string,"plus": number
@@ -2027,14 +2053,14 @@ isOneToOne: false
                   ]
                 },"Species_Drops": {
                   Row: {
-                    "chance": number,"id": number,"item_id": number,"max_quantity": number,"min_quantity": number,"sort_order": number,"species_id": number
+                    "chance": number,"id": number,"item_id": number,"max_quantity": number,"min_quantity": number,"rarity": string,"sort_order": number,"species_id": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "chance": number,"id"?: never,"item_id": number,"max_quantity"?: number,"min_quantity"?: number,"sort_order"?: number,"species_id": number
+                    "chance": number,"id"?: never,"item_id": number,"max_quantity"?: number,"min_quantity"?: number,"rarity"?: string,"sort_order"?: number,"species_id": number
                   }
                   Update: {
-                    "chance"?: number,"id"?: never,"item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"sort_order"?: number,"species_id"?: number
+                    "chance"?: number,"id"?: never,"item_id"?: number,"max_quantity"?: number,"min_quantity"?: number,"rarity"?: string,"sort_order"?: number,"species_id"?: number
                   }
                   Relationships: [
                     {

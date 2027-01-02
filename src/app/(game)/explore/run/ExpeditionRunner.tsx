@@ -51,7 +51,7 @@ type BattleSummary = {
   recruited: string | null;
   inStorage: boolean;
   /** 敵が落としたアイテム */
-  drops: { name: string; quantity: number; from: string[] }[];
+  drops: { name: string; quantity: number; from: string[]; rare: boolean }[];
 };
 
 /** 1 マス進むまでの間隔（ミリ秒） */
@@ -340,7 +340,7 @@ export function ExpeditionRunner({
     const fled = state.result === "fled";
     const recruit = details.recruit as { species_id: number; level: number } | null;
     const houseChest = won && !!details.houseChest;
-    const drops = won ? ((details.drops ?? []) as { item_id: number; name: string; quantity: number; from: string[] }[]) : [];
+    const drops = won ? ((details.drops ?? []) as { item_id: number; name: string; quantity: number; from: string[]; rare?: boolean }[]) : [];
     const levels = (details.levels_gained ?? {}) as Record<string, number>;
     const exp = (details.exp ?? []) as { monster_id: string; amount: number }[];
     if (details.challenge) setChallenge(details.challenge as ChallengeResult);
@@ -350,7 +350,7 @@ export function ExpeditionRunner({
       exp: exp.map((e) => ({ name: nameOf(e.monster_id), amount: e.amount, levels: levels[e.monster_id] ?? 0 })),
       recruited: recruit ? `${names.species[recruit.species_id] ?? "モンスター"} Lv${recruit.level}` : null,
       inStorage: !!details.recruited_in_storage,
-      drops: drops.map((d) => ({ name: d.name, quantity: d.quantity, from: d.from ?? [] })),
+      drops: drops.map((d) => ({ name: d.name, quantity: d.quantity, from: d.from ?? [], rare: !!d.rare })),
     });
     setLog((l) => [
       ...l,
@@ -447,6 +447,7 @@ export function ExpeditionRunner({
         )}
         {summary.drops.map((d) => (
           <p key={d.name} className="font-semibold text-amber-700 dark:text-amber-400">
+            {d.rare && <span className="mr-1 rounded bg-fuchsia-600 px-1.5 text-xs text-white">{t("battle.drop_rare")}</span>}
             {t("battle.drop", { name: d.from.join("・"), item: d.name, quantity: d.quantity })}
           </p>
         ))}

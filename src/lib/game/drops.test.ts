@@ -21,13 +21,17 @@ describe("rollDrops", () => {
     );
     // スライム: 10 が当たり（0.1*100 < 50）→ 個数 1+floor(0.99*3)=3。11 は必ず → 2。リス: 10 → 1
     expect(got).toEqual([
-      { item_id: 10, quantity: 4, from: ["スライム", "リス"] },
-      { item_id: 11, quantity: 2, from: ["スライム"] },
+      { item_id: 10, quantity: 4, from: ["スライム", "リス"], speciesIds: [1, 2], rare: false },
+      { item_id: 11, quantity: 2, from: ["スライム"], speciesIds: [1], rare: false },
     ]);
   });
   it("確率に外れると落とさない。候補のない種族は何も落とさない", () => {
     expect(rollDrops([{ speciesId: 1, name: "スライム" }], drops.slice(0, 1), () => 0.6)).toEqual([]);
     expect(rollDrops([{ speciesId: 3, name: "カメ" }], drops, () => 0)).toEqual([]);
+  });
+  it("レアドロップとして落とすと rare が付く", () => {
+    const got = rollDrops([{ speciesId: 1, name: "スライム" }], [{ species_id: 1, item_id: 12, chance: 100, min_quantity: 1, max_quantity: 1, rarity: "rare" }], () => 0);
+    expect(got).toEqual([{ item_id: 12, quantity: 1, from: ["スライム"], speciesIds: [1], rare: true }]);
   });
   it("ドロップ率アップの倍率を確率にかける（100 % まで）", () => {
     const one = [{ speciesId: 1, name: "スライム" }];

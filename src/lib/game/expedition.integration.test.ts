@@ -649,8 +649,8 @@ run("探索と戦闘（結合テスト）", () => {
     const boss = (await db.from("Monster_Species").insert({ name: "テストドロップボス", rank: "E", hp: 493, mp: 49, atk: 277, def: 277, int: 277, spd: 277 }).select("id").single()).data!.id;
     ok(await db.from("Species_Drops").insert([
       { species_id: slime, item_id: gem, chance: 100, min_quantity: 3, max_quantity: 3 },
-      { species_id: boss, item_id: gem, chance: 100, min_quantity: 1, max_quantity: 1 },
-    ]));
+      { species_id: boss, item_id: gem, chance: 100, min_quantity: 1, max_quantity: 1, rarity: "rare" },
+    ], { defaultToNull: false }));
     const area = (await db.from("Areas").insert({ name: "テストのドロップ", min_enemies: 1, max_enemies: 1 }).select("id").single()).data!.id;
     ok(await db.from("Area_Squares").insert({ area_id: area, position: 1, monster_rate: 100 }, { defaultToNull: false }));
     ok(await db.from("Area_Encounters").insert({ area_id: area, species_id: slime, min_level: 3, max_level: 3 }));
@@ -660,12 +660,17 @@ run("探索と戦闘（結合テスト）", () => {
     const { expeditionId } = await startExpedition(db, userId, area);
     const r1 = await advanceExpedition(db, userId, expeditionId, { random: always });
     const w1 = await winExpeditionBattle(db, userId, r1.battleId!, always);
-    expect(w1.details).toMatchObject({ drops: [{ item_id: gem, quantity: 3, name: "テストの宝石", from: [expect.stringContaining("テストスライム")] }] });
+    expect(w1.details).toMatchObject({ drops: [{ item_id: gem, quantity: 3, name: "テストの宝石", from: [expect.stringContaining("テストスライム")], rare: false }] });
+    // 図鑑: 落とした時点で、その種族から手に入れたことが記録される
+    const records = async () => (await db.from("Player_Drop_Records").select("species_id").eq("owner_id", userId).eq("item_id", gem)).data!.map((r) => r.species_id).sort();
+    expect(await records()).toEqual([slime]);
     // クリアするまでは受け取らない
     expect(await held()).toBe(0);
     const r2 = await advanceExpedition(db, userId, expeditionId, { random: always });
-    await winExpeditionBattle(db, userId, r2.battleId!, always);
+    const w2 = await winExpeditionBattle(db, userId, r2.battleId!, always);
+    expect(w2.details).toMatchObject({ drops: [{ rare: true }] });
     expect(await held()).toBe(4);
+    expect(await records()).toEqual([slime, boss].sort());
     const log = (await db.from("Expeditions").select("status, log").eq("id", expeditionId).single()).data!;
     expect(log.status).toBe("cleared");
     expect(log.log).toContainEqual(expect.objectContaining({ type: "battle_end", drops: [{ item_id: gem, quantity: 3 }] }));

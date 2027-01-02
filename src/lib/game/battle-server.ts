@@ -703,7 +703,7 @@ async function finishExpeditionBattle(
   if (next.result === "won" && !next.challenge) {
     const speciesIds = [...new Set(enemies.map((e) => e.speciesId))];
     const table = rows(
-      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order"),
+      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity, rarity").in("species_id", speciesIds).order("sort_order"),
     ) as SpeciesDrop[];
     // ドロップ率アップ（パーティのパッシブ特技・装備と、セットした料理の効果。掛け算）
     const rate = table.length ? await partyDropRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1;
@@ -769,6 +769,16 @@ async function finishExpeditionBattle(
         quantity: houseChest.quantity,
         special: true,
       }),
+    );
+  }
+
+  // 図鑑: どの種族からどのアイテムを手に入れたか（落とした時点で記録。戦闘の終わりを保存できてから）
+  if (drops.length) {
+    check(
+      await supabase.from("Player_Drop_Records").upsert(
+        drops.flatMap((d) => d.speciesIds.map((species_id) => ({ owner_id: userId, species_id, item_id: d.item_id }))),
+        { onConflict: "owner_id,species_id,item_id", ignoreDuplicates: true },
+      ),
     );
   }
 

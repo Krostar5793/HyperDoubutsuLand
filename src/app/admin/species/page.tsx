@@ -20,7 +20,7 @@ export default function SpeciesImagesPage() {
       supabase.from("Ranks").select("code, exp_rate, recruit_rate, growth_rate, sort_order").order("sort_order"),
       supabase.from("Elements").select("id, name").order("id"),
       supabase.from("Items").select("id, name").order("id"),
-      supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").order("sort_order"),
+      supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity, rarity").order("sort_order"),
     ]);
     const rankTable = toRankTable((ranks ?? []) as RankData[]);
     const noAlloc = { alloc_hp: 0, alloc_mp: 0, alloc_atk: 0, alloc_def: 0, alloc_int: 0, alloc_spd: 0 };
@@ -39,7 +39,7 @@ export default function SpeciesImagesPage() {
       skillIds: (speciesSkills ?? []).filter((x) => x.species_id === s.id).map((x) => x.skill_id),
       drops: (drops ?? [])
         .filter((d) => d.species_id === s.id)
-        .map((d) => ({ item_id: d.item_id, chance: Number(d.chance), min_quantity: d.min_quantity, max_quantity: d.max_quantity })),
+        .map((d) => ({ item_id: d.item_id, chance: Number(d.chance), min_quantity: d.min_quantity, max_quantity: d.max_quantity, rarity: d.rarity === "rare" ? ("rare" as const) : ("normal" as const) })),
     }));
 
     return (

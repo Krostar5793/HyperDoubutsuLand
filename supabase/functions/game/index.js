@@ -3134,9 +3134,11 @@ function rollDrops(enemies, drops, random = Math.random, rate = 1) {
       const min = Math.max(1, d.min_quantity);
       const max = Math.max(min, d.max_quantity);
       const quantity = min + Math.floor(random() * (max - min + 1));
-      const g = out.get(d.item_id) ?? { item_id: d.item_id, quantity: 0, from: [] };
+      const g = out.get(d.item_id) ?? { item_id: d.item_id, quantity: 0, from: [], speciesIds: [], rare: false };
       g.quantity += quantity;
       if (!g.from.includes(e.name)) g.from.push(e.name);
+      if (!g.speciesIds.includes(e.speciesId)) g.speciesIds.push(e.speciesId);
+      if (d.rarity === "rare") g.rare = true;
       out.set(d.item_id, g);
     }
   }
@@ -3625,7 +3627,7 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
   if (next.result === "won" && !next.challenge) {
     const speciesIds = [...new Set(enemies.map((e) => e.speciesId))];
     const table = rows(
-      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity").in("species_id", speciesIds).order("sort_order")
+      await supabase.from("Species_Drops").select("species_id, item_id, chance, min_quantity, max_quantity, rarity").in("species_id", speciesIds).order("sort_order")
     );
     const rate = table.length ? await partyDropRate(supabase, userId, (await loadExpeditionDish(supabase, battle.expedition_id))?.effects) : 1;
     const got = rollDrops(enemies.map((e) => ({ speciesId: e.speciesId, name: e.name })), table, random, rate);
@@ -3682,6 +3684,14 @@ async function finishExpeditionBattle(supabase, userId, battle, next, itemId, ra
         quantity: houseChest.quantity,
         special: true
       })
+    );
+  }
+  if (drops.length) {
+    check(
+      await supabase.from("Player_Drop_Records").upsert(
+        drops.flatMap((d) => d.speciesIds.map((species_id) => ({ owner_id: userId, species_id, item_id: d.item_id }))),
+        { onConflict: "owner_id,species_id,item_id", ignoreDuplicates: true }
+      )
     );
   }
   let challenge = null;
