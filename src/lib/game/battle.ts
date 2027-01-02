@@ -274,12 +274,20 @@ export function damageTakenOf(
 ): number {
   let rate = f.damageTaken ?? 1;
   for (const d of f.damageTakenBy ?? []) {
-    if (!skill) continue;
-    if (d.elementId != null && skill.element_id !== d.elementId) continue;
-    if (d.typeId != null && (skill.typeId ?? null) !== d.typeId) continue;
-    rate *= d.rate;
+    if (matchesAttack(skill, d.elementId, d.typeId)) rate *= d.rate;
   }
-  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
+  return ailmentsOf(s, f, "damage_taken")
+    .filter((x) => matchesAttack(skill, x.def.elementId ?? null, x.def.skillTypeId ?? null))
+    .reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
+}
+
+/** 受けた攻撃が、属性・特技のタイプの指定に合うか（指定がなければいつも。攻撃がわからなければ、指定のあるものは合わない） */
+function matchesAttack(skill: Pick<SkillDef, "element_id" | "typeId"> | undefined, elementId: number | null, typeId: number | null): boolean {
+  if (elementId == null && typeId == null) return true;
+  if (!skill) return false;
+  if (elementId != null && skill.element_id !== elementId) return false;
+  if (typeId != null && (skill.typeId ?? null) !== typeId) return false;
+  return true;
 }
 
 /** 核の守りで受けるダメージの倍率（守られていなければ 1。100 % なら 0） */
@@ -405,8 +413,10 @@ export type StatusEffectDef = {
   triggerStatusIds?: number[];
   /** 生き残る状態: 発動したときに自分にかかるステータスアップ・デバフ解除 */
   triggerBuffs?: SkillBuff[];
-  /** タイプ封印: 使えなくする特技のタイプ */
+  /** タイプ封印: 使えなくする特技のタイプ / 被ダメージ増減: 受ける攻撃の特技のタイプ（なければすべて） */
   skillTypeId?: number | null;
+  /** 被ダメージ増減: 受ける攻撃の属性（なければすべて。両方あれば両方が合うとき） */
+  elementId?: number | null;
   /** false: 耐性なし（ガッツのようなバフ寄りのもの）。モンスター・パッシブの耐性も耐性低下も効かず、いつも普通 */
   hasResist?: boolean;
 };

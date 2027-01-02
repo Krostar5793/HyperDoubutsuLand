@@ -26,6 +26,8 @@ import {
   type FighterInput,
   type SkillDef,
   type StatusEffectDef,
+  damageTakenOf,
+  FIGHT,
 } from "./battle";
 
 const stats = (o: Partial<Record<string, number>> = {}) => ({ hp: 100, mp: 50, atk: 50, def: 20, int: 30, spd: 10, ...o });
@@ -2576,6 +2578,15 @@ describe("属性・タイプを指定した被ダメージ減少", () => {
     const by = [{ elementId: 1, typeId: null, rate: 0.5 }];
     expect(lost(by, useFire)).toBeCloseTo(lost(undefined, useFire) * 0.5, -1);
     expect(lost(by, fight)).toBe(lost(undefined, fight));
+  });
+  it("状態異常の被ダメージ増減も、属性・タイプを指定したら合う攻撃だけ", () => {
+    const frail: StatusEffectDef = { id: 70, name: "ほのおに弱い", effect_type: "damage_taken", value: 100, turnsMin: 2, turnsMax: 2, elementId: 1 };
+    const any: StatusEffectDef = { id: 71, name: "もろい", effect_type: "damage_taken", value: 50, turnsMin: 2, turnsMax: 2 };
+    const s0 = { statusEffects: { "70": frail, "71": any } };
+    const f = { ailments: { "70": { turns: 2, name: "ほのおに弱い" }, "71": { turns: 2, name: "もろい" } } };
+    expect(damageTakenOf(s0, f, { element_id: 1, typeId: null })).toBeCloseTo(3);
+    expect(damageTakenOf(s0, f, { element_id: 2, typeId: null })).toBeCloseTo(1.5);
+    expect(damageTakenOf(s0, f, FIGHT)).toBeCloseTo(1.5);
   });
   it("タイプが合う攻撃だけ。属性とタイプの両方を指定したら両方が合うときだけ", () => {
     expect(lost([{ elementId: null, typeId: 7, rate: 0.5 }], bite)).toBeCloseTo(lost(undefined, bite) * 0.5, -1);

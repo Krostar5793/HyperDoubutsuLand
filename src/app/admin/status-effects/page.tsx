@@ -10,7 +10,7 @@ import { StatusIconEditor } from "./StatusIconEditor";
 export default function StatusEffectsPage() {
   // 読み込んだデータから画面を組み立てる（保存のあとに読み直しても、エディタの中の状態は消えない）
   const state = useLoad(async (supabase) => {
-    const [{ data: effects }, { data: resistances }, { data: species }, { data: levels }, { data: skillEffects }, icons, { data: skillTypes }] =
+    const [{ data: effects }, { data: resistances }, { data: species }, { data: levels }, { data: skillEffects }, icons, { data: skillTypes }, { data: elements }] =
       await Promise.all([
         supabase.from("Status_Effects").select("*").order("id"),
         supabase.from("Species_Status_Resistances").select("species_id, status_effect_id, level"),
@@ -19,6 +19,7 @@ export default function StatusEffectsPage() {
         supabase.from("Skill_Effects").select("status_effect_id, chance, Skills(name)"),
         loadStatusIcons(supabase).catch(() => ({})),
         supabase.from("Skill_Types").select("id, name").order("sort_order"),
+        supabase.from("Elements").select("id, name").order("id"),
       ]);
 
     const list: EditorStatusEffect[] = (effects ?? []).map((e) => ({
@@ -35,6 +36,7 @@ export default function StatusEffectsPage() {
       trigger_status_ids: (e.trigger_status_ids ?? []).map(Number),
       has_resist: e.has_resist,
       skill_type_id: e.skill_type_id,
+      element_id: e.element_id,
       barrier_kind: (e.barrier_kind ?? null) as EditorStatusEffect["barrier_kind"],
       trigger_buffs: (Array.isArray(e.trigger_buffs) ? e.trigger_buffs : []) as unknown as EditorStatusEffect["trigger_buffs"],
       resistances: Object.fromEntries(
@@ -60,6 +62,7 @@ export default function StatusEffectsPage() {
           effects={list}
           species={species ?? []}
           skillTypes={skillTypes ?? []}
+          elements={elements ?? []}
           // 状態異常への耐性に「吸収」は使えない
           levels={(levels ?? []).filter((l) => l.code !== "absorb")}
         />

@@ -758,12 +758,16 @@ function typeSealOf(s, f, skill) {
 function damageTakenOf(s, f, skill) {
   let rate = f.damageTaken ?? 1;
   for (const d of f.damageTakenBy ?? []) {
-    if (!skill) continue;
-    if (d.elementId != null && skill.element_id !== d.elementId) continue;
-    if (d.typeId != null && (skill.typeId ?? null) !== d.typeId) continue;
-    rate *= d.rate;
+    if (matchesAttack(skill, d.elementId, d.typeId)) rate *= d.rate;
   }
-  return ailmentsOf(s, f, "damage_taken").reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
+  return ailmentsOf(s, f, "damage_taken").filter((x) => matchesAttack(skill, x.def.elementId ?? null, x.def.skillTypeId ?? null)).reduce((r, x) => r * Math.max(0, 1 + (x.def.value ?? 0) / 100), rate);
+}
+function matchesAttack(skill, elementId, typeId) {
+  if (elementId == null && typeId == null) return true;
+  if (!skill) return false;
+  if (elementId != null && skill.element_id !== elementId) return false;
+  if (typeId != null && (skill.typeId ?? null) !== typeId) return false;
+  return true;
 }
 function shieldRateOf(s, f) {
   const sh = f.pattern?.shield;
@@ -2664,6 +2668,9 @@ function toStatusEffectDef(e) {
     value: e.value == null ? void 0 : Number(e.value),
     chance: e.chance == null ? void 0 : Number(e.chance),
     ...e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {},
+    // 被ダメージ増減: 受ける攻撃の属性・タイプ（指定があるときだけ）
+    ...e.effect_type === "damage_taken" && e.skill_type_id != null ? { skillTypeId: e.skill_type_id } : {},
+    ...e.effect_type === "damage_taken" && e.element_id != null ? { elementId: e.element_id } : {},
     ...e.effect_type === "barrier" ? { barrierKind: e.barrier_kind ?? null, skillTypeId: e.skill_type_id ?? null } : {},
     ...e.effect_type === "endure" ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs(e.trigger_buffs ?? []) } : {}
   };
@@ -3259,7 +3266,7 @@ async function assembleBattle(supabase, allies, foes, opts) {
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...f.passiveSkillIds ?? []]).concat(opts.extraSkillIds ?? []))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, element_id, barrier_kind"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle()
   ]);

@@ -276,7 +276,7 @@ async function assembleBattle(
   const skillIds = [...new Set([...allies, ...foes].flatMap((f) => [...f.skillIds, ...(f.passiveSkillIds ?? [])]).concat(opts.extraSkillIds ?? []))];
   const [skills, effects, levels, settings] = await Promise.all([
     loadSkillDefsWithGamble(supabase, skillIds, [...allies, ...foes].flatMap((f) => Object.values(f.diceTables ?? {}).flatMap((t) => Object.values(t)))),
-    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
+    supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, element_id, barrier_kind"),
     supabase.from("Resistance_Levels").select("code, name, multiplier, effect"),
     supabase.from("Battle_Settings").select("damage_rate").maybeSingle(),
   ]);

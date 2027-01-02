@@ -35,6 +35,7 @@ const NEW_EFFECT: EditorStatusEffect = {
   trigger_buffs: [],
   has_resist: true,
   skill_type_id: null,
+  element_id: null,
   barrier_kind: null,
   resistances: {},
   usedBy: [],
@@ -143,7 +144,8 @@ function summary(e: EditorStatusEffect) {
       : e.effect_type === "resist_up" || e.effect_type === "resist_down"
         ? ` ${e.effect_type === "resist_up" ? "+" : "−"}${e.value}`
         : "";
-  return `${spec.label}${rate}${turns}`;
+  const by = e.effect_type === "damage_taken" && (e.element_id != null || e.skill_type_id != null) ? "（対象あり）" : "";
+  return `${spec.label}${rate}${turns}${by}`;
 }
 
 /** 数の入力（空にできる） */
@@ -179,11 +181,13 @@ export function StatusEffectEditor({
   species,
   levels,
   skillTypes,
+  elements = [],
 }: {
   effects: EditorStatusEffect[];
   species: Species[];
   levels: Level[];
   skillTypes: { id: number; name: string }[];
+  elements?: { id: number; name: string }[];
 }) {
   const [draft, setDraft] = useState<EditorStatusEffect | null>(effects[0] ?? null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
@@ -213,7 +217,11 @@ export function StatusEffectEditor({
       trigger_status_ids: draft.effect_type === "endure" ? (draft.trigger_status_ids ?? []) : [],
       trigger_buffs: draft.effect_type === "endure" ? (draft.trigger_buffs ?? []) : [],
       has_resist: draft.effect_type === "barrier" ? false : draft.has_resist,
-      skill_type_id: draft.effect_type === "type_seal" || (draft.effect_type === "barrier" && draft.barrier_kind === "type_seal") ? (draft.skill_type_id ?? null) : null,
+      skill_type_id:
+        draft.effect_type === "type_seal" || draft.effect_type === "damage_taken" || (draft.effect_type === "barrier" && draft.barrier_kind === "type_seal")
+          ? (draft.skill_type_id ?? null)
+          : null,
+      element_id: draft.effect_type === "damage_taken" ? (draft.element_id ?? null) : null,
       barrier_kind: draft.effect_type === "barrier" ? (draft.barrier_kind ?? null) : null,
     };
     if ((draft.effect_type === "type_seal" || payload.barrier_kind === "type_seal") && !draft.skill_type_id) return setMessage({ text: "使えなくするタイプを選んでください", error: true });
@@ -416,6 +424,35 @@ export function StatusEffectEditor({
               )}
               {draft.effect_type === "resist_up" && (
                 <p className="col-span-2 text-xs opacity-60">味方を守るバフなので、「耐性あり」を外す（いつもかかる）のがおすすめです。</p>
+              )}
+              {draft.effect_type === "damage_taken" && (
+                <>
+                  <label className="space-y-1">
+                    <span className="font-semibold">受ける攻撃の属性</span>
+                    <select value={draft.element_id ?? ""} onChange={(e) => set("element_id", e.target.value ? Number(e.target.value) : null)} className={input}>
+                      <option value="">すべての属性</option>
+                      {elements.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-semibold">受ける攻撃の特技のタイプ</span>
+                    <select value={draft.skill_type_id ?? ""} onChange={(e) => set("skill_type_id", e.target.value ? Number(e.target.value) : null)} className={input}>
+                      <option value="">すべてのタイプ</option>
+                      {skillTypes.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="col-span-2 text-xs opacity-60">
+                    属性・タイプを選ぶと、その攻撃を受けたときだけ増減します（両方選ぶと両方に当てはまるとき。「戦う」は属性・タイプなし）。
+                  </p>
+                </>
               )}
               {draft.effect_type === "damage_taken" && (
                 <p className="col-span-2 text-xs opacity-60">

@@ -159,7 +159,7 @@ export function toStatusEffectDef(e: {
   id: number; name: string; effect_type: string; stat: string | null; stages: number;
   turns_min: number | null; turns_max: number | null; value: number | null; chance: number | null;
   trigger_status_ids?: number[] | null; trigger_buffs?: unknown; has_resist?: boolean | null; skill_type_id?: number | null;
-  barrier_kind?: string | null;
+  element_id?: number | null; barrier_kind?: string | null;
 }): StatusEffectDef {
   const noResist = e.has_resist === false ? { hasResist: false } : {};
   if (e.effect_type === "stat_down")
@@ -174,6 +174,9 @@ export function toStatusEffectDef(e: {
     value: e.value == null ? undefined : Number(e.value),
     chance: e.chance == null ? undefined : Number(e.chance),
     ...(e.effect_type === "type_seal" ? { skillTypeId: e.skill_type_id ?? null } : {}),
+    // 被ダメージ増減: 受ける攻撃の属性・タイプ（指定があるときだけ）
+    ...(e.effect_type === "damage_taken" && e.skill_type_id != null ? { skillTypeId: e.skill_type_id } : {}),
+    ...(e.effect_type === "damage_taken" && e.element_id != null ? { elementId: e.element_id } : {}),
     ...(e.effect_type === "barrier" ? { barrierKind: (e.barrier_kind ?? null) as StatusEffectDef["barrierKind"], skillTypeId: e.skill_type_id ?? null } : {}),
     ...(e.effect_type === "endure"
       ? { triggerStatusIds: e.trigger_status_ids ?? [], triggerBuffs: toSkillBuffs((e.trigger_buffs ?? []) as BuffRow[]) }

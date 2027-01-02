@@ -99,7 +99,7 @@ export function GambleSimulator({ draft, skills, symbols, statusEffects }: { dra
   useEffect(() => {
     const supabase = createClient();
     void Promise.all([
-      supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, barrier_kind"),
+      supabase.from("Status_Effects").select("id, name, effect_type, stat, stages, turns_min, turns_max, value, chance, trigger_status_ids, trigger_buffs, has_resist, skill_type_id, element_id, barrier_kind"),
       supabase.from("Battle_Settings").select("damage_rate").maybeSingle(),
     ]).then(([se, bs]) => setDefs({ statusEffects: (se.data ?? []).map((e) => toStatusEffectDef(e)), damageRate: bs.data ? Number(bs.data.damage_rate) : undefined }));
   }, [statusEffects.length]);

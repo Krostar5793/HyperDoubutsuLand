@@ -29,8 +29,10 @@ export type StatusEffectPayload = {
   trigger_buffs?: BuffPayload[];
   /** 耐性あり（false: ガッツのようなバフ寄りのもの。耐性の画面に出さず、耐性も効かない） */
   has_resist: boolean;
-  /** タイプ封印: 使えなくする特技のタイプ */
+  /** タイプ封印: 使えなくする特技のタイプ / 被ダメージ増減: 受ける攻撃の特技のタイプ（空ならすべて） */
   skill_type_id?: number | null;
+  /** 被ダメージ増減: 受ける攻撃の属性（空ならすべて） */
+  element_id?: number | null;
   /** 結界: 結界の種類（value はダメージ上限 / 会心率 %、skill_type_id は封印するタイプ） */
   barrier_kind?: BarrierKind | null;
 };
