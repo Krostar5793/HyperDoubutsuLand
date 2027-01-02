@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { NumberInput } from "@/components/NumberInput";
 import { setSpeciesDropsAction, type DropRow } from "./actions";
 
 /** 種族のドロップアイテム（倒したときに落とすもの）を編集するパネル */
@@ -73,8 +74,7 @@ export function SpeciesDrops({
                 <option value="rare">レア</option>
               </select>
               <label className="flex items-center gap-1">
-                <input
-                  type="number"
+                <NumberInput
                   min={0.001}
                   max={100}
                   step="any"
@@ -86,8 +86,7 @@ export function SpeciesDrops({
               </label>
               <label className="flex items-center gap-1">
                 ×
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={999}
                   value={r.min_quantity}
@@ -95,8 +94,7 @@ export function SpeciesDrops({
                   className={`${input} w-14`}
                 />
                 〜
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={999}
                   value={r.max_quantity}
